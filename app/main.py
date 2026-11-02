@@ -1,6 +1,7 @@
-
 from fastapi import FastAPI
+
 from app.routers import knowledge
+
 
 app = FastAPI(
     title="MedAssist AI - Cardiology Knowledge API",
@@ -8,13 +9,14 @@ app = FastAPI(
     version="1.0.0"
 )
 
+
 app.include_router(knowledge.router)
 
 
 @app.get("/")
 def home():
     return {
-        "message": "MedAssist AI Cardiology API is running"
+        "message": "MedAssist AI Knowledge API is running"
     }
 
 
