@@ -1,0 +1,193 @@
+import React, { useState } from 'react';
+import type { SlotItem, Appointment } from '../models/appointment';
+import { useCreateAppointment } from '../api/appointments.queries';
+import { useDevStore } from '@/dev/dev-store';
+import { Button } from '@/shared/ui/Button';
+import { Textarea } from '@/shared/ui/Textarea';
+import { getErrorMessage } from '@/core/api/error-messages';
+import { ApiError } from '@/core/api/api-error';
+import { Calendar, Clock, User, Bell, AlertTriangle, ArrowLeft, CheckCircle2 } from 'lucide-react';
+
+interface BookingConfirmProps {
+  slot: SlotItem;
+  onSuccess: (appointment: Appointment) => void;
+  onBackToSlots: () => void;
+}
+
+export const BookingConfirm: React.FC<BookingConfirmProps> = ({
+  slot,
+  onSuccess,
+  onBackToSlots,
+}) => {
+  const [reason, setReason] = useState('');
+  const [error, setError] = useState<{ message: string; isSlotTaken: boolean } | null>(null);
+  const { role } = useDevStore();
+  const createMutation = useCreateAppointment();
+
+  const formatDate = (isoStr: string) => {
+    return new Intl.DateTimeFormat('en-GB', {
+      weekday: 'long',
+      day: 'numeric',
+      month: 'long',
+      year: 'numeric',
+      timeZone: 'Africa/Cairo',
+    }).format(new Date(isoStr));
+  };
+
+  const formatTime = (isoStr: string) => {
+    return new Intl.DateTimeFormat('en-GB', {
+      hour: '2-digit',
+      minute: '2-digit',
+      hour12: false,
+      timeZone: 'Africa/Cairo',
+    }).format(new Date(isoStr));
+  };
+
+  const handleConfirm = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setError(null);
+
+    try {
+      const patientId = role === 'patient' ? 'pat_001' : 'pat_001';
+      const created = await createMutation.mutateAsync({
+        patient_id: patientId,
+        slot_id: slot.slot_id,
+        reason_text: reason.trim() || undefined,
+      });
+
+      onSuccess(created);
+    } catch (err: unknown) {
+      if (err instanceof ApiError && err.code === 'SLOT_TAKEN') {
+        setError({
+          message:
+            'This slot was just booked by another patient or is no longer available. Please choose another slot.',
+          isSlotTaken: true,
+        });
+      } else {
+        setError({
+          message: getErrorMessage(err),
+          isSlotTaken: false,
+        });
+      }
+    }
+  };
+
+  return (
+    <form onSubmit={handleConfirm} className="space-y-6 text-start max-w-xl mx-auto">
+      <div className="space-y-1">
+        <h2 className="text-lg font-bold text-[var(--text-primary)]">
+          Step 4: Confirm Your Appointment
+        </h2>
+        <p className="text-xs text-[var(--text-secondary)]">
+          Please review the visit details below. An automated clinical reminder will be scheduled 24 hours prior.
+        </p>
+      </div>
+
+      {/* Selected Slot Summary Card */}
+      <div className="rounded-2xl border border-teal-500/30 bg-teal-500/5 p-5 space-y-4">
+        <div className="flex items-center gap-2 text-xs font-bold text-teal-700 dark:text-teal-400">
+          <Calendar className="h-4 w-4" />
+          <span>Selected Clinical Slot</span>
+        </div>
+
+        <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+          <div className="flex items-start gap-3">
+            <User className="h-5 w-5 text-[var(--text-muted)] shrink-0 mt-0.5" />
+            <div>
+              <span className="text-[11px] font-semibold uppercase tracking-wider text-[var(--text-muted)]">
+                Doctor
+              </span>
+              <p className="text-sm font-bold text-[var(--text-primary)]">
+                {slot.doctor_name}
+              </p>
+            </div>
+          </div>
+
+          <div className="flex items-start gap-3">
+            <Clock className="h-5 w-5 text-[var(--text-muted)] shrink-0 mt-0.5" />
+            <div>
+              <span className="text-[11px] font-semibold uppercase tracking-wider text-[var(--text-muted)]">
+                Date & Time (Cairo Time)
+              </span>
+              <p className="text-sm font-bold text-[var(--text-primary)]">
+                {formatDate(slot.start)}
+              </p>
+              <p className="text-xs text-teal-700 dark:text-teal-400 font-semibold">
+                {formatTime(slot.start)} – {formatTime(slot.end)}
+              </p>
+            </div>
+          </div>
+        </div>
+
+        {/* 24h Reminder notice */}
+        <div className="flex items-center gap-2.5 rounded-xl bg-[var(--surface-card)] p-3 border border-teal-500/20 text-xs text-teal-900 dark:text-teal-200">
+          <Bell className="h-4 w-4 shrink-0 text-teal-600 dark:text-teal-400" />
+          <span>
+            Automated notification: An SMS/Audio reminder will be sent <strong>24 hours before</strong> the visit.
+          </span>
+        </div>
+      </div>
+
+      {/* Visit reason input */}
+      <Textarea
+        label="Reason for visit / symptoms (optional)"
+        placeholder="e.g. Follow-up blood pressure check and prescription renewal"
+        value={reason}
+        onChange={(e) => setReason(e.target.value)}
+        rows={3}
+        helperText="Brief details will help your doctor prepare for your visit."
+      />
+
+      {/* Error / Slot Taken state */}
+      {error && (
+        <div
+          className="rounded-xl border border-rose-500/30 bg-rose-500/10 p-4 space-y-3 text-rose-800 dark:text-rose-300"
+          role="alert"
+        >
+          <div className="flex items-start gap-2.5">
+            <AlertTriangle className="h-5 w-5 shrink-0 text-rose-600 dark:text-rose-400 mt-0.5" />
+            <div className="space-y-1">
+              <span className="text-xs font-bold">Booking Not Completed</span>
+              <p className="text-xs">{error.message}</p>
+            </div>
+          </div>
+
+          {error.isSlotTaken && (
+            <div className="pt-1">
+              <Button
+                type="button"
+                variant="outline"
+                size="sm"
+                onClick={onBackToSlots}
+                leftIcon={<ArrowLeft className="h-4 w-4 rtl:rotate-180" />}
+              >
+                Choose Another Slot
+              </Button>
+            </div>
+          )}
+        </div>
+      )}
+
+      {/* Action Buttons */}
+      <div className="flex items-center justify-between pt-2">
+        <Button
+          type="button"
+          variant="outline"
+          onClick={onBackToSlots}
+          leftIcon={<ArrowLeft className="h-4 w-4 rtl:rotate-180" />}
+        >
+          Back to Slots
+        </Button>
+        <Button
+          type="submit"
+          variant="primary"
+          isLoading={createMutation.isPending}
+          leftIcon={<CheckCircle2 className="h-4 w-4" />}
+        >
+          Confirm & Book Appointment
+        </Button>
+      </div>
+    </form>
+  );
+};
+

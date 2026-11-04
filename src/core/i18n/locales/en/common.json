@@ -1,0 +1,121 @@
+{
+  "appName": "MedAssist AI",
+  "appTagline": "Clinical Intelligence & Patient Care",
+  "nav": {
+    "home": "Home Hub",
+    "appointments": "Appointments",
+    "reminders": "Reminders",
+    "followups": "Follow-ups",
+    "knowledge": "Knowledge Base",
+    "education": "Education Library",
+    "devComponents": "Component Lab",
+    "bookAppointment": "Book Appointment",
+    "preferences": "Preferences",
+    "doctorDashboard": "Doctor Dashboard",
+    "documentsAdmin": "Documents Ingestion",
+    "generateContent": "Generate Content",
+    "reviewQueue": "Review Queue"
+  },
+  "sections": {
+    "care": "Appointments and Care (Mazen)",
+    "careSubtitle": "Appointments, personalized medication reminders, and follow-up check-ins",
+    "knowledge": "Knowledge and Education (Nourhan)",
+    "knowledgeSubtitle": "Evidence-based guideline search, document ingestion pipeline, and reviewed educational content",
+    "comingSoon": "Coming Soon",
+    "comingSoonDesc": "Additional workflows from teammates (Karim approvals, Beshoy transcription) can be registered with one folder and one registry entry without modifying existing code."
+  },
+  "features": {
+    "appointments": {
+      "title": "Appointments Management",
+      "description": "Natural language intent parsing, doctor slot discovery, booking confirmation, and rescheduling flows."
+    },
+    "reminders": {
+      "title": "Personalized Reminders",
+      "description": "Multi-format notifications (text, visual, audio) with 1–6 scheduled times and privacy-compliant lock-screen simulation."
+    },
+    "followups": {
+      "title": "Post-Visit Follow-up",
+      "description": "Patient symptom check-ins with voice transcription review, clinician triage dashboard, and trend analysis."
+    },
+    "knowledge": {
+      "title": "Medical Knowledge Base (RAG)",
+      "description": "Strict passage search without AI hallucinations, guideline ingestion pipelines, chunk status tracking, and deletion safeguards."
+    },
+    "education": {
+      "title": "Educational Content Library",
+      "description": "Source-grounded medical articles with synchronized audio transcripts, translation switcher, and clinician review queue."
+    }
+  },
+  "roles": {
+    "patient": "Patient",
+    "doctor": "Doctor",
+    "admin": "Admin"
+  },
+  "status": {
+    "mock": "Mock Data",
+    "live": "Live Gateway",
+    "open": "Open Feature",
+    "restricted": "Role Restricted",
+    "switchToTest": "Switch role to preview",
+    "draft": "AI Draft, Needs Review",
+    "approved": "Doctor Approved"
+  },
+  "actions": {
+    "save": "Save Changes",
+    "cancel": "Cancel",
+    "delete": "Delete",
+    "edit": "Edit",
+    "retry": "Try Again",
+    "back": "Back",
+    "next": "Continue",
+    "submit": "Submit",
+    "close": "Close",
+    "refresh": "Refresh",
+    "confirm": "Confirm",
+    "viewDetails": "View Details"
+  },
+  "theme": {
+    "light": "Light",
+    "dark": "Dark",
+    "system": "System"
+  },
+  "devPanel": {
+    "title": "Developer Sandbox",
+    "subtitle": "Simulate network latency, error codes, and per-endpoint mock toggles",
+    "latency": "Simulated Latency (ms)",
+    "forceError": "Force Contract Error",
+    "noError": "Normal (No Forced Error)",
+    "endpoints": "Endpoint Routing Table",
+    "reset": "Reset All To Mocks",
+    "activeRole": "Simulated Role",
+    "activeLang": "Active Language"
+  },
+  "a11y": {
+    "skipToContent": "Skip to main content",
+    "openMenu": "Open navigation menu",
+    "closeMenu": "Close navigation menu"
+  },
+  "sidebar": {
+    "disclaimer": "Synthetic Medical Data 🛡 Full RTL Enabled",
+    "devLab": "Developer Lab"
+  },
+  "topbar": {
+    "switchToArabic": "العربية",
+    "switchToEnglish": "EN",
+    "switchRole": "Switch Role"
+  },
+  "home": {
+    "demoBadge": "Synthetic Medical Demo 🕐 Cairo Timezone (+02:00)",
+    "heroDesc": "Unified workspace for clinical and patient workflows. You are actively signed in as",
+    "simulatedRole": "Simulated Role:",
+    "activeLanguage": "Active Language:",
+    "gatewaySecurity": "Gateway Security:",
+    "modularArch": "Modular Registry Architecture (Zero Coupling)"
+  },
+  "notFound": {
+    "badge": "404 NOT FOUND",
+    "title": "Page Does Not Exist",
+    "description": "The healthcare feature or route you requested could not be located in this application.",
+    "returnHome": "Return to Hub"
+  }
+}

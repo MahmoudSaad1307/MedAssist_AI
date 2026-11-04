@@ -1,0 +1,83 @@
+import type { ReminderItem, ReminderPreferences } from '../models/reminder';
+
+export const INITIAL_REMINDER_PREFERENCES: Record<string, ReminderPreferences> = {
+  pat_001: {
+    patient_id: 'pat_001',
+    format: 'visual',
+    times: ['08:00', '20:00'],
+    language: 'ar',
+    updated_at: '2026-11-04T10:00:00+02:00',
+  },
+};
+
+export const INITIAL_REMINDERS: ReminderItem[] = [
+  {
+    reminder_id: 'rem_0001',
+    type: 'medication',
+    format: 'audio',
+    scheduled_at: '2026-11-04T20:00:00+02:00',
+    status: 'pending',
+    lock_screen_text: 'You have a scheduled reminder in MedAssist',
+    title: 'Time for your evening medication',
+    body_text: 'Take Demo-Drug 10 mg with water',
+    icon: 'pill',
+    audio: {
+      url: 'https://example.local/audio/rem_0001.mp3',
+      transcript: 'It is time for your evening medication. Take Demo-Drug 10 milligrams with water.',
+    },
+    actions: ['taken', 'snooze'],
+  },
+  {
+    reminder_id: 'rem_0002',
+    type: 'appointment',
+    format: 'visual',
+    scheduled_at: '2026-11-05T09:00:00+02:00',
+    status: 'pending',
+    lock_screen_text: 'Upcoming clinical appointment tomorrow',
+    title: 'Visit with Dr. Sarah Jenkins',
+    body_text: 'Cardiology follow-up at 10:00 AM. Please arrive 15 minutes before your slot.',
+    icon: 'heart',
+    audio: null,
+    actions: ['confirm', 'dismiss'],
+  },
+  {
+    reminder_id: 'rem_0003',
+    type: 'followup',
+    format: 'text',
+    scheduled_at: '2026-11-05T14:00:00+02:00',
+    status: 'pending',
+    lock_screen_text: 'Your post-visit check-in is ready',
+    title: 'Post-consultation symptom check',
+    body_text: 'Please answer 2 brief questions regarding your recovery progress.',
+    icon: 'clipboard',
+    audio: null,
+    actions: ['dismiss'],
+  },
+  {
+    reminder_id: 'rem_0004',
+    type: 'medication',
+    format: 'visual',
+    scheduled_at: '2026-11-04T08:00:00+02:00',
+    status: 'taken',
+    lock_screen_text: 'Scheduled morning medication reminder',
+    title: 'Morning blood pressure tablet',
+    body_text: 'Take 5 mg Amlodipine before breakfast.',
+    icon: 'pill',
+    audio: null,
+    actions: [],
+  },
+  {
+    reminder_id: 'rem_0005',
+    type: 'general',
+    format: 'text',
+    scheduled_at: '2026-11-03T18:00:00+02:00',
+    status: 'dismissed',
+    lock_screen_text: 'Clinic notice regarding lab hours',
+    title: 'Laboratory fasting reminder',
+    body_text: 'Remember to fast for 8 hours prior to tomorrow morning blood test.',
+    icon: 'calendar',
+    audio: null,
+    actions: [],
+  },
+];
+

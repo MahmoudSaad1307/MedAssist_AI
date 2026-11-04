@@ -1,0 +1,225 @@
+import React, { useState } from 'react';
+import { FileText, BookOpen } from 'lucide-react';
+import type { PendingReviewItem } from '../models/education';
+
+interface ReviewPanelProps {
+  item: PendingReviewItem;
+  editedText: string;
+  onEditedTextChange: (val: string) => void;
+  editedCaption: string;
+  onEditedCaptionChange: (val: string) => void;
+  editedAudioTranscript: string;
+  onEditedAudioTranscriptChange: (val: string) => void;
+  isEditing: boolean;
+}
+
+type PanelTab = 'generated' | 'sources';
+
+const ReviewPanel: React.FC<ReviewPanelProps> = ({
+  item,
+  editedText,
+  onEditedTextChange,
+  editedCaption,
+  onEditedCaptionChange,
+  editedAudioTranscript,
+  onEditedAudioTranscriptChange,
+  isEditing,
+}) => {
+  const [activeTab, setActiveTab] = useState<PanelTab>('generated');
+  const isRtl = item.language === 'ar';
+
+  return (
+    <div className="rounded-xl border border-[var(--border-default)] bg-[var(--surface-card)] overflow-hidden">
+      {/* AI draft label — always visible */}
+      <div className="flex items-center gap-2 border-b border-amber-200 bg-amber-50 px-4 py-2.5 dark:border-amber-800/40 dark:bg-amber-900/20">
+        <span className="inline-flex items-center gap-1.5 rounded-full bg-amber-100 px-2.5 py-0.5 text-xs font-semibold text-amber-700 dark:bg-amber-900/40 dark:text-amber-300">
+          <span className="h-1.5 w-1.5 rounded-full bg-amber-500" aria-hidden="true" />
+          AI Draft — Needs Your Review
+        </span>
+        <span className="text-xs text-amber-600 dark:text-amber-400">
+          Verify against the source passages before approving.
+        </span>
+      </div>
+
+      {/* Mobile tabs */}
+      <div className="flex border-b border-[var(--border-default)] lg:hidden">
+        {(['generated', 'sources'] as PanelTab[]).map((tab) => (
+          <button
+            key={tab}
+            type="button"
+            onClick={() => setActiveTab(tab)}
+            className={`flex-1 min-h-[44px] px-4 py-2.5 text-xs font-semibold transition-colors ${
+              activeTab === tab
+                ? 'border-b-2 border-teal-500 text-teal-600 dark:text-teal-400'
+                : 'text-[var(--text-secondary)] hover:text-[var(--text-primary)]'
+            }`}
+            aria-pressed={activeTab === tab}
+          >
+            {tab === 'generated' ? (
+              <span className="flex items-center justify-center gap-1.5">
+                <FileText className="h-3.5 w-3.5" aria-hidden="true" />
+                Generated Content
+              </span>
+            ) : (
+              <span className="flex items-center justify-center gap-1.5">
+                <BookOpen className="h-3.5 w-3.5" aria-hidden="true" />
+                Source Passages ({item.source_passages.length})
+              </span>
+            )}
+          </button>
+        ))}
+      </div>
+
+      {/* Desktop: side by side | Mobile: tabbed */}
+      <div className="lg:grid lg:grid-cols-2 lg:divide-x lg:divide-[var(--border-default)]">
+        {/* Generated content panel */}
+        <div
+          className={`p-4 space-y-4 ${activeTab !== 'generated' ? 'hidden lg:block' : ''}`}
+          aria-label="Generated content to review"
+        >
+          <h3 className="text-xs font-semibold text-[var(--text-secondary)] uppercase tracking-wide flex items-center gap-1.5">
+            <FileText className="h-3.5 w-3.5" aria-hidden="true" />
+            Generated Content
+          </h3>
+
+          {/* Title (read-only) */}
+          <div>
+            <p className="mb-1 text-xs font-medium text-[var(--text-secondary)]">Title</p>
+            <p
+              className="text-sm font-semibold text-[var(--text-primary)]"
+              lang={item.language}
+              dir={isRtl ? 'rtl' : 'ltr'}
+            >
+              {item.title}
+            </p>
+          </div>
+
+          {/* Text */}
+          <div>
+            <label
+              htmlFor={`text-${item.content_id}`}
+              className="mb-1 block text-xs font-medium text-[var(--text-secondary)]"
+            >
+              Explanation Text
+            </label>
+            {isEditing ? (
+              <textarea
+                id={`text-${item.content_id}`}
+                value={editedText}
+                onChange={(e) => onEditedTextChange(e.target.value)}
+                rows={8}
+                className="w-full rounded-lg border border-[var(--border-default)] bg-[var(--surface-subtle)] px-3 py-2 text-sm text-[var(--text-primary)] focus-ring resize-y"
+                lang={item.language}
+                dir={isRtl ? 'rtl' : 'ltr'}
+                aria-label="Edit explanation text"
+              />
+            ) : (
+              <div
+                className="text-sm text-[var(--text-primary)] whitespace-pre-wrap leading-relaxed"
+                lang={item.language}
+                dir={isRtl ? 'rtl' : 'ltr'}
+              >
+                {editedText}
+              </div>
+            )}
+          </div>
+
+          {/* Caption */}
+          {(item.caption !== null || isEditing) && (
+            <div>
+              <label
+                htmlFor={`caption-${item.content_id}`}
+                className="mb-1 block text-xs font-medium text-[var(--text-secondary)]"
+              >
+                Image Caption
+              </label>
+              {isEditing ? (
+                <input
+                  id={`caption-${item.content_id}`}
+                  type="text"
+                  value={editedCaption}
+                  onChange={(e) => onEditedCaptionChange(e.target.value)}
+                  className="w-full rounded-lg border border-[var(--border-default)] bg-[var(--surface-subtle)] px-3 py-2 text-sm text-[var(--text-primary)] focus-ring"
+                  lang={item.language}
+                  dir={isRtl ? 'rtl' : 'ltr'}
+                  aria-label="Edit image caption"
+                />
+              ) : (
+                <p className="text-sm text-[var(--text-secondary)] italic">{editedCaption || '—'}</p>
+              )}
+            </div>
+          )}
+
+          {/* Audio transcript */}
+          <div>
+            <label
+              htmlFor={`transcript-${item.content_id}`}
+              className="mb-1 block text-xs font-medium text-[var(--text-secondary)]"
+            >
+              Audio Transcript
+            </label>
+            {isEditing ? (
+              <textarea
+                id={`transcript-${item.content_id}`}
+                value={editedAudioTranscript}
+                onChange={(e) => onEditedAudioTranscriptChange(e.target.value)}
+                rows={4}
+                className="w-full rounded-lg border border-[var(--border-default)] bg-[var(--surface-subtle)] px-3 py-2 text-sm text-[var(--text-primary)] focus-ring resize-y"
+                lang={item.language}
+                dir={isRtl ? 'rtl' : 'ltr'}
+                aria-label="Edit audio transcript"
+              />
+            ) : (
+              <p
+                className="text-sm text-[var(--text-secondary)] italic leading-relaxed"
+                lang={item.language}
+                dir={isRtl ? 'rtl' : 'ltr'}
+              >
+                {editedAudioTranscript}
+              </p>
+            )}
+          </div>
+        </div>
+
+        {/* Source passages panel */}
+        <div
+          className={`p-4 space-y-3 bg-[var(--surface-subtle)] ${activeTab !== 'sources' ? 'hidden lg:block' : ''}`}
+          aria-label="Source passages used to generate content"
+        >
+          <h3 className="text-xs font-semibold text-[var(--text-secondary)] uppercase tracking-wide flex items-center gap-1.5">
+            <BookOpen className="h-3.5 w-3.5" aria-hidden="true" />
+            Source Passages ({item.source_passages.length})
+          </h3>
+          <p className="text-xs text-[var(--text-secondary)]">
+            These are the exact passages the AI used. Verify the generated text against them.
+          </p>
+
+          {item.source_passages.length === 0 ? (
+            <p className="text-xs text-[var(--text-tertiary)] italic">No source passages available.</p>
+          ) : (
+            <ul className="space-y-3" aria-label="Source passages">
+              {item.source_passages.map((passage, idx) => (
+                <li
+                  key={passage.chunk_id}
+                  className="rounded-lg border border-[var(--border-default)] bg-[var(--surface-card)] p-3 space-y-2"
+                >
+                  <p className="text-xs font-medium text-[var(--text-secondary)]">
+                    Passage {idx + 1} · {passage.source.organization}, {passage.source.year}
+                    {passage.source.page !== null && `, p. ${passage.source.page}`}
+                  </p>
+                  <p className="text-xs text-[var(--text-primary)] leading-relaxed">
+                    "{passage.text}"
+                  </p>
+                  <p className="text-xs text-[var(--text-tertiary)] truncate">{passage.source.title}</p>
+                </li>
+              ))}
+            </ul>
+          )}
+        </div>
+      </div>
+    </div>
+  );
+};
+
+export default ReviewPanel;
+

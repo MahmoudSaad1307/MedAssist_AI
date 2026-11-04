@@ -1,0 +1,153 @@
+import { create } from 'zustand';
+import type { UserRole } from '@/core/auth/auth-stub';
+import { env } from '@/core/config/env';
+
+export type AppTheme = 'light' | 'dark' | 'system';
+export type AppLanguage = 'en' | 'ar';
+export type EndpointMode = 'mock' | 'real';
+
+interface DevStoreState {
+  role: UserRole;
+  language: AppLanguage;
+  theme: AppTheme;
+  isDevPanelOpen: boolean;
+  latencyMs: number;
+  forcedErrorCode: string | null;
+  endpointModes: Record<string, EndpointMode>;
+
+  // Actions
+  setRole: (role: UserRole) => void;
+  setLanguage: (lang: AppLanguage) => void;
+  setTheme: (theme: AppTheme) => void;
+  toggleDevPanel: () => void;
+  setDevPanelOpen: (open: boolean) => void;
+  setLatencyMs: (ms: number) => void;
+  setForcedErrorCode: (code: string | null) => void;
+  setEndpointMode: (endpointId: string, mode: EndpointMode) => void;
+  resetEndpointsToDefault: () => void;
+}
+
+const STORAGE_KEY = 'medassist_dev_settings_v1';
+
+const defaultEndpointModes: Record<string, EndpointMode> = {
+  M1: 'mock',
+  M2: 'mock',
+  M3: 'mock',
+  M4: 'mock',
+  M5: 'mock',
+  M6: 'mock',
+  M7: 'mock',
+  M8: 'mock',
+  M9: 'mock',
+  M10: 'mock',
+  M11: 'mock',
+  M12: 'mock',
+  M13: 'mock',
+  N1: 'mock',
+  N2: 'mock',
+  N3: 'mock',
+  N4: 'mock',
+  N5: 'mock',
+  N6: 'mock',
+  N7: 'mock',
+  N8: 'mock',
+  N9: 'mock',
+  N10: 'mock',
+  S1: 'mock',
+  S4: 'mock',
+  S6: 'mock',
+};
+
+function getSavedSettings(): Partial<DevStoreState> {
+  try {
+    const raw = localStorage.getItem(STORAGE_KEY);
+    if (raw) {
+      return JSON.parse(raw);
+    }
+  } catch {
+    // fallback on error
+  }
+  return {};
+}
+
+function persistSettings(state: Partial<DevStoreState>) {
+  try {
+    localStorage.setItem(
+      STORAGE_KEY,
+      JSON.stringify({
+        role: state.role,
+        language: state.language,
+        theme: state.theme,
+        latencyMs: state.latencyMs,
+        endpointModes: state.endpointModes,
+      })
+    );
+  } catch {
+    // ignore storage errors
+  }
+}
+
+const saved = getSavedSettings();
+
+export const useDevStore = create<DevStoreState>((set, get) => ({
+  role: saved.role ?? 'patient',
+  language: saved.language ?? env.defaultLanguage,
+  theme: saved.theme ?? 'light',
+  isDevPanelOpen: false,
+  latencyMs: saved.latencyMs ?? 450,
+  forcedErrorCode: null,
+  endpointModes: saved.endpointModes ?? { ...defaultEndpointModes },
+
+  setRole: (role) => {
+    set({ role });
+    persistSettings({ ...get(), role });
+  },
+
+  setLanguage: (language) => {
+    set({ language });
+    document.documentElement.lang = language;
+    document.documentElement.dir = language === 'ar' ? 'rtl' : 'ltr';
+    persistSettings({ ...get(), language });
+  },
+
+  setTheme: (theme) => {
+    set({ theme });
+    applyThemeClass(theme);
+    persistSettings({ ...get(), theme });
+  },
+
+  toggleDevPanel: () => set((state) => ({ isDevPanelOpen: !state.isDevPanelOpen })),
+  setDevPanelOpen: (open) => set({ isDevPanelOpen: open }),
+
+  setLatencyMs: (latencyMs) => {
+    set({ latencyMs });
+    persistSettings({ ...get(), latencyMs });
+  },
+
+  setForcedErrorCode: (forcedErrorCode) => set({ forcedErrorCode }),
+
+  setEndpointMode: (endpointId, mode) => {
+    const newModes = { ...get().endpointModes, [endpointId]: mode };
+    set({ endpointModes: newModes });
+    persistSettings({ ...get(), endpointModes: newModes });
+  },
+
+  resetEndpointsToDefault: () => {
+    set({ endpointModes: { ...defaultEndpointModes }, forcedErrorCode: null, latencyMs: 450 });
+    persistSettings({ ...get(), endpointModes: { ...defaultEndpointModes } });
+  },
+}));
+
+export function applyThemeClass(theme: AppTheme) {
+  const root = document.documentElement;
+  const isDark =
+    theme === 'dark' ||
+    (theme === 'system' && window.matchMedia('(prefers-color-scheme: dark)').matches);
+
+  if (isDark) {
+    root.classList.add('dark');
+  } else {
+    root.classList.remove('dark');
+  }
+}
+

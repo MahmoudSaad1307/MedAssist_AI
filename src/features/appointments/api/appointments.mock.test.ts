@@ -1,0 +1,110 @@
+import { describe, it, expect } from 'vitest';
+import { appointmentsMockApi } from './appointments.mock';
+import { ApiError } from '@/core/api/api-error';
+
+describe('Appointments Mock API (M1–M6)', () => {
+  it('parses booking intent successfully (M1)', async () => {
+    const res = await appointmentsMockApi.parseIntent({
+      patient_id: 'pat_001',
+      text: 'I want to see Dr. Sarah next Monday morning',
+      language: 'en',
+      today: '2026-11-04',
+    });
+
+    expect(res).toBeDefined();
+    expect(res.intent.doctor_id).toBe('doc_004');
+    expect(res.confidence).toBeGreaterThan(0.5);
+    expect(res.intent.time_of_day).toBe('morning');
+  });
+
+  it('throws INVALID_INPUT if intent text is empty (M1)', async () => {
+    await expect(
+      appointmentsMockApi.parseIntent({
+        patient_id: 'pat_001',
+        text: '   ',
+        language: 'en',
+        today: '2026-11-04',
+      })
+    ).rejects.toThrow(ApiError);
+  });
+
+  it('lists slots filtered by date range and time of day (M2)', async () => {
+    const res = await appointmentsMockApi.listSlots({
+      date_from: '2026-11-09',
+      date_to: '2026-11-15',
+      time_of_day: 'morning',
+      doctor_id: null,
+    });
+
+    expect(res.items.length).toBeGreaterThan(0);
+    expect(res.total).toBe(res.items.length);
+    expect(res.items[0]).toHaveProperty('slot_id');
+    expect(res.items[0]).toHaveProperty('doctor_name');
+  });
+
+  it('creates an appointment from a free slot (M3)', async () => {
+    // Pick an existing free slot
+    const slots = await appointmentsMockApi.listSlots({
+      date_from: '2026-11-09',
+      date_to: '2026-11-15',
+      time_of_day: 'any',
+      doctor_id: null,
+    });
+
+    const targetSlot = slots.items[0];
+    expect(targetSlot).toBeDefined();
+    if (!targetSlot) return;
+
+    const created = await appointmentsMockApi.createAppointment({
+      slot_id: targetSlot.slot_id,
+      patient_id: 'pat_001',
+      reason_text: 'Regular diabetes follow-up',
+    });
+
+    expect(created.appointment_id).toMatch(/^apt_/);
+    expect(created.status).toBe('booked');
+    expect(created.doctor_name).toBe(targetSlot.doctor_name);
+
+    // Trying to book the exact same slot again should throw SLOT_TAKEN (409)
+    await expect(
+      appointmentsMockApi.createAppointment({
+        slot_id: targetSlot.slot_id,
+        patient_id: 'pat_002',
+        reason_text: 'Duplicate check',
+      })
+    ).rejects.toMatchObject({
+      code: 'SLOT_TAKEN',
+      status: 409,
+    });
+  });
+
+  it('cancels an appointment and forbids duplicate cancellation (M5)', async () => {
+    const apts = await appointmentsMockApi.listAppointments({
+      patient_id: 'pat_001',
+      status: 'booked',
+    });
+
+    expect(apts.items.length).toBeGreaterThan(0);
+    const target = apts.items[0];
+    expect(target).toBeDefined();
+    if (!target) return;
+
+    const cancelled = await appointmentsMockApi.cancelAppointment({
+      appointment_id: target.appointment_id,
+      patient_id: 'pat_001',
+    });
+
+    expect(cancelled.status).toBe('cancelled');
+
+    // Cancelling again throws ALREADY_CANCELLED
+    await expect(
+      appointmentsMockApi.cancelAppointment({
+        appointment_id: target.appointment_id,
+        patient_id: 'pat_001',
+      })
+    ).rejects.toMatchObject({
+      code: 'ALREADY_CANCELLED',
+      status: 409,
+    });
+  });
+});
