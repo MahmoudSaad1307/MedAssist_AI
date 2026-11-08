@@ -1,0 +1,141 @@
+import type {
+  ExtractedLabResult,
+  LabTrend,
+  MedicalDocument,
+} from '../models/medical-records';
+
+// All records in this feature are synthetic demonstration data.
+export const INITIAL_MEDICAL_DOCUMENTS: MedicalDocument[] = [
+  {
+    documentId: 'mdoc_demo_001',
+    fileName: 'sample-cbc-report.pdf',
+    category: 'laboratory',
+    uploadedAt: '2026-11-06T09:15:00+02:00',
+    status: 'needs-review',
+    fileSizeBytes: 248_000,
+    mimeType: 'application/pdf',
+  },
+  {
+    documentId: 'mdoc_demo_002',
+    fileName: 'sample-chest-xray.png',
+    category: 'imaging',
+    uploadedAt: '2026-11-05T13:40:00+02:00',
+    status: 'uploaded',
+    fileSizeBytes: 820_000,
+    mimeType: 'image/png',
+  },
+  {
+    documentId: 'mdoc_demo_003',
+    fileName: 'sample-medication-list.pdf',
+    category: 'medication',
+    uploadedAt: '2026-11-04T11:20:00+02:00',
+    status: 'validated',
+    fileSizeBytes: 134_000,
+    mimeType: 'application/pdf',
+  },
+  {
+    documentId: 'mdoc_demo_004',
+    fileName: 'sample-clinical-history.pdf',
+    category: 'clinical-history',
+    uploadedAt: '2026-11-03T10:05:00+02:00',
+    status: 'uploaded',
+    fileSizeBytes: 190_000,
+    mimeType: 'application/pdf',
+  },
+];
+
+export const INITIAL_LAB_RESULTS: ExtractedLabResult[] = [
+  {
+    resultId: 'lab_demo_001',
+    documentId: 'mdoc_demo_001',
+    testName: 'Hemoglobin',
+    extractedValue: 13.8,
+    unit: 'g/dL',
+    referenceRange: { low: 12, high: 16 },
+    sourceExcerpt: 'Hemoglobin .......... 13.8 g/dL     Reference range: 12.0 - 16.0',
+    sourcePage: 1,
+    observedAt: '2026-11-06',
+    reviewStatus: 'pending-review',
+  },
+  {
+    resultId: 'lab_demo_002',
+    documentId: 'mdoc_demo_001',
+    testName: 'White blood cells',
+    extractedValue: 7.4,
+    unit: '10^9/L',
+    referenceRange: { low: 4, high: 11 },
+    sourceExcerpt: 'WBC ................ 7.4 x10^9/L  Reference range: 4.0 - 11.0',
+    sourcePage: 1,
+    observedAt: '2026-11-06',
+    reviewStatus: 'pending-review',
+  },
+  {
+    resultId: 'lab_demo_003',
+    documentId: 'mdoc_demo_001',
+    testName: 'Platelets',
+    extractedValue: 248,
+    unit: '10^9/L',
+    referenceRange: { low: 150, high: 400 },
+    sourceExcerpt: 'Platelets ........... 248 x10^9/L  Reference range: 150 - 400',
+    sourcePage: 1,
+    observedAt: '2026-11-06',
+    reviewStatus: 'pending-review',
+  },
+];
+
+export const INITIAL_VALIDATED_LAB_RESULTS: ExtractedLabResult[] = [
+  {
+    resultId: 'lab_validated_001',
+    documentId: 'mdoc_validated_001',
+    testName: 'Hemoglobin',
+    extractedValue: 13.8,
+    verifiedValue: 13.8,
+    unit: 'g/dL',
+    referenceRange: { low: 12, high: 16 },
+    sourceExcerpt: 'Hemoglobin .......... 13.8 g/dL     Reference range: 12.0 - 16.0',
+    sourcePage: 1,
+    observedAt: '2026-11-06',
+    reviewStatus: 'validated',
+  },
+  {
+    resultId: 'lab_validated_002',
+    documentId: 'mdoc_validated_001',
+    testName: 'White blood cells',
+    extractedValue: 7.4,
+    verifiedValue: 7.4,
+    unit: '10^9/L',
+    referenceRange: { low: 4, high: 11 },
+    sourceExcerpt: 'WBC ................ 7.4 x10^9/L  Reference range: 4.0 - 11.0',
+    sourcePage: 1,
+    observedAt: '2026-11-06',
+    reviewStatus: 'validated',
+  },
+  {
+    resultId: 'lab_validated_003',
+    documentId: 'mdoc_validated_001',
+    testName: 'Platelets',
+    extractedValue: 248,
+    verifiedValue: 248,
+    unit: '10^9/L',
+    referenceRange: { low: 150, high: 400 },
+    sourceExcerpt: 'Platelets ........... 248 x10^9/L  Reference range: 150 - 400',
+    sourcePage: 1,
+    observedAt: '2026-11-06',
+    reviewStatus: 'validated',
+  },
+];
+
+export const INITIAL_LAB_TRENDS: LabTrend[] = [
+  {
+    testName: 'Fasting glucose',
+    unit: 'mg/dL',
+    referenceRange: { low: 70, high: 99 },
+    sourceLabel: 'Synthetic lab history · 4 visits',
+    points: [
+      { date: '2026-08-04', value: 91 },
+      { date: '2026-09-03', value: 94 },
+      { date: '2026-10-05', value: 96 },
+      { date: '2026-11-06', value: 95 },
+    ],
+  },
+];
