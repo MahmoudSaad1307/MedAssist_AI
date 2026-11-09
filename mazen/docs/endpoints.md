@@ -1,0 +1,576 @@
+# Mazen's endpoints: handover notes (api-contract.md Part 7)
+
+One section per endpoint, in the Part 7 README format. The samples are real: they were produced by running the
+service. Every endpoint is a `POST` with a JSON body and needs the `X-MedAssist-Key` header; a missing or
+wrong key gets `401 UNAUTHORIZED`, and unexpected failures get `500 INTERNAL_ERROR`. ⚠ marks behaviour the
+contract doesn't define yet.
+
+New tables and columns for all endpoints: `sql/01_schema.sql`. Demo data: `sql/02_seed.sql`.
+
+## M1 · `appointments-parse-intent`
+
+```
+Endpoint: appointments-parse-intent
+Path: POST /appointments-parse-intent
+Code: app/appointment_automation.py → parse_booking_request()
+Needs: Gateway /api/llm (the AI)
+Tables used: doctors
+Errors: INVALID_INPUT 400, INTENT_NOT_UNDERSTOOD 422, AI_INVALID_OUTPUT 502, AI_UNAVAILABLE 503
+Tested with: pytest (tests/test_intent.py) + Postman; all cases in 6.2 and 6.3
+```
+
+**Known limits:** The AI never books. `summary_text` is written by our code from the dates, not by the AI. A `doctor_id` the AI makes up is dropped. The AI only gets the text, today's date and the doctor list.
+
+Sample request:
+
+```json
+{
+  "patient_id": "pat_001",
+  "text": "next week in the morning",
+  "language": "en",
+  "today": "2026-11-09"
+}
+```
+
+Sample response (200):
+
+```json
+{
+  "intent": {
+    "action": "book",
+    "date_from": "2026-11-16",
+    "date_to": "2026-11-22",
+    "time_of_day": "morning",
+    "doctor_id": null,
+    "specialty": null
+  },
+  "summary_text": "Mon 16 Nov to Sun 22 Nov, morning",
+  "confidence": 0.9
+}
+```
+
+## M2 · `appointments-slots`
+
+```
+Endpoint: appointments-slots
+Path: POST /appointments-slots
+Code: app/appointment_automation.py → list_free_slots()
+Needs: Postgres
+Tables used: doctor_slots, doctors, appointments
+Errors: INVALID_INPUT 400, INVALID_DATE_RANGE 400, DOCTOR_NOT_FOUND 404
+Tested with: pytest (tests/test_appointments.py) + Postman; all cases in 6.2 and 6.3
+```
+
+**Known limits:** Only future slots. morning is before 12:00, afternoon 12:00–17:00, evening after 17:00 (same as the page's mock). Demo slots: every doctor, 09:00–19:30, for the next 21 days.
+
+Sample request:
+
+```json
+{
+  "date_from": "2026-11-10",
+  "date_to": "2026-11-10",
+  "time_of_day": "morning",
+  "doctor_id": "doc_003"
+}
+```
+
+Sample response (200): Shortened: the first 2 of 6 items are shown.
+
+```json
+{
+  "items": [
+    {
+      "slot_id": "slot_20261110_0900_doc_003",
+      "doctor_id": "doc_003",
+      "doctor_name": "Dr. Demo Sample",
+      "start": "2026-11-10T09:00:00+02:00",
+      "end": "2026-11-10T09:30:00+02:00"
+    },
+    {
+      "slot_id": "slot_20261110_0930_doc_003",
+      "doctor_id": "doc_003",
+      "doctor_name": "Dr. Demo Sample",
+      "start": "2026-11-10T09:30:00+02:00",
+      "end": "2026-11-10T10:00:00+02:00"
+    }
+  ],
+  "total": 6
+}
+```
+
+## M3 · `appointments-create`
+
+```
+Endpoint: appointments-create
+Path: POST /appointments-create
+Code: app/appointment_automation.py → book_appointment()
+Needs: Postgres, gateway /api/audit (and /api/tts when the patient prefers audio)
+Tables used: appointments, doctor_slots, doctors, reminders, patient_preferences
+Errors: INVALID_INPUT 400, PATIENT_NOT_FOUND 404, SLOT_NOT_FOUND 404, SLOT_TAKEN 409
+Tested with: pytest (tests/test_appointments.py) + Postman; all cases in 6.2 and 6.3
+```
+
+**Known limits:** Also creates the 24-hour reminder. `reason_text` is never logged. Booking a slot in the past is not blocked (M2 never offers one).
+
+Sample request:
+
+```json
+{
+  "patient_id": "pat_001",
+  "slot_id": "slot_20261110_0900_doc_003",
+  "reason_text": null
+}
+```
+
+Sample response (201):
+
+```json
+{
+  "appointment_id": "apt_0001",
+  "patient_id": "pat_001",
+  "doctor_id": "doc_003",
+  "doctor_name": "Dr. Demo Sample",
+  "start": "2026-11-10T09:00:00+02:00",
+  "end": "2026-11-10T09:30:00+02:00",
+  "status": "booked",
+  "reminder_at": "2026-11-09T09:00:00+02:00"
+}
+```
+
+## M4 · `appointments-list`
+
+```
+Endpoint: appointments-list
+Path: POST /appointments-list
+Code: app/appointment_automation.py → list_appointments()
+Needs: Postgres
+Tables used: appointments, doctor_slots, doctors
+Errors: INVALID_INPUT 400, PATIENT_NOT_FOUND 404
+Tested with: pytest (tests/test_appointments.py) + Postman; all cases in 6.2 and 6.3
+```
+
+**Known limits:** Sorted by start, earliest first.
+
+Sample request:
+
+```json
+{
+  "patient_id": "pat_001",
+  "status": null
+}
+```
+
+Sample response (200):
+
+```json
+{
+  "items": [
+    {
+      "appointment_id": "apt_0001",
+      "patient_id": "pat_001",
+      "doctor_id": "doc_003",
+      "doctor_name": "Dr. Demo Sample",
+      "start": "2026-11-10T09:30:00+02:00",
+      "end": "2026-11-10T10:00:00+02:00",
+      "status": "booked",
+      "reminder_at": "2026-11-09T09:30:00+02:00"
+    }
+  ],
+  "total": 1
+}
+```
+
+## M5 · `appointments-cancel`
+
+```
+Endpoint: appointments-cancel
+Path: POST /appointments-cancel
+Code: app/appointment_automation.py → cancel_appointment()
+Needs: Postgres, gateway /api/audit
+Tables used: appointments, reminders
+Errors: INVALID_INPUT 400, APPOINTMENT_NOT_FOUND 404, ALREADY_CANCELLED 409, APPOINTMENT_NOT_EDITABLE 409
+Tested with: pytest (tests/test_appointments.py) + Postman; all cases in 6.2 and 6.3
+```
+
+**Known limits:** ⚠ There is no 'cancelled' reminder status, so the visit's reminder is deleted unless the patient already answered it.
+
+Sample request:
+
+```json
+{
+  "appointment_id": "apt_0002",
+  "patient_id": "pat_002"
+}
+```
+
+Sample response (200):
+
+```json
+{
+  "appointment_id": "apt_0002",
+  "status": "cancelled"
+}
+```
+
+## M6 · `appointments-reschedule`
+
+```
+Endpoint: appointments-reschedule
+Path: POST /appointments-reschedule
+Code: app/appointment_automation.py → reschedule_appointment()
+Needs: Postgres, gateway /api/audit (and /api/tts for audio)
+Tables used: appointments, doctor_slots, reminders
+Errors: INVALID_INPUT 400, APPOINTMENT_NOT_FOUND 404, SLOT_NOT_FOUND 404, SLOT_TAKEN 409, APPOINTMENT_NOT_EDITABLE 409
+Tested with: pytest (tests/test_appointments.py) + Postman; all cases in 6.2 and 6.3
+```
+
+**Known limits:** A cancelled appointment is APPOINTMENT_NOT_EDITABLE (M6 has no ALREADY_CANCELLED). Moving to another doctor's slot changes `doctor_id`.
+
+Sample request:
+
+```json
+{
+  "appointment_id": "apt_0001",
+  "patient_id": "pat_001",
+  "new_slot_id": "slot_20261110_0930_doc_003"
+}
+```
+
+Sample response (200):
+
+```json
+{
+  "appointment_id": "apt_0001",
+  "patient_id": "pat_001",
+  "doctor_id": "doc_003",
+  "doctor_name": "Dr. Demo Sample",
+  "start": "2026-11-10T09:30:00+02:00",
+  "end": "2026-11-10T10:00:00+02:00",
+  "status": "booked",
+  "reminder_at": "2026-11-09T09:30:00+02:00"
+}
+```
+
+## M7 · `preferences-get`
+
+```
+Endpoint: preferences-get
+Path: POST /preferences-get
+Code: app/reminder_format_router.py → get_reminder_preferences()
+Needs: Postgres
+Tables used: patient_preferences, patients
+Errors: INVALID_INPUT 400, PATIENT_NOT_FOUND 404
+Tested with: pytest (tests/test_reminders.py) + Postman; all cases in 6.2 and 6.3
+```
+
+**Known limits:** No saved row returns the contract defaults: text, ["09:00"], en, updated_at null.
+
+Sample request:
+
+```json
+{
+  "patient_id": "pat_001"
+}
+```
+
+Sample response (200):
+
+```json
+{
+  "patient_id": "pat_001",
+  "format": "text",
+  "times": [
+    "09:00"
+  ],
+  "language": "en",
+  "updated_at": null
+}
+```
+
+## M8 · `preferences-update`
+
+```
+Endpoint: preferences-update
+Path: POST /preferences-update
+Code: app/reminder_format_router.py → save_reminder_preferences()
+Needs: Postgres
+Tables used: patient_preferences, patients
+Errors: INVALID_INPUT 400, PATIENT_NOT_FOUND 404
+Tested with: pytest (tests/test_reminders.py) + Postman; all cases in 6.2 and 6.3
+```
+
+**Known limits:** `times` are saved sorted. Existing reminders keep the format they were created with.
+
+Sample request:
+
+```json
+{
+  "patient_id": "pat_001",
+  "format": "audio",
+  "times": [
+    "08:00",
+    "20:00"
+  ],
+  "language": "en"
+}
+```
+
+Sample response (200):
+
+```json
+{
+  "patient_id": "pat_001",
+  "format": "audio",
+  "times": [
+    "08:00",
+    "20:00"
+  ],
+  "language": "en",
+  "updated_at": "2026-11-09T20:40:58+02:00"
+}
+```
+
+## M9 · `reminders-list`
+
+```
+Endpoint: reminders-list
+Path: POST /reminders-list
+Code: app/medication_reminders.py → list_reminders()
+Needs: Postgres
+Tables used: reminders, patients
+Errors: INVALID_INPUT 400, PATIENT_NOT_FOUND 404
+Tested with: pytest (tests/test_reminders.py) + Postman; all cases in 6.2 and 6.3
+```
+
+**Known limits:** Newest first; `total` is the number of items returned. Reminders that aren't audio have `audio: {url: null, transcript: null}`. `actions` is empty once the patient answered.
+
+Sample request:
+
+```json
+{
+  "patient_id": "pat_001",
+  "status": null,
+  "limit": 20
+}
+```
+
+Sample response (200):
+
+```json
+{
+  "items": [
+    {
+      "reminder_id": "rem_0002",
+      "type": "appointment",
+      "format": "audio",
+      "scheduled_at": "2026-11-09T09:30:00+02:00",
+      "status": "pending",
+      "lock_screen_text": "You have a reminder in MedAssist",
+      "title": "Appointment reminder",
+      "body_text": "You have an appointment with Dr. Demo Sample on 2026-11-10 at 09:30.",
+      "icon": "calendar",
+      "audio": {
+        "url": "http://gateway-stub/audio/ba0dc44e60d2.mp3",
+        "transcript": "Appointment reminder. You have an appointment with Dr. Demo Sample on 2026-11-10 at 09:30."
+      },
+      "actions": [
+        "confirm",
+        "dismiss"
+      ]
+    }
+  ],
+  "total": 1
+}
+```
+
+## M10 · `reminders-ack`
+
+```
+Endpoint: reminders-ack
+Path: POST /reminders-ack
+Code: app/medication_reminders.py → answer_reminder()
+Needs: Postgres
+Tables used: reminders
+Errors: INVALID_INPUT 400, REMINDER_NOT_FOUND 404, REMINDER_ALREADY_HANDLED 409
+Tested with: pytest (tests/test_reminders.py) + Postman; all cases in 6.2 and 6.3
+```
+
+**Known limits:** `next_scheduled_at` is now + snooze_minutes. A snoozed reminder is sent again by the job when the snooze ends.
+
+Sample request:
+
+```json
+{
+  "reminder_id": "rem_0002",
+  "patient_id": "pat_001",
+  "action": "snooze",
+  "snooze_minutes": 15
+}
+```
+
+Sample response (200):
+
+```json
+{
+  "reminder_id": "rem_0002",
+  "status": "snoozed",
+  "next_scheduled_at": "2026-11-09T20:55:58+02:00"
+}
+```
+
+## M11 · `followups-get`
+
+```
+Endpoint: followups-get
+Path: POST /followups-get
+Code: app/follow_up_automation.py → get_checkin()
+Needs: Postgres
+Tables used: followups, followup_questions, patient_preferences
+Errors: INVALID_INPUT 400, FOLLOWUP_NOT_FOUND 404, FOLLOWUP_EXPIRED 409
+Tested with: pytest (tests/test_followups.py) + Postman; all cases in 6.2 and 6.3
+```
+
+**Known limits:** ⚠ Follow-ups are created by a job when a visit ends (the contract has no endpoint for it). Questions come in the patient's preferred language. An answered check-in is returned read-only.
+
+Sample request:
+
+```json
+{
+  "followup_id": "fu_0001",
+  "patient_id": "pat_001"
+}
+```
+
+Sample response (200):
+
+```json
+{
+  "followup_id": "fu_0001",
+  "visit_id": "visit_0001",
+  "status": "pending",
+  "questions": [
+    {
+      "question_id": "q1",
+      "text": "How are you feeling compared to your last visit?",
+      "type": "choice",
+      "choices": [
+        {
+          "value": "better",
+          "label": "Better"
+        },
+        {
+          "value": "same",
+          "label": "The same"
+        },
+        {
+          "value": "worse",
+          "label": "Worse"
+        }
+      ]
+    },
+    {
+      "question_id": "q2",
+      "text": "Is there anything else you want your doctor to know?",
+      "type": "free",
+      "choices": []
+    }
+  ],
+  "expires_at": "2026-11-17T23:59:00+02:00"
+}
+```
+
+## M12 · `followups-reply`
+
+```
+Endpoint: followups-reply
+Path: POST /followups-reply
+Code: app/follow_up_automation.py → submit_answers()
+Needs: Postgres, gateway /api/llm and /api/audit
+Tables used: followups, followup_answers, followup_questions
+Errors: INVALID_INPUT 400, FOLLOWUP_NOT_FOUND 404, FOLLOWUP_ALREADY_ANSWERED 409, FOLLOWUP_EXPIRED 409, AI_INVALID_OUTPUT 502, AI_UNAVAILABLE 503
+Tested with: pytest (tests/test_followups.py, tests/test_privacy.py) + Postman; all cases in 6.2 and 6.3
+```
+
+**Known limits:** Fixed rule first: worse (and ⚠ same) is flagged. The AI may add a flag, never remove one. If the AI is down, the answers and the flag are saved, 503 is returned, and a job adds the summary later. ⚠ Karim's alert service has no shape yet: the flagged item in M13 is the alert.
+
+Sample request:
+
+```json
+{
+  "followup_id": "fu_0001",
+  "patient_id": "pat_001",
+  "language": "en",
+  "answers": [
+    {
+      "question_id": "q1",
+      "input_method": "choice",
+      "choice": "worse",
+      "text": null,
+      "audio_url": null
+    },
+    {
+      "question_id": "q2",
+      "input_method": "text",
+      "choice": null,
+      "text": "The pain is still there at night",
+      "audio_url": null
+    }
+  ]
+}
+```
+
+Sample response (200):
+
+```json
+{
+  "followup_id": "fu_0001",
+  "status": "answered",
+  "confirmation_message": "Thank you. Your doctor will review your answers."
+}
+```
+
+## M13 · `followups-doctor-list`
+
+```
+Endpoint: followups-doctor-list
+Path: POST /followups-doctor-list
+Code: app/follow_up_automation.py → list_for_doctor()
+Needs: Postgres
+Tables used: followups, patients
+Errors: INVALID_INPUT 400
+Tested with: pytest (tests/test_followups.py) + Postman; all cases in 6.2 and 6.3
+```
+
+**Known limits:** Flagged first, then newest. An unknown doctor gets an empty list (M13 has no not-found code). ⚠ approval_status changes through /api/approvals (5.4) via an extra endpoint, /followups-approval.
+
+Sample request:
+
+```json
+{
+  "doctor_id": "doc_003",
+  "status": null,
+  "flagged_only": false,
+  "limit": 50
+}
+```
+
+Sample response (200):
+
+```json
+{
+  "items": [
+    {
+      "followup_id": "fu_0001",
+      "patient_id": "pat_001",
+      "patient_name": "Demo Patient One",
+      "answered_at": "2026-11-09T20:40:58+02:00",
+      "trend": "worsening",
+      "flagged": true,
+      "flag_reason": "Patient reports symptoms are worse",
+      "ai_summary": "Patient says: worse; The pain is still there at night",
+      "approval_status": "draft"
+    }
+  ],
+  "total": 1
+}
+```

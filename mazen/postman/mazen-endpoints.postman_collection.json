@@ -1,0 +1,1199 @@
+{
+  "info": {
+    "name": "MedAssist AI · Mazen (M1–M13)",
+    "description": "Calls Mazen's service directly, the way the gateway does (api-contract.md 6.1). Set `key` to MEDASSIST_KEY from mazen/.env. Run the folders in order: later requests use ids saved by earlier ones.",
+    "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json"
+  },
+  "event": [
+    {
+      "listen": "prerequest",
+      "script": {
+        "type": "text/javascript",
+        "exec": [
+          "const day = (offset) => { const d = new Date(); d.setDate(d.getDate() + offset);",
+          "  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`; };",
+          "pm.collectionVariables.set('today', day(0));",
+          "pm.collectionVariables.set('tomorrow', day(1));",
+          "pm.collectionVariables.set('inSixteenDays', day(16));"
+        ]
+      }
+    }
+  ],
+  "variable": [
+    {
+      "key": "baseUrl",
+      "value": "http://localhost:8100"
+    },
+    {
+      "key": "gatewayUrl",
+      "value": "http://localhost:8200"
+    },
+    {
+      "key": "key",
+      "value": "change-me-shared-key"
+    },
+    {
+      "key": "patientId",
+      "value": "pat_001"
+    }
+  ],
+  "item": [
+    {
+      "name": "1 · Appointments (M1–M4, M6)",
+      "item": [
+        {
+          "name": "M1 Understand a booking request",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"status is 200\", () => pm.response.to.have.status(200));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              },
+              {
+                "key": "X-MedAssist-Key",
+                "value": "{{key}}"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"patient_id\": \"{{patientId}}\",\n  \"text\": \"next week in the morning\",\n  \"language\": \"en\",\n  \"today\": \"{{today}}\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            },
+            "url": {
+              "raw": "{{baseUrl}}/appointments-parse-intent",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "appointments-parse-intent"
+              ]
+            }
+          }
+        },
+        {
+          "name": "M2 List free slots",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"status is 200\", () => pm.response.to.have.status(200));",
+                  "if (pm.response.code < 300) pm.collectionVariables.set('slotId', pm.response.json().items[0].slot_id);",
+                  "if (pm.response.code < 300) pm.collectionVariables.set('otherSlotId', pm.response.json().items[1].slot_id);",
+                  "if (pm.response.code < 300) pm.collectionVariables.set('thirdSlotId', pm.response.json().items[2].slot_id);"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              },
+              {
+                "key": "X-MedAssist-Key",
+                "value": "{{key}}"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"date_from\": \"{{tomorrow}}\",\n  \"date_to\": \"{{tomorrow}}\",\n  \"time_of_day\": \"morning\",\n  \"doctor_id\": \"doc_003\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            },
+            "url": {
+              "raw": "{{baseUrl}}/appointments-slots",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "appointments-slots"
+              ]
+            }
+          }
+        },
+        {
+          "name": "M3 Book an appointment",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"status is 201\", () => pm.response.to.have.status(201));",
+                  "if (pm.response.code < 300) pm.collectionVariables.set('appointmentId', pm.response.json().appointment_id);"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              },
+              {
+                "key": "X-MedAssist-Key",
+                "value": "{{key}}"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"patient_id\": \"{{patientId}}\",\n  \"slot_id\": \"{{slotId}}\",\n  \"reason_text\": null\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            },
+            "url": {
+              "raw": "{{baseUrl}}/appointments-create",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "appointments-create"
+              ]
+            }
+          }
+        },
+        {
+          "name": "M4 List a patient's appointments",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"status is 200\", () => pm.response.to.have.status(200));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              },
+              {
+                "key": "X-MedAssist-Key",
+                "value": "{{key}}"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"patient_id\": \"{{patientId}}\",\n  \"status\": null\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            },
+            "url": {
+              "raw": "{{baseUrl}}/appointments-list",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "appointments-list"
+              ]
+            }
+          }
+        },
+        {
+          "name": "M6 Reschedule",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"status is 200\", () => pm.response.to.have.status(200));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              },
+              {
+                "key": "X-MedAssist-Key",
+                "value": "{{key}}"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"appointment_id\": \"{{appointmentId}}\",\n  \"patient_id\": \"{{patientId}}\",\n  \"new_slot_id\": \"{{otherSlotId}}\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            },
+            "url": {
+              "raw": "{{baseUrl}}/appointments-reschedule",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "appointments-reschedule"
+              ]
+            }
+          }
+        }
+      ]
+    },
+    {
+      "name": "2 · Reminders (M7–M10)",
+      "item": [
+        {
+          "name": "M7 Get reminder preferences",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"status is 200\", () => pm.response.to.have.status(200));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              },
+              {
+                "key": "X-MedAssist-Key",
+                "value": "{{key}}"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"patient_id\": \"{{patientId}}\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            },
+            "url": {
+              "raw": "{{baseUrl}}/preferences-get",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "preferences-get"
+              ]
+            }
+          }
+        },
+        {
+          "name": "M8 Save reminder preferences",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"status is 200\", () => pm.response.to.have.status(200));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              },
+              {
+                "key": "X-MedAssist-Key",
+                "value": "{{key}}"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"patient_id\": \"{{patientId}}\",\n  \"format\": \"audio\",\n  \"times\": [\n    \"08:00\",\n    \"20:00\"\n  ],\n  \"language\": \"en\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            },
+            "url": {
+              "raw": "{{baseUrl}}/preferences-update",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "preferences-update"
+              ]
+            }
+          }
+        },
+        {
+          "name": "M9 List reminders",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"status is 200\", () => pm.response.to.have.status(200));",
+                  "if (pm.response.code < 300) pm.collectionVariables.set('reminderId', pm.response.json().items[0].reminder_id);"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              },
+              {
+                "key": "X-MedAssist-Key",
+                "value": "{{key}}"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"patient_id\": \"{{patientId}}\",\n  \"status\": null,\n  \"limit\": 20\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            },
+            "url": {
+              "raw": "{{baseUrl}}/reminders-list",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "reminders-list"
+              ]
+            }
+          }
+        },
+        {
+          "name": "M10 Snooze a reminder",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"status is 200\", () => pm.response.to.have.status(200));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              },
+              {
+                "key": "X-MedAssist-Key",
+                "value": "{{key}}"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"reminder_id\": \"{{reminderId}}\",\n  \"patient_id\": \"{{patientId}}\",\n  \"action\": \"snooze\",\n  \"snooze_minutes\": 15\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            },
+            "url": {
+              "raw": "{{baseUrl}}/reminders-ack",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "reminders-ack"
+              ]
+            }
+          }
+        }
+      ]
+    },
+    {
+      "name": "3 · Follow-ups (M11–M13)",
+      "description": "A check-in exists only after a visit ends. First run, in the mazen folder:  uv run python -m scripts.end_visit <appointmentId from M3>",
+      "item": [
+        {
+          "name": "M13 Doctor's follow-up list",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"status is 200\", () => pm.response.to.have.status(200));",
+                  "if (pm.response.code < 300) pm.collectionVariables.set('followupId', pm.response.json().items[0].followup_id);"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              },
+              {
+                "key": "X-MedAssist-Key",
+                "value": "{{key}}"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"doctor_id\": \"doc_003\",\n  \"status\": null,\n  \"flagged_only\": false,\n  \"limit\": 50\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            },
+            "url": {
+              "raw": "{{baseUrl}}/followups-doctor-list",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "followups-doctor-list"
+              ]
+            }
+          }
+        },
+        {
+          "name": "M11 Get the check-in",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"status is 200\", () => pm.response.to.have.status(200));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              },
+              {
+                "key": "X-MedAssist-Key",
+                "value": "{{key}}"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"followup_id\": \"{{followupId}}\",\n  \"patient_id\": \"{{patientId}}\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            },
+            "url": {
+              "raw": "{{baseUrl}}/followups-get",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "followups-get"
+              ]
+            }
+          }
+        },
+        {
+          "name": "M12 Answer the check-in (worse)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"status is 200\", () => pm.response.to.have.status(200));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              },
+              {
+                "key": "X-MedAssist-Key",
+                "value": "{{key}}"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"followup_id\": \"{{followupId}}\",\n  \"patient_id\": \"{{patientId}}\",\n  \"language\": \"en\",\n  \"answers\": [\n    {\n      \"question_id\": \"q1\",\n      \"input_method\": \"choice\",\n      \"choice\": \"worse\",\n      \"text\": null,\n      \"audio_url\": null\n    },\n    {\n      \"question_id\": \"q2\",\n      \"input_method\": \"text\",\n      \"choice\": null,\n      \"text\": \"The pain is still there at night\",\n      \"audio_url\": null\n    }\n  ]\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            },
+            "url": {
+              "raw": "{{baseUrl}}/followups-reply",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "followups-reply"
+              ]
+            }
+          }
+        }
+      ]
+    },
+    {
+      "name": "4 · Cancel (M5)",
+      "item": [
+        {
+          "name": "Book a slot to cancel",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"status is 201\", () => pm.response.to.have.status(201));",
+                  "if (pm.response.code < 300) pm.collectionVariables.set('cancelId', pm.response.json().appointment_id);"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              },
+              {
+                "key": "X-MedAssist-Key",
+                "value": "{{key}}"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"patient_id\": \"{{patientId}}\",\n  \"slot_id\": \"{{thirdSlotId}}\",\n  \"reason_text\": null\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            },
+            "url": {
+              "raw": "{{baseUrl}}/appointments-create",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "appointments-create"
+              ]
+            }
+          }
+        },
+        {
+          "name": "M5 Cancel it",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"status is 200\", () => pm.response.to.have.status(200));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              },
+              {
+                "key": "X-MedAssist-Key",
+                "value": "{{key}}"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"appointment_id\": \"{{cancelId}}\",\n  \"patient_id\": \"{{patientId}}\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            },
+            "url": {
+              "raw": "{{baseUrl}}/appointments-cancel",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "appointments-cancel"
+              ]
+            }
+          }
+        },
+        {
+          "name": "M5 Cancel it again",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"status is 409\", () => pm.response.to.have.status(409));",
+                  "pm.test(\"code is ALREADY_CANCELLED\", () => pm.expect(pm.response.json().code).to.eql(\"ALREADY_CANCELLED\"));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              },
+              {
+                "key": "X-MedAssist-Key",
+                "value": "{{key}}"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"appointment_id\": \"{{cancelId}}\",\n  \"patient_id\": \"{{patientId}}\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            },
+            "url": {
+              "raw": "{{baseUrl}}/appointments-cancel",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "appointments-cancel"
+              ]
+            }
+          }
+        }
+      ]
+    },
+    {
+      "name": "5 · Errors (contract 6.3)",
+      "item": [
+        {
+          "name": "Empty body",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"status is 400\", () => pm.response.to.have.status(400));",
+                  "pm.test(\"code is INVALID_INPUT\", () => pm.expect(pm.response.json().code).to.eql(\"INVALID_INPUT\"));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              },
+              {
+                "key": "X-MedAssist-Key",
+                "value": "{{key}}"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            },
+            "url": {
+              "raw": "{{baseUrl}}/appointments-create",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "appointments-create"
+              ]
+            }
+          }
+        },
+        {
+          "name": "No key header",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"status is 401\", () => pm.response.to.have.status(401));",
+                  "pm.test(\"code is UNAUTHORIZED\", () => pm.expect(pm.response.json().code).to.eql(\"UNAUTHORIZED\"));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            },
+            "url": {
+              "raw": "{{baseUrl}}/appointments-slots",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "appointments-slots"
+              ]
+            }
+          }
+        },
+        {
+          "name": "Wrong value",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"status is 400\", () => pm.response.to.have.status(400));",
+                  "pm.test(\"code is INVALID_INPUT\", () => pm.expect(pm.response.json().code).to.eql(\"INVALID_INPUT\"));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              },
+              {
+                "key": "X-MedAssist-Key",
+                "value": "{{key}}"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"patient_id\": \"{{patientId}}\",\n  \"format\": \"video\",\n  \"times\": [\n    \"08:00\"\n  ],\n  \"language\": \"en\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            },
+            "url": {
+              "raw": "{{baseUrl}}/preferences-update",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "preferences-update"
+              ]
+            }
+          }
+        },
+        {
+          "name": "Unknown id",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"status is 404\", () => pm.response.to.have.status(404));",
+                  "pm.test(\"code is SLOT_NOT_FOUND\", () => pm.expect(pm.response.json().code).to.eql(\"SLOT_NOT_FOUND\"));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              },
+              {
+                "key": "X-MedAssist-Key",
+                "value": "{{key}}"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"patient_id\": \"{{patientId}}\",\n  \"slot_id\": \"slot_does_not_exist\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            },
+            "url": {
+              "raw": "{{baseUrl}}/appointments-create",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "appointments-create"
+              ]
+            }
+          }
+        },
+        {
+          "name": "Same booking twice",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"status is 409\", () => pm.response.to.have.status(409));",
+                  "pm.test(\"code is SLOT_TAKEN\", () => pm.expect(pm.response.json().code).to.eql(\"SLOT_TAKEN\"));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              },
+              {
+                "key": "X-MedAssist-Key",
+                "value": "{{key}}"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"patient_id\": \"pat_002\",\n  \"slot_id\": \"{{otherSlotId}}\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            },
+            "url": {
+              "raw": "{{baseUrl}}/appointments-create",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "appointments-create"
+              ]
+            }
+          }
+        },
+        {
+          "name": "Range over 14 days",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"status is 400\", () => pm.response.to.have.status(400));",
+                  "pm.test(\"code is INVALID_DATE_RANGE\", () => pm.expect(pm.response.json().code).to.eql(\"INVALID_DATE_RANGE\"));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              },
+              {
+                "key": "X-MedAssist-Key",
+                "value": "{{key}}"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"date_from\": \"{{tomorrow}}\",\n  \"date_to\": \"{{inSixteenDays}}\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            },
+            "url": {
+              "raw": "{{baseUrl}}/appointments-slots",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "appointments-slots"
+              ]
+            }
+          }
+        },
+        {
+          "name": "Snooze without minutes",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"status is 400\", () => pm.response.to.have.status(400));",
+                  "pm.test(\"code is INVALID_INPUT\", () => pm.expect(pm.response.json().code).to.eql(\"INVALID_INPUT\"));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              },
+              {
+                "key": "X-MedAssist-Key",
+                "value": "{{key}}"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"reminder_id\": \"{{reminderId}}\",\n  \"patient_id\": \"{{patientId}}\",\n  \"action\": \"snooze\",\n  \"snooze_minutes\": null\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            },
+            "url": {
+              "raw": "{{baseUrl}}/reminders-ack",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "reminders-ack"
+              ]
+            }
+          }
+        },
+        {
+          "name": "Turn the AI off (gateway stub)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"status is 200\", () => pm.response.to.have.status(200));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"down\": true\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            },
+            "url": {
+              "raw": "{{gatewayUrl}}/stub/ai-down",
+              "host": [
+                "{{gatewayUrl}}"
+              ],
+              "path": [
+                "stub",
+                "ai-down"
+              ]
+            }
+          }
+        },
+        {
+          "name": "M1 while the AI is down",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"status is 503\", () => pm.response.to.have.status(503));",
+                  "pm.test(\"code is AI_UNAVAILABLE\", () => pm.expect(pm.response.json().code).to.eql(\"AI_UNAVAILABLE\"));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              },
+              {
+                "key": "X-MedAssist-Key",
+                "value": "{{key}}"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"patient_id\": \"{{patientId}}\",\n  \"text\": \"tomorrow\",\n  \"language\": \"en\",\n  \"today\": \"{{today}}\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            },
+            "url": {
+              "raw": "{{baseUrl}}/appointments-parse-intent",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "appointments-parse-intent"
+              ]
+            }
+          }
+        },
+        {
+          "name": "Turn the AI back on (gateway stub)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"status is 200\", () => pm.response.to.have.status(200));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"down\": false\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            },
+            "url": {
+              "raw": "{{gatewayUrl}}/stub/ai-down",
+              "host": [
+                "{{gatewayUrl}}"
+              ],
+              "path": [
+                "stub",
+                "ai-down"
+              ]
+            }
+          }
+        }
+      ]
+    }
+  ]
+}

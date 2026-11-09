@@ -1,0 +1,23 @@
+{
+  "note": "choice is the patient's tap on q1 (better, same, worse); text is their q2 answer or null. expected is the trend.",
+  "cases": [
+    {"choice": "worse", "text": "The pain is still there at night", "expected": "worsening"},
+    {"choice": "worse", "text": "I have more pain than before", "expected": "worsening"},
+    {"choice": "worse", "text": "Coughing more at night", "expected": "worsening"},
+    {"choice": "worse", "text": null, "expected": "worsening"},
+    {"choice": "worse", "text": "Fever came back yesterday", "expected": "worsening"},
+    {"choice": "worse", "text": "I can't walk as far as before", "expected": "worsening"},
+    {"choice": "worse", "text": "أشعر بألم أكثر من قبل", "expected": "worsening"},
+    {"choice": "worse", "text": "الكحة زادت بالليل", "expected": "worsening"},
+    {"choice": "better", "text": "I feel much better, thank you", "expected": "improving"},
+    {"choice": "better", "text": null, "expected": "improving"},
+    {"choice": "better", "text": "The rash is almost gone", "expected": "improving"},
+    {"choice": "better", "text": "Sleeping well again", "expected": "improving"},
+    {"choice": "better", "text": "Less dizzy than last week", "expected": "improving"},
+    {"choice": "better", "text": "أنا أحسن بكتير الحمد لله", "expected": "improving"},
+    {"choice": "same", "text": "Nothing has changed", "expected": "same"},
+    {"choice": "same", "text": null, "expected": "same"},
+    {"choice": "same", "text": "No change in the swelling", "expected": "same"},
+    {"choice": "same", "text": "زي ما أنا", "expected": "same"}
+  ]
+}

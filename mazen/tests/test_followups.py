@@ -1,0 +1,276 @@
+"""follow-up-automation: the job, M11, M12 (safety rule + AI), M13."""
+
+import pytest
+
+from app import db
+from app.follow_up_automation import retry_missing_summaries
+from gateway_stub import main as stub
+from tests.helpers import (
+    answer_checkin,
+    book,
+    doctor_list,
+    finish_visit,
+    free_slot,
+    reminders_of,
+    set_preferences,
+)
+
+CHECKIN_FIELDS = {"followup_id", "visit_id", "status", "questions", "expires_at"}
+DOCTOR_ITEM_FIELDS = {
+    "followup_id", "patient_id", "patient_name", "answered_at", "trend",
+    "flagged", "flag_reason", "ai_summary", "approval_status",
+}
+
+
+def get_checkin(client, followup_id, patient_id="pat_001"):
+    return client.post("/followups-get", json={"followup_id": followup_id, "patient_id": patient_id})
+
+
+def checkin_for(client, patient_id="pat_001") -> str:
+    """Book a visit, let it end, and return the new follow-up id."""
+    return finish_visit(book(client, patient_id=patient_id))
+
+
+# ---------- The job that creates follow-ups ----------
+
+
+def test_finished_visit_gets_a_checkin_and_a_reminder(client):
+    appointment = book(client)
+    followup_id = finish_visit(appointment)
+
+    assert followup_id.startswith("fu_")
+    listed = client.post("/appointments-list", json={"patient_id": "pat_001"}).json()["items"]
+    assert listed[0]["status"] == "completed"
+    assert {reminder["type"] for reminder in reminders_of(client)} == {"appointment", "followup"}
+    checkin = get_checkin(client, followup_id).json()
+    assert checkin["visit_id"] == appointment["appointment_id"].replace("apt_", "visit_")
+
+
+def test_job_does_not_create_the_same_checkin_twice(client):
+    appointment = book(client)
+    finish_visit(appointment)
+    finish_visit(appointment)
+    assert db.query_one("SELECT count(*) AS n FROM followups")["n"] == 1
+
+
+# ---------- M11 ----------
+
+
+def test_checkin_has_the_fixed_questions(client):
+    response = get_checkin(client, checkin_for(client))
+    assert response.status_code == 200
+    checkin = response.json()
+    assert set(checkin) == CHECKIN_FIELDS
+    assert checkin["status"] == "pending"
+    assert checkin["expires_at"].endswith("T23:59:00+02:00")
+    q1, q2 = checkin["questions"]
+    assert q1["type"] == "choice"
+    assert [choice["value"] for choice in q1["choices"]] == ["better", "same", "worse"]
+    assert q2 == {"question_id": "q2", "text": "Is there anything else you want your doctor to know?", "type": "free", "choices": []}
+
+
+def test_checkin_is_in_the_patients_language(client):
+    set_preferences(client, language="ar")
+    q1 = get_checkin(client, checkin_for(client)).json()["questions"][0]
+    assert q1["text"] == "كيف تشعر مقارنة بزيارتك الأخيرة؟"
+    assert q1["choices"][2] == {"value": "worse", "label": "أسوأ"}
+
+
+def test_someone_elses_checkin_is_not_found(client):
+    response = get_checkin(client, checkin_for(client, "pat_001"), patient_id="pat_002")
+    assert response.status_code == 404
+    assert response.json()["code"] == "FOLLOWUP_NOT_FOUND"
+
+
+def test_expired_checkin(client):
+    followup_id = checkin_for(client)
+    db.execute("UPDATE followups SET expires_at = now() - interval '1 minute' WHERE followup_id = %s", [followup_id])
+    assert get_checkin(client, followup_id).json()["code"] == "FOLLOWUP_EXPIRED"
+    response = answer_checkin(client, followup_id)
+    assert response.status_code == 409
+    assert response.json()["code"] == "FOLLOWUP_EXPIRED"
+
+
+def test_answered_checkin_is_still_readable(client):
+    followup_id = checkin_for(client)
+    answer_checkin(client, followup_id)
+    db.execute("UPDATE followups SET expires_at = now() - interval '1 minute' WHERE followup_id = %s", [followup_id])
+    response = get_checkin(client, followup_id)
+    assert response.status_code == 200
+    assert response.json()["status"] == "answered"
+
+
+# ---------- M12: the fixed safety rule ----------
+
+
+def test_worse_is_flagged_and_the_patient_only_sees_a_calm_message(client):
+    followup_id = checkin_for(client)
+    response = answer_checkin(client, followup_id, choice="worse")
+    assert response.status_code == 200
+    assert response.json() == {
+        "followup_id": followup_id,
+        "status": "answered",
+        "confirmation_message": "Thank you. Your doctor will review your answers.",
+    }
+    [item] = doctor_list(client)
+    assert item["flagged"] is True
+    assert item["trend"] == "worsening"
+    assert item["flag_reason"] == "Patient reports symptoms are worse"
+    assert item["ai_summary"].startswith("Patient says")
+    assert item["approval_status"] == "draft"
+
+
+def test_same_is_flagged_because_symptoms_persist(client):
+    answer_checkin(client, checkin_for(client), choice="same", text=None)
+    [item] = doctor_list(client)
+    assert item["flagged"] is True
+    assert item["trend"] == "same"
+
+
+def test_better_is_not_flagged(client):
+    answer_checkin(client, checkin_for(client), choice="better", text="All good, thank you")
+    [item] = doctor_list(client)
+    assert item["flagged"] is False
+    assert item["trend"] == "improving"
+    assert item["flag_reason"] is None
+
+
+def test_the_ai_can_raise_a_flag(client):
+    answer_checkin(client, checkin_for(client), choice="better", text="but the pain is still there at night")
+    [item] = doctor_list(client)
+    assert item["flagged"] is True
+    assert item["trend"] == "improving"  # the patient's own choice stays the trend
+    assert item["flag_reason"] == "Patient's answers suggest symptoms are getting worse"
+
+
+def test_the_ai_can_never_remove_the_rules_flag(client, monkeypatch):
+    monkeypatch.setattr(stub, "fake_summary", lambda prompt: {"trend": "improving", "summary": "Patient says they are fine."})
+    answer_checkin(client, checkin_for(client), choice="worse")
+    [item] = doctor_list(client)
+    assert item["flagged"] is True
+    assert item["trend"] == "worsening"
+
+
+def test_arabic_confirmation(client):
+    response = answer_checkin(client, checkin_for(client), language="ar")
+    assert response.json()["confirmation_message"] == "شكراً لك. سيراجع طبيبك إجاباتك."
+
+
+def test_ai_down_saves_answers_flags_and_returns_503(client):
+    followup_id = checkin_for(client)
+    stub.ai_switch["down"] = True
+
+    response = answer_checkin(client, followup_id, choice="worse")
+    assert response.status_code == 503
+    assert response.json()["code"] == "AI_UNAVAILABLE"
+
+    [item] = doctor_list(client)
+    assert item["flagged"] is True  # the safety rule worked without the AI
+    assert item["ai_summary"] is None
+    assert answer_checkin(client, followup_id).json()["code"] == "FOLLOWUP_ALREADY_ANSWERED"
+
+    stub.ai_switch["down"] = False
+    retry_missing_summaries()
+    assert doctor_list(client)[0]["ai_summary"].startswith("Patient says")
+
+
+def test_answering_twice_is_409(client):
+    followup_id = checkin_for(client)
+    answer_checkin(client, followup_id)
+    response = answer_checkin(client, followup_id)
+    assert response.status_code == 409
+    assert response.json()["code"] == "FOLLOWUP_ALREADY_ANSWERED"
+
+
+def test_voice_answer_uses_the_checked_transcript(client):
+    followup_id = checkin_for(client)
+    response = client.post(
+        "/followups-reply",
+        json={
+            "followup_id": followup_id,
+            "patient_id": "pat_001",
+            "language": "en",
+            "answers": [
+                {"question_id": "q1", "input_method": "choice", "choice": "same", "text": None, "audio_url": None},
+                {"question_id": "q2", "input_method": "voice", "choice": None, "text": "Still tired",
+                 "audio_url": "https://example.local/audio/a.wav"},
+            ],
+        },
+    )
+    assert response.status_code == 200
+    saved = db.query_one("SELECT text, audio_url FROM followup_answers WHERE question_id = 'q2'")
+    assert saved == {"text": "Still tired", "audio_url": "https://example.local/audio/a.wav"}
+
+
+@pytest.mark.parametrize(
+    "answers",
+    [
+        [],
+        [{"question_id": "q9", "input_method": "text", "text": "hello"}],  # unknown question
+        [{"question_id": "q1", "input_method": "text", "text": "worse"}],  # choice question answered with text
+        [{"question_id": "q1", "input_method": "choice", "choice": "worst"}],  # not an allowed choice
+        [{"question_id": "q2", "input_method": "text", "text": "   "}],  # empty free text
+        [{"question_id": "q1", "input_method": "choice", "choice": "worse"},
+         {"question_id": "q1", "input_method": "choice", "choice": "better"}],  # answered twice
+    ],
+)
+def test_bad_answers_are_invalid_input(client, answers):
+    followup_id = checkin_for(client)
+    response = client.post(
+        "/followups-reply",
+        json={"followup_id": followup_id, "patient_id": "pat_001", "language": "en", "answers": answers},
+    )
+    assert response.status_code == 400
+    assert response.json()["code"] == "INVALID_INPUT"
+    assert get_checkin(client, followup_id).json()["status"] == "pending"  # nothing was saved
+
+
+# ---------- M13 ----------
+
+
+def test_doctor_list_fields_and_order(client):
+    first = book(client, patient_id="pat_001", slot=free_slot(client, index=0))
+    second = book(client, patient_id="pat_002", slot=free_slot(client, index=1))
+    third = book(client, patient_id="pat_003", slot=free_slot(client, index=2))
+    ids = [finish_visit(appointment) for appointment in (first, second, third)]
+    answer_checkin(client, ids[0], choice="better", text="Fine")
+    answer_checkin(client, ids[1], choice="worse", patient_id="pat_002")
+    answer_checkin(client, ids[2], choice="better", text="Good", patient_id="pat_003")
+
+    response = client.post("/followups-doctor-list", json={"doctor_id": "doc_003"})
+    assert response.status_code == 200
+    body = response.json()
+    assert set(body) == {"items", "total"}
+    assert body["total"] == 3
+    assert set(body["items"][0]) == DOCTOR_ITEM_FIELDS
+    # flagged first, then newest first
+    assert [item["followup_id"] for item in body["items"]] == [ids[1], ids[2], ids[0]]
+    assert body["items"][0]["patient_name"] == "Demo Patient Two"
+
+
+def test_doctor_list_filters(client):
+    flagged_id = checkin_for(client, "pat_001")
+    calm_id = finish_visit(book(client, patient_id="pat_002", slot=free_slot(client, index=4)))
+    answer_checkin(client, flagged_id, choice="worse")
+
+    assert [item["followup_id"] for item in doctor_list(client, flagged_only=True)] == [flagged_id]
+    assert [item["followup_id"] for item in doctor_list(client, status="pending")] == [calm_id]
+    assert len(doctor_list(client, limit=1)) == 1
+    pending = doctor_list(client, status="pending")[0]
+    assert pending["trend"] == "unknown"
+    assert pending["answered_at"] is None
+
+
+def test_other_or_unknown_doctor_sees_nothing(client):
+    checkin_for(client)
+    assert doctor_list(client, doctor_id="doc_001") == []
+    response = client.post("/followups-doctor-list", json={"doctor_id": "doc_999"})
+    assert response.status_code == 200
+    assert response.json() == {"items": [], "total": 0}
+
+
+@pytest.mark.parametrize("limit", [0, 101])
+def test_doctor_list_limit_out_of_range(client, limit):
+    response = client.post("/followups-doctor-list", json={"doctor_id": "doc_003", "limit": limit})
+    assert response.status_code == 400
+    assert response.json()["code"] == "INVALID_INPUT"
