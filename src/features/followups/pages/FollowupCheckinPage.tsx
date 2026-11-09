@@ -1,4 +1,5 @@
 import React, { useState } from 'react';
+import { useSearchParams } from 'react-router-dom';
 import { useTranslation } from 'react-i18next';
 import { useDevStore } from '@/dev/dev-store';
 import { useFollowupCheckin, useSubmitFollowup } from '../api/followups.queries';
@@ -18,7 +19,9 @@ const FollowupCheckinPage: React.FC = () => {
   const isAr = i18n.language === 'ar';
   const { role } = useDevStore();
   const patientId = role === 'patient' ? 'pat_001' : 'pat_001';
-  const followupId = 'fu_0001';
+  // The check-in to open comes from the link, e.g. /followups?followup_id=fu_0002
+  const [searchParams] = useSearchParams();
+  const followupId = searchParams.get('followup_id') || 'fu_0001';
 
   const checkinQuery = useFollowupCheckin({
     followup_id: followupId,
@@ -46,7 +49,7 @@ const FollowupCheckinPage: React.FC = () => {
     },
   });
 
-  const [submittedAt, setSubmittedAt] = useState<string | null>(null);
+  const [submitted, setSubmitted] = useState<{ message: string; at: string } | null>(null);
 
   const handleChoiceSelect = (questionId: string, value: string) => {
     setAnswers((prev) => ({
@@ -81,15 +84,19 @@ const FollowupCheckinPage: React.FC = () => {
 
   const handleSubmit = async () => {
     try {
-      const payloadAnswers: AnswerItem[] = Object.values(answers);
+      // Only send questions the patient actually answered.
+      const payloadAnswers: AnswerItem[] = Object.values(answers).filter(
+        (answer) => answer.choice || answer.text?.trim()
+      );
 
       const res = await submitMutation.mutateAsync({
         followup_id: followupId,
         patient_id: patientId,
+        language: isAr ? 'ar' : 'en',
         answers: payloadAnswers,
       });
 
-      setSubmittedAt(res.received_at);
+      setSubmitted({ message: res.confirmation_message, at: new Date().toISOString() });
       toast.success('Check-in Complete', 'Your health update has been submitted to your doctor.');
     } catch (err: unknown) {
       toast.error('Submission Failed', getErrorMessage(err));
@@ -118,14 +125,24 @@ const FollowupCheckinPage: React.FC = () => {
       </ScrollAnimation>
 
       <ScrollAnimation variant="fade-up" delay={150}>
-      {submittedAt ? (
-        <FollowupConfirmation receivedAt={submittedAt} />
+      {submitted ? (
+        <FollowupConfirmation message={submitted.message} receivedAt={submitted.at} />
       ) : (
         <QueryBoundary
           query={checkinQuery}
           errorTitle={isAr ? 'استبيان المتابعة غير متاح' : 'Follow-Up Unavailable'}
         >
           {(checkin) => {
+            if (checkin.status === 'answered') {
+              return (
+                <div className="rounded-3xl border border-[var(--border-default)] bg-[var(--surface-card)] p-6 text-center text-sm text-[var(--text-secondary)]">
+                  {isAr
+                    ? 'لقد أرسلت إجاباتك على هذه المتابعة بالفعل. سيراجعها طبيبك.'
+                    : 'You have already answered this check-in. Your doctor will review it.'}
+                </div>
+              );
+            }
+
             const totalQuestions = checkin.questions.length;
             const currentQ = checkin.questions[currentQuestionIndex];
             const isLastQuestion = currentQuestionIndex === totalQuestions - 1;

@@ -65,7 +65,7 @@ const DoctorFollowupsPage: React.FC = () => {
       (item) =>
         item.patient_name.toLowerCase().includes(q) ||
         item.patient_id.toLowerCase().includes(q) ||
-        item.ai_summary.toLowerCase().includes(q)
+        (item.ai_summary ?? '').toLowerCase().includes(q)
     );
   };
 
@@ -219,7 +219,7 @@ const DoctorFollowupsPage: React.FC = () => {
                           </span>
                         </td>
                         <td className="py-3 px-4 text-[var(--text-secondary)] whitespace-nowrap">
-                          {formatTime(item.answered_at)}
+                          {item.answered_at ? formatTime(item.answered_at) : 'Not answered yet'}
                         </td>
                         <td className="py-3 px-4">
                           <TrendBadge trend={item.trend} />
@@ -240,7 +240,7 @@ const DoctorFollowupsPage: React.FC = () => {
                             <span>•</span>
                             <span className="uppercase">{item.approval_status}</span>
                           </div>
-                          <p className="line-clamp-2">{item.ai_summary}</p>
+                          <p className="line-clamp-2">{item.ai_summary ?? '—'}</p>
                         </td>
                         <td className="py-3 px-4 text-end whitespace-nowrap">
                           {item.approval_status === 'draft' ? (

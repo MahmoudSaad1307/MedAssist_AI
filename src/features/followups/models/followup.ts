@@ -41,13 +41,14 @@ export interface AnswerItem {
 export interface SubmitFollowupRequest {
   followup_id: string;
   patient_id: string;
+  language: 'ar' | 'en';
   answers: AnswerItem[];
 }
 
 export interface SubmitFollowupResponse {
   followup_id: string;
   status: 'answered';
-  received_at: string;
+  confirmation_message: string;
 }
 
 // M13
@@ -55,11 +56,11 @@ export interface DoctorFollowupItem {
   followup_id: string;
   patient_id: string;
   patient_name: string;
-  answered_at: string;
+  answered_at: string | null; // null until the patient answers
   trend: TrendDirection;
   flagged: boolean;
   flag_reason: string | null;
-  ai_summary: string;
+  ai_summary: string | null; // null until the patient answers and the AI summarises
   approval_status: ApprovalStatus;
 }
 

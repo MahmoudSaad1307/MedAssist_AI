@@ -50,7 +50,11 @@ export const DoctorFollowupCard: React.FC<DoctorFollowupCardProps> = ({
             </div>
             <div className="flex items-center gap-1 text-[11px] text-[var(--text-secondary)]">
               <Clock className="h-3 w-3" />
-              <span>Answered: {formatTime(item.answered_at)} (Cairo)</span>
+              <span>
+                {item.answered_at
+                  ? `Answered: ${formatTime(item.answered_at)} (Cairo)`
+                  : 'Not answered yet'}
+              </span>
             </div>
           </div>
         </div>
@@ -77,13 +81,15 @@ export const DoctorFollowupCard: React.FC<DoctorFollowupCardProps> = ({
         </div>
       )}
 
-      {/* AI Summary and Doctor Approval Gate */}
-      <AiSummaryPanel
-        summary={item.ai_summary}
-        approvalStatus={item.approval_status}
-        onApprove={() => onApprove(item.followup_id)}
-        isApproving={isApproving}
-      />
+      {/* AI Summary and Doctor Approval Gate (only once there is a summary to approve) */}
+      {item.ai_summary && (
+        <AiSummaryPanel
+          summary={item.ai_summary}
+          approvalStatus={item.approval_status}
+          onApprove={() => onApprove(item.followup_id)}
+          isApproving={isApproving}
+        />
+      )}
     </div>
   );
 };

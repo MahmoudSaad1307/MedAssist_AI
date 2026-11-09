@@ -36,24 +36,25 @@ export const AnswerItemSchema = z.object({
 export const SubmitFollowupRequestSchema = z.object({
   followup_id: z.string(),
   patient_id: z.string(),
+  language: z.enum(['ar', 'en']),
   answers: z.array(AnswerItemSchema).min(1),
 });
 
 export const SubmitFollowupResponseSchema = z.object({
   followup_id: z.string(),
   status: z.literal('answered'),
-  received_at: z.string(),
+  confirmation_message: z.string(),
 });
 
 export const DoctorFollowupItemSchema = z.object({
   followup_id: z.string(),
   patient_id: z.string(),
   patient_name: z.string(),
-  answered_at: z.string(),
+  answered_at: z.string().nullable(),
   trend: TrendDirectionSchema,
   flagged: z.boolean(),
   flag_reason: z.string().nullable(),
-  ai_summary: z.string(),
+  ai_summary: z.string().nullable(),
   approval_status: ApprovalStatusSchema,
 });
 
