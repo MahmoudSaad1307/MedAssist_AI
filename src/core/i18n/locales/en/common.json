@@ -14,7 +14,8 @@
     "doctorDashboard": "Doctor Dashboard",
     "documentsAdmin": "Documents Ingestion",
     "generateContent": "Generate Content",
-    "reviewQueue": "Review Queue"
+    "reviewQueue": "Review Queue",
+    "medicalRecords": "Medical Records"
   },
   "sections": {
     "care": "Appointments and Care (Mazen)",
@@ -44,6 +45,10 @@
     "education": {
       "title": "Educational Content Library",
       "description": "Source-grounded medical articles with synchronized audio transcripts, translation switcher, and clinician review queue."
+    },
+    "medicalRecords": {
+      "title": "Medical Records",
+      "description": "Medical document organization, lab extraction review, validated results and visual trends."
     }
   },
   "roles": {

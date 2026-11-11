@@ -4,6 +4,7 @@ import {
   ClipboardList,
   Search,
   BookOpen,
+  FileText,
 } from 'lucide-react';
 import type { FeatureConfig } from './types';
 
@@ -132,6 +133,34 @@ export const featureRegistry: FeatureConfig[] = [
         path: 'review',
         roles: ['doctor'],
         lazy: () => import('@/features/education/pages/ReviewQueuePage'),
+      },
+    ],
+  },
+
+  // ── Marwan: Files & Lab Results ──
+  {
+    id: 'medical-records',
+    titleKey: 'nav.medicalRecords',
+    descriptionKey: 'features.medicalRecords.description',
+    icon: FileText,
+    section: 'care',
+    owner: 'Marwan',
+    status: 'mock',
+    roles: ['doctor', 'admin'],
+    order: 6,
+    routes: [
+      {
+        path: '',
+        index: true,
+        lazy: () => import('@/features/medical-records/pages/MedicalDocumentsPage'),
+      },
+      {
+        path: 'lab-review',
+        lazy: () => import('@/features/medical-records/pages/LabReportReviewPage'),
+      },
+      {
+        path: 'lab-explainer',
+        lazy: () => import('@/features/medical-records/pages/LabReportExplainerPage'),
       },
     ],
   },
