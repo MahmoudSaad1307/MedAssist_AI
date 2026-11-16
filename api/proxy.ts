@@ -1,6 +1,7 @@
 interface VercelRequest {
   method?: string;
   url?: string;
+  query?: Record<string, string | string[] | undefined>;
   headers: Record<string, string | string[] | undefined>;
   body?: unknown;
 }
@@ -20,7 +21,14 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
     return res.status(500).json({ error: 'GATEWAY_API_URL is not configured', code: 'CONFIG_ERROR' });
   }
 
-  const targetUrl = `${gatewayUrl}${req.url || '/'}`;
+  const parsed = new URL(req.url || '/', 'http://localhost');
+  const rawPath = parsed.searchParams.get('__path') ?? req.query?.__path;
+  parsed.searchParams.delete('__path');
+
+  const pathPart = Array.isArray(rawPath) ? rawPath.join('/') : rawPath || '';
+  const apiPath = pathPart ? `/api/${pathPart.replace(/^\/+/, '')}` : parsed.pathname;
+  const search = parsed.searchParams.toString();
+  const targetUrl = `${gatewayUrl}${apiPath}${search ? `?${search}` : ''}`;
 
   const forwardHeaders: Record<string, string> = {};
   const contentType = req.headers['content-type'];
