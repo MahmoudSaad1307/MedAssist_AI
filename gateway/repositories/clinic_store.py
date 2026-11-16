@@ -4,6 +4,8 @@ from typing import Any, Dict, List, Optional
 from core.auth_utils import hash_password
 from core.errors import AppError
 from core.time import now_cairo_iso
+from database import get_db_cursor
+from repositories.store import _use_postgres
 
 
 def _INITIAL_CLINIC_STATE() -> Dict[str, Any]:
@@ -437,6 +439,49 @@ def reset_clinic_store() -> None:
     _CLINIC_STORE = _INITIAL_CLINIC_STATE()
 
 
+_DEMO_USERS_SEEDED = False
+
+
+def _ensure_demo_users_seeded() -> None:
+    global _DEMO_USERS_SEEDED
+    if _DEMO_USERS_SEEDED:
+        return
+    seed_users = _INITIAL_CLINIC_STATE()["users"].values()
+    with get_db_cursor() as cur:
+        for u in seed_users:
+            cur.execute(
+                """
+                INSERT INTO users
+                (user_id, email, phone, password_hash, full_name, role, patient_id, doctor_id, preferred_language, is_active, created_at)
+                VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s)
+                ON CONFLICT (user_id) DO NOTHING
+                """,
+                (
+                    u["user_id"],
+                    u["email"].lower(),
+                    u.get("phone"),
+                    u["password_hash"],
+                    u["full_name"],
+                    u["role"],
+                    u.get("patient_id"),
+                    u.get("doctor_id"),
+                    u.get("preferred_language", "ar"),
+                    u.get("is_active", True),
+                    u.get("created_at", now_cairo_iso()),
+                ),
+            )
+    _DEMO_USERS_SEEDED = True
+
+
+def _row_to_user(row: Dict[str, Any]) -> Dict[str, Any]:
+    u = dict(row)
+    if u.get("created_at") is not None and hasattr(u["created_at"], "isoformat"):
+        u["created_at"] = u["created_at"].isoformat()
+    if u.get("last_login_at") is not None and hasattr(u["last_login_at"], "isoformat"):
+        u["last_login_at"] = u["last_login_at"].isoformat()
+    return u
+
+
 class ClinicRepository:
     @staticmethod
     def list_specialties() -> List[Dict[str, Any]]:
@@ -526,6 +571,12 @@ class ClinicRepository:
     @staticmethod
     def find_user_by_email(email: str) -> Optional[Dict[str, Any]]:
         norm = email.strip().lower()
+        if _use_postgres():
+            _ensure_demo_users_seeded()
+            with get_db_cursor() as cur:
+                cur.execute("SELECT * FROM users WHERE LOWER(email) = %s LIMIT 1", (norm,))
+                row = cur.fetchone()
+                return _row_to_user(row) if row else None
         for u in _CLINIC_STORE["users"].values():
             if u["email"].lower() == norm:
                 return copy.deepcopy(u)
@@ -533,11 +584,28 @@ class ClinicRepository:
 
     @staticmethod
     def get_user_by_id(user_id: str) -> Optional[Dict[str, Any]]:
+        if _use_postgres():
+            _ensure_demo_users_seeded()
+            with get_db_cursor() as cur:
+                cur.execute("SELECT * FROM users WHERE user_id = %s LIMIT 1", (user_id,))
+                row = cur.fetchone()
+                return _row_to_user(row) if row else None
         u = _CLINIC_STORE["users"].get(user_id)
         return copy.deepcopy(u) if u else None
 
     @staticmethod
     def list_users() -> List[Dict[str, Any]]:
+        if _use_postgres():
+            _ensure_demo_users_seeded()
+            with get_db_cursor() as cur:
+                cur.execute("SELECT * FROM users ORDER BY created_at DESC")
+                rows = cur.fetchall()
+                out = []
+                for row in rows:
+                    safe = _row_to_user(row)
+                    safe.pop("password_hash", None)
+                    out.append(safe)
+                return out
         out = []
         for u in _CLINIC_STORE["users"].values():
             safe = copy.deepcopy(u)
@@ -548,7 +616,36 @@ class ClinicRepository:
     @staticmethod
     def create_user(user_data: Dict[str, Any]) -> Dict[str, Any]:
         user_id = f"usr_{uuid.uuid4().hex[:8]}"
-        record = {**user_data, "user_id": user_id, "is_active": True, "created_at": now_cairo_iso()}
+        created_at = now_cairo_iso()
+        if _use_postgres():
+            _ensure_demo_users_seeded()
+            with get_db_cursor() as cur:
+                cur.execute(
+                    """
+                    INSERT INTO users
+                    (user_id, email, phone, password_hash, full_name, role, patient_id, doctor_id, preferred_language, is_active, created_at)
+                    VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s)
+                    RETURNING *
+                    """,
+                    (
+                        user_id,
+                        user_data["email"].strip().lower(),
+                        user_data.get("phone"),
+                        user_data["password_hash"],
+                        user_data["full_name"],
+                        user_data["role"],
+                        user_data.get("patient_id"),
+                        user_data.get("doctor_id"),
+                        user_data.get("preferred_language", "ar"),
+                        True,
+                        created_at,
+                    ),
+                )
+                row = cur.fetchone()
+                safe = _row_to_user(row)
+                safe.pop("password_hash", None)
+                return safe
+        record = {**user_data, "user_id": user_id, "is_active": True, "created_at": created_at}
         _CLINIC_STORE["users"][user_id] = record
         safe = copy.deepcopy(record)
         safe.pop("password_hash", None)
@@ -556,6 +653,28 @@ class ClinicRepository:
 
     @staticmethod
     def update_user_profile(user_id: str, updates: Dict[str, Any]) -> Dict[str, Any]:
+        if _use_postgres():
+            fields = []
+            values: List[Any] = []
+            for key in ("full_name", "phone", "preferred_language"):
+                if key in updates and updates[key] is not None:
+                    fields.append(f"{key} = %s")
+                    values.append(updates[key])
+            with get_db_cursor() as cur:
+                if fields:
+                    values.append(user_id)
+                    cur.execute(
+                        f"UPDATE users SET {', '.join(fields)} WHERE user_id = %s RETURNING *",
+                        tuple(values),
+                    )
+                else:
+                    cur.execute("SELECT * FROM users WHERE user_id = %s", (user_id,))
+                row = cur.fetchone()
+                if not row:
+                    raise AppError(404, "NOT_FOUND", "User not found")
+                safe = _row_to_user(row)
+                safe.pop("password_hash", None)
+                return safe
         u = _CLINIC_STORE["users"].get(user_id)
         if not u:
             raise AppError(404, "NOT_FOUND", "User not found")
@@ -568,6 +687,15 @@ class ClinicRepository:
 
     @staticmethod
     def update_user_password(user_id: str, new_password_hash: str) -> None:
+        if _use_postgres():
+            with get_db_cursor() as cur:
+                cur.execute(
+                    "UPDATE users SET password_hash = %s WHERE user_id = %s RETURNING user_id",
+                    (new_password_hash, user_id),
+                )
+                if not cur.fetchone():
+                    raise AppError(404, "NOT_FOUND", "User not found")
+            return
         u = _CLINIC_STORE["users"].get(user_id)
         if not u:
             raise AppError(404, "NOT_FOUND", "User not found")

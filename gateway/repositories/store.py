@@ -328,7 +328,7 @@ def _use_postgres() -> bool:
         return False
     if mode == "postgres":
         return True
-    return False
+    return bool(os.getenv("DATABASE_URL"))
 
 
 class StoreRepository:
