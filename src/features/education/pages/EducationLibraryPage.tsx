@@ -42,7 +42,11 @@ const EducationLibraryPage: React.FC = () => {
   const langSelectId = useId();
 
   return (
-    <div className="space-y-6" dir={isRtl ? 'rtl' : 'ltr'} lang={appLang}>
+    <div
+      className="mx-auto w-full max-w-[var(--content-max-width)] px-4 sm:px-6 py-10 space-y-6 text-start"
+      dir={isRtl ? 'rtl' : 'ltr'}
+      lang={appLang}
+    >
       {/* Page header */}
       <ScrollAnimation variant="fade-down" delay={0}>
         <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4 border-b border-[var(--border-default)] pb-4">

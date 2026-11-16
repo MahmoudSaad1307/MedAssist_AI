@@ -80,7 +80,7 @@ const EducationDetailPage: React.FC = () => {
 
         return (
           <article
-            className="mx-auto max-w-2xl space-y-8"
+            className="mx-auto max-w-2xl px-4 sm:px-6 py-10 space-y-8"
             lang={content.language}
             dir={isRtl ? 'rtl' : 'ltr'}
           >
