@@ -1,6 +1,7 @@
 import React from 'react';
 import { AudioPlayer } from '@/shared/ui/AudioPlayer';
 import { TranscriptView } from '@/shared/ui/TranscriptView';
+import { formatBilingualMedicineTranscript } from '@/shared/utils/bilingual-medicine';
 import { VolumeOff } from 'lucide-react';
 
 interface ContentAudioProps {
@@ -22,7 +23,7 @@ const ContentAudio: React.FC<ContentAudioProps> = ({ audio, language, title }) =
     >
       {/* Audio player — only if URL is available */}
       {audio.url ? (
-        <AudioPlayer src={audio.url} title={title} />
+        <AudioPlayer src={audio.url} transcript={audio.transcript} title={title} />
       ) : (
         <div className="flex items-center gap-2 rounded-lg border border-dashed border-[var(--border-default)] bg-[var(--surface-subtle)] px-4 py-3">
           <VolumeOff className="h-4 w-4 text-[var(--text-tertiary)]" aria-hidden="true" />
@@ -33,7 +34,10 @@ const ContentAudio: React.FC<ContentAudioProps> = ({ audio, language, title }) =
       )}
 
       {/* Transcript — always visible per accessibility rules */}
-      <TranscriptView transcript={audio.transcript} title={transcriptTitle} />
+      <TranscriptView
+        transcript={formatBilingualMedicineTranscript(audio.transcript)}
+        title={transcriptTitle}
+      />
     </section>
   );
 };

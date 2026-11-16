@@ -1,0 +1,89 @@
+{
+  "name": "patient-summarization",
+  "nodes": [
+    {
+      "parameters": {
+        "httpMethod": "POST",
+        "path": "patient-summarization",
+        "authentication": "headerAuth",
+        "responseMode": "responseNode",
+        "options": {}
+      },
+      "id": "node-webhook-sum",
+      "name": "Webhook",
+      "type": "n8n-nodes-base.webhook",
+      "typeVersion": 2,
+      "position": [220, 300],
+      "credentials": {
+        "httpHeaderAuth": {
+          "id": "medassist-webhook-key",
+          "name": "medassist-webhook-key"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "={{ ($env.GATEWAY_URL || 'http://gateway:8000') + '/api/patients/' + encodeURIComponent(($json.body || $json).patient_id || '') + '/summary' }}",
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpHeaderAuth",
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify({ language: ($json.body || $json).language || 'ar' }) }}",
+        "options": {}
+      },
+      "id": "node-call-python-sum",
+      "name": "Delegate to Python Summarization Service",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [480, 300],
+      "onError": "continueErrorOutput",
+      "credentials": {
+        "httpHeaderAuth": {
+          "id": "medassist-webhook-key",
+          "name": "medassist-webhook-key"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "respondWith": "firstIncomingItem",
+        "options": { "responseCode": 201 }
+      },
+      "id": "node-respond-201-sum",
+      "name": "Respond 201 Created",
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1.1,
+      "position": [760, 220]
+    },
+    {
+      "parameters": {
+        "respondWith": "json",
+        "responseBody": "{\"error\": \"Summarization service failed\", \"code\": \"AI_UNAVAILABLE\"}",
+        "options": { "responseCode": 503 }
+      },
+      "id": "node-respond-503-sum",
+      "name": "Respond Error",
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1.1,
+      "position": [760, 400]
+    }
+  ],
+  "connections": {
+    "Webhook": {
+      "main": [[{ "node": "Delegate to Python Summarization Service", "type": "main", "index": 0 }]]
+    },
+    "Delegate to Python Summarization Service": {
+      "main": [
+        [{ "node": "Respond 201 Created", "type": "main", "index": 0 }],
+        [{ "node": "Respond Error", "type": "main", "index": 0 }]
+      ]
+    }
+  },
+  "active": true,
+  "settings": {
+    "executionOrder": "v1",
+    "saveDataSuccessExecution": "none"
+  }
+}
+

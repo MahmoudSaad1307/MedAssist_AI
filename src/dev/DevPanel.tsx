@@ -53,6 +53,17 @@ const CONTRACT_ERROR_CODES = [
 ];
 
 const ENDPOINT_LABELS: Record<string, { label: string; owner: string }> = {
+  P1: { label: 'P1: Register Patient', owner: 'Mahmoud' },
+  P2: { label: 'P2: List & Retrieve Patients', owner: 'Mahmoud' },
+  P3: { label: 'P3: AI Record Summarization', owner: 'Mahmoud' },
+  P4: { label: 'P4: Read-Aloud Medical Record', owner: 'Mahmoud' },
+  P5: { label: 'P5: Daily Doctor Briefing', owner: 'Mahmoud' },
+  S1: { label: 'S1: Text-to-Speech (TTS)', owner: 'Mahmoud (Gateway)' },
+  S2: { label: 'S2: Structured LLM Gateway', owner: 'Mahmoud (Gateway)' },
+  S3: { label: 'S3: Embeddings (768-dim)', owner: 'Mahmoud (Gateway)' },
+  S4: { label: 'S4: Doctor Approval Gate', owner: 'Mahmoud / Karim' },
+  S5: { label: 'S5: Clinical Audit Trail', owner: 'Mahmoud (Gateway)' },
+  S6: { label: 'S6: Speech-to-Text (STT)', owner: 'Beshoy' },
   M1: { label: 'M1: Parse Intent', owner: 'Mazen' },
   M2: { label: 'M2: Free Slots', owner: 'Mazen' },
   M3: { label: 'M3: Book Appointment', owner: 'Mazen' },
@@ -76,9 +87,6 @@ const ENDPOINT_LABELS: Record<string, { label: string; owner: string }> = {
   N8: { label: 'N8: Get Education Item', owner: 'Nourhan' },
   N9: { label: 'N9: Generate Education', owner: 'Nourhan' },
   N10: { label: 'N10: Pending Review Queue', owner: 'Nourhan' },
-  S1: { label: 'S1: Text-to-Speech (TTS)', owner: 'Gateway' },
-  S4: { label: 'S4: Approval Service', owner: 'Karim/Mine' },
-  S6: { label: 'S6: Speech-to-Text (STT)', owner: 'Beshoy' },
 };
 
 export const DevPanel: React.FC = () => {

@@ -1,8 +1,6 @@
-import React from 'react';
+import React, { useState } from 'react';
 import { useTranslation } from 'react-i18next';
-import { useDevStore, type AppTheme, type AppLanguage } from '@/dev/dev-store';
-import type { UserRole } from '@/core/auth/auth-stub';
-import { STUB_PROFILES } from '@/core/auth/auth-stub';
+import { Link, useNavigate } from 'react-router-dom';
 import {
   Activity,
   Menu,
@@ -10,9 +8,14 @@ import {
   Moon,
   Laptop,
   Globe,
-  UserCheck,
+  Search,
+  Bell,
+  User,
+  LogOut,
+  ExternalLink,
 } from 'lucide-react';
-import { Link } from 'react-router-dom';
+import { useDevStore, type AppTheme, type AppLanguage } from '@/dev/dev-store';
+import { useAuthStore, getPortalHomePath } from '@/core/auth/auth.store';
 
 interface TopBarProps {
   onToggleMobileMenu: () => void;
@@ -20,8 +23,13 @@ interface TopBarProps {
 
 export const TopBar: React.FC<TopBarProps> = ({ onToggleMobileMenu }) => {
   const { t, i18n } = useTranslation('common');
-  const { role, setRole, language, setLanguage, theme, setTheme } = useDevStore();
-  const currentProfile = STUB_PROFILES[role];
+  const { language, setLanguage, theme, setTheme } = useDevStore();
+  const { user, isAuthenticated, logout } = useAuthStore();
+  const [searchText, setSearchText] = useState('');
+  const [notifOpen, setNotifOpen] = useState(false);
+  const navigate = useNavigate();
+
+  const isAr = language === 'ar';
 
   const handleLanguageToggle = () => {
     const nextLang: AppLanguage = language === 'en' ? 'ar' : 'en';
@@ -36,10 +44,22 @@ export const TopBar: React.FC<TopBarProps> = ({ onToggleMobileMenu }) => {
     setTheme(nextTheme);
   };
 
+  const handleSearch = (e: React.FormEvent) => {
+    e.preventDefault();
+    navigate(searchText.trim() ? `/search?q=${encodeURIComponent(searchText.trim())}` : '/search');
+  };
+
+  const handleLogout = () => {
+    logout();
+    navigate('/login');
+  };
+
+  const roleLabel = user ? t(`roles.${user.role}`) : t('roles.patient');
+
   return (
-    <header className="sticky top-0 z-30 h-[var(--topbar-height)] border-b border-[var(--border-default)] bg-[var(--surface-card)]/90 backdrop-blur-md transition-colors">
-      <div className="mx-auto flex h-full max-w-[var(--content-max-width)] items-center justify-between px-4 sm:px-6">
-        {/* Left: Mobile hamburger + App Brand */}
+    <header className="sticky top-0 z-30 h-[var(--topbar-height)] border-b border-[var(--border-default)] bg-[var(--surface-card)]/95 backdrop-blur-md transition-colors">
+      <div className="mx-auto flex h-full max-w-[var(--content-max-width)] items-center justify-between gap-3 px-4 sm:px-6">
+        {/* Start: Mobile menu + Brand */}
         <div className="flex items-center gap-3">
           <button
             type="button"
@@ -51,14 +71,14 @@ export const TopBar: React.FC<TopBarProps> = ({ onToggleMobileMenu }) => {
           </button>
 
           <Link
-            to="/"
+            to={isAuthenticated && user ? getPortalHomePath(user.role) : '/'}
             className="flex items-center gap-2.5 rounded-lg py-1 px-1.5 focus-ring text-inherit no-underline"
           >
-            <div className="flex h-9 w-9 items-center justify-center rounded-xl bg-gradient-to-tr from-teal-600 to-teal-400 text-white shadow-sm">
+            <div className="flex h-9 w-9 items-center justify-center rounded-xl bg-gradient-to-tr from-teal-600 to-emerald-500 text-white shadow-sm">
               <Activity className="h-5 w-5" />
             </div>
             <div className="flex flex-col">
-              <span className="text-base font-bold tracking-tight text-[var(--text-primary)] leading-tight">
+              <span className="text-sm sm:text-base font-bold tracking-tight text-[var(--text-primary)] leading-tight">
                 {t('appName')}
               </span>
               <span className="hidden sm:inline text-[10px] text-[var(--text-muted)] font-medium leading-none">
@@ -68,61 +88,119 @@ export const TopBar: React.FC<TopBarProps> = ({ onToggleMobileMenu }) => {
           </Link>
         </div>
 
-        {/* Right: Role switcher, Language switcher, Theme switcher */}
+        {/* Center: Global Search */}
+        <form onSubmit={handleSearch} className="hidden lg:flex items-center relative flex-1 max-w-sm">
+          <input
+            type="search"
+            value={searchText}
+            onChange={(e) => setSearchText(e.target.value)}
+            placeholder={isAr ? 'ابحث عن طبيب، تخصص، أو مريض...' : 'Search doctors, specialties, patients...'}
+            className="h-9 w-full rounded-xl border border-[var(--border-default)] bg-[var(--surface-subtle)] ps-9 pe-3 text-xs text-[var(--text-primary)] placeholder:text-[var(--text-muted)] focus:border-teal-500 focus:outline-none"
+            aria-label={t('nav.search')}
+          />
+          <Search className="h-3.5 w-3.5 text-[var(--text-muted)] absolute start-3 pointer-events-none" />
+        </form>
+
+        {/* End: Public Site Link, Notifications, Language, Theme, User Menu */}
         <div className="flex items-center gap-1.5 sm:gap-2">
-          {/* Role Switcher Pill */}
-          <div className="relative flex items-center">
-            <label htmlFor="topbar-role-select" className="sr-only">
-              {t('topbar.switchRole')}
-            </label>
-            <div className="flex items-center gap-1.5 rounded-full border border-[var(--border-default)] bg-[var(--surface-subtle)] px-2.5 py-1 text-xs">
-              <UserCheck className="h-3.5 w-3.5 text-teal-600 dark:text-teal-400" />
-              <select
-                id="topbar-role-select"
-                value={role}
-                onChange={(e) => setRole(e.target.value as UserRole)}
-                className="bg-transparent text-xs font-semibold text-[var(--text-primary)] focus:outline-none cursor-pointer"
-              >
-                <option value="patient" className="text-black dark:text-white dark:bg-neutral-900">
-                  {t('roles.patient')} ({currentProfile.role === 'patient' ? currentProfile.name.split(' ')[0] : 'pat_001'})
-                </option>
-                <option value="doctor" className="text-black dark:text-white dark:bg-neutral-900">
-                  {t('roles.doctor')} ({currentProfile.role === 'doctor' ? currentProfile.name.split(' ')[0] : 'doc_003'})
-                </option>
-                <option value="admin" className="text-black dark:text-white dark:bg-neutral-900">
-                  {t('roles.admin')}
-                </option>
-              </select>
-            </div>
+          <Link
+            to="/"
+            className="hidden xl:inline-flex items-center gap-1 rounded-lg px-2.5 py-1.5 text-xs font-medium text-[var(--text-secondary)] hover:bg-[var(--surface-subtle)] hover:text-[var(--text-primary)]"
+          >
+            <ExternalLink className="h-3.5 w-3.5" />
+            <span>{isAr ? 'موقع العيادة' : 'Clinic Home'}</span>
+          </Link>
+
+          {/* Privacy-safe Notifications Bell */}
+          <div className="relative">
+            <button
+              type="button"
+              onClick={() => setNotifOpen((prev) => !prev)}
+              className="touch-target relative flex h-9 w-9 items-center justify-center rounded-lg border border-[var(--border-default)] bg-[var(--surface-card)] text-[var(--text-secondary)] hover:bg-[var(--surface-subtle)] focus-ring"
+              aria-label={isAr ? 'الإشعارات' : 'Notifications'}
+            >
+              <Bell className="h-4 w-4" />
+              <span className="absolute top-1.5 end-1.5 h-2 w-2 rounded-full bg-teal-500" />
+            </button>
+
+            {notifOpen && (
+              <div className="absolute end-0 mt-2 w-72 rounded-2xl border border-[var(--border-default)] bg-[var(--surface-card)] p-3 shadow-lg z-50 text-start">
+                <p className="text-xs font-bold text-[var(--text-primary)] pb-2 border-b border-[var(--border-subtle)]">
+                  {isAr ? 'تنبيهات العيادة' : 'Clinic Notifications'}
+                </p>
+                <div className="py-2 space-y-2 text-xs text-[var(--text-secondary)]">
+                  <div className="rounded-lg bg-[var(--surface-subtle)] p-2.5">
+                    {isAr
+                      ? 'لديك تذكير جديد من عيادة ميدأسيست. اضغط لعرض التفاصيل بأمان.'
+                      : 'You have a new reminder from MedAssist Clinic. Open to view safely.'}
+                  </div>
+                </div>
+              </div>
+            )}
           </div>
 
-          {/* Language Toggle (EN / عربي) */}
+          {/* Language Toggle */}
           <button
             type="button"
             onClick={handleLanguageToggle}
-            className="touch-target flex items-center gap-1.5 rounded-lg border border-[var(--border-default)] bg-[var(--surface-card)] px-3 py-1.5 text-xs font-semibold text-[var(--text-secondary)] hover:bg-[var(--surface-subtle)] hover:text-[var(--text-primary)] focus-ring transition"
-            aria-label={`Switch to ${language === 'en' ? 'Arabic' : 'English'}`}
-            title={`Switch to ${language === 'en' ? 'Arabic' : 'English'}`}
+            className="touch-target flex items-center gap-1.5 rounded-lg border border-[var(--border-default)] bg-[var(--surface-card)] px-2.5 py-1.5 text-xs font-semibold text-[var(--text-secondary)] hover:bg-[var(--surface-subtle)] focus-ring transition"
+            aria-label={isAr ? 'Switch to English' : 'التبديل للعربية'}
           >
             <Globe className="h-3.5 w-3.5 text-teal-600 dark:text-teal-400" />
             <span>{language === 'en' ? 'عربي' : 'EN'}</span>
           </button>
 
-          {/* Theme Toggle (Light / Dark / System) */}
+          {/* Theme Toggle */}
           <button
             type="button"
             onClick={handleNextTheme}
-            className="touch-target flex h-9 w-9 items-center justify-center rounded-lg border border-[var(--border-default)] bg-[var(--surface-card)] text-[var(--text-secondary)] hover:bg-[var(--surface-subtle)] hover:text-[var(--text-primary)] focus-ring transition"
-            aria-label={`Current theme: ${theme}. Click to change.`}
-            title={`Theme: ${theme}`}
+            className="touch-target flex h-9 w-9 items-center justify-center rounded-lg border border-[var(--border-default)] bg-[var(--surface-card)] text-[var(--text-secondary)] hover:bg-[var(--surface-subtle)] focus-ring transition"
+            aria-label={`Theme: ${theme}`}
           >
             {theme === 'light' && <Sun className="h-4 w-4 text-amber-500" />}
             {theme === 'dark' && <Moon className="h-4 w-4 text-teal-400" />}
             {theme === 'system' && <Laptop className="h-4 w-4 text-[var(--text-muted)]" />}
           </button>
+
+          {/* Authenticated User Badge + Profile + Logout */}
+          {isAuthenticated && user ? (
+            <div className="flex items-center gap-1.5 ps-1">
+              <Link
+                to="/profile"
+                className="flex items-center gap-2 rounded-xl border border-[var(--border-default)] bg-[var(--surface-subtle)] px-2.5 py-1.5 text-xs hover:border-teal-500/50 transition focus-ring"
+              >
+                <div className="flex h-6 w-6 items-center justify-center rounded-full bg-teal-600 text-white text-[11px] font-bold">
+                  <User className="h-3.5 w-3.5" />
+                </div>
+                <div className="hidden sm:flex flex-col text-start">
+                  <span className="font-bold text-[var(--text-primary)] leading-none max-w-[120px] truncate">
+                    {user.full_name}
+                  </span>
+                  <span className="text-[10px] text-teal-700 dark:text-teal-300 font-semibold leading-tight">
+                    {roleLabel}
+                  </span>
+                </div>
+              </Link>
+              <button
+                type="button"
+                onClick={handleLogout}
+                className="touch-target flex h-9 w-9 items-center justify-center rounded-lg border border-[var(--border-default)] text-[var(--text-secondary)] hover:bg-red-500/10 hover:text-red-600 focus-ring transition"
+                aria-label={t('nav.logout')}
+                title={t('nav.logout')}
+              >
+                <LogOut className="h-4 w-4" />
+              </button>
+            </div>
+          ) : (
+            <Link
+              to="/login"
+              className="rounded-xl bg-teal-600 px-3 py-2 text-xs font-bold text-white hover:bg-teal-500"
+            >
+              {t('nav.login')}
+            </Link>
+          )}
         </div>
       </div>
     </header>
   );
 };
-

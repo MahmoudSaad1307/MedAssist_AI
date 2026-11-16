@@ -41,3 +41,9 @@ npm-debug.log*
 yarn-debug.log*
 yarn-error.log*
 pnpm-debug.log*
+
+# Python & Gateway runtime cache
+__pycache__/
+*.pyc
+.pytest_cache/
+gateway/audio_store/

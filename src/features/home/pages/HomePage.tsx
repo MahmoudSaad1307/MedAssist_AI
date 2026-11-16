@@ -28,7 +28,9 @@ const HomePage: React.FC = () => {
   // Calculates whether any endpoints of a feature are running real
   const getFeatureMode = (featureId: string): 'mock' | 'live' => {
     let endpointPrefix = 'M';
-    if (featureId === 'knowledge' || featureId === 'education') {
+    if (featureId === 'patients') {
+      endpointPrefix = 'P';
+    } else if (featureId === 'knowledge' || featureId === 'education') {
       endpointPrefix = 'N';
     }
     const matchingModes = Object.entries(endpointModes).filter(([id]) =>
@@ -105,7 +107,7 @@ const HomePage: React.FC = () => {
             </div>
           </div>
           <span className="text-xs font-mono font-semibold text-[var(--text-muted)] self-start sm:self-auto">
-            Endpoints M1 – M13
+            Endpoints P1 – P5 • S1 – S5 • M1 – M13
           </span>
         </div>
         </ScrollAnimation>
@@ -149,6 +151,35 @@ const HomePage: React.FC = () => {
                       {t(`features.${feature.id}.description`)}
                     </p>
                   </div>
+
+                  {feature.id === 'patients' && (
+                    <div className="flex flex-wrap gap-1.5 pt-1">
+                      <Link
+                        to="/patients"
+                        className="rounded-md bg-teal-500/10 px-2 py-1 text-[11px] font-semibold text-teal-700 dark:text-teal-300 hover:bg-teal-500/20 transition"
+                      >
+                        ① Registry (P1–P2)
+                      </Link>
+                      <Link
+                        to="/patients/pat_001"
+                        className="rounded-md bg-teal-500/10 px-2 py-1 text-[11px] font-semibold text-teal-700 dark:text-teal-300 hover:bg-teal-500/20 transition"
+                      >
+                        ② & 🔊 Read-Aloud (P3–P4)
+                      </Link>
+                      <Link
+                        to="/patients/briefing"
+                        className="rounded-md bg-teal-500/10 px-2 py-1 text-[11px] font-semibold text-teal-700 dark:text-teal-300 hover:bg-teal-500/20 transition"
+                      >
+                        ⑬ Daily Briefing (P5)
+                      </Link>
+                      <Link
+                        to="/patients/gateway"
+                        className="rounded-md bg-teal-500/10 px-2 py-1 text-[11px] font-semibold text-teal-700 dark:text-teal-300 hover:bg-teal-500/20 transition"
+                      >
+                        ⚙️ Gateway (S1–S5)
+                      </Link>
+                    </div>
+                  )}
                 </div>
 
                 {/* Bottom Action Area */}
@@ -248,6 +279,35 @@ const HomePage: React.FC = () => {
                       {t(`features.${feature.id}.description`)}
                     </p>
                   </div>
+
+                  {feature.id === 'patients' && (
+                    <div className="flex flex-wrap gap-1.5 pt-1">
+                      <Link
+                        to="/patients"
+                        className="rounded-md bg-teal-500/10 px-2 py-1 text-[11px] font-semibold text-teal-700 dark:text-teal-300 hover:bg-teal-500/20 transition"
+                      >
+                        ① Registry (P1–P2)
+                      </Link>
+                      <Link
+                        to="/patients/pat_001"
+                        className="rounded-md bg-teal-500/10 px-2 py-1 text-[11px] font-semibold text-teal-700 dark:text-teal-300 hover:bg-teal-500/20 transition"
+                      >
+                        ② & 🔊 Read-Aloud (P3–P4)
+                      </Link>
+                      <Link
+                        to="/patients/briefing"
+                        className="rounded-md bg-teal-500/10 px-2 py-1 text-[11px] font-semibold text-teal-700 dark:text-teal-300 hover:bg-teal-500/20 transition"
+                      >
+                        ⑬ Daily Briefing (P5)
+                      </Link>
+                      <Link
+                        to="/patients/gateway"
+                        className="rounded-md bg-teal-500/10 px-2 py-1 text-[11px] font-semibold text-teal-700 dark:text-teal-300 hover:bg-teal-500/20 transition"
+                      >
+                        ⚙️ Gateway (S1–S5)
+                      </Link>
+                    </div>
+                  )}
                 </div>
 
                 {/* Bottom Action Area */}

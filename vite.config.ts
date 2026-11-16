@@ -23,6 +23,9 @@ export default defineConfig(({ mode }) => {
       port: 3000,
       open: false,
       proxy: API_PROXY_TARGET ? { '/api': API_PROXY_TARGET } : undefined,
+      watch: {
+        ignored: ['**/gateway/**', '**/n8n-workflows/**', '**/db/**'],
+      },
     },
     build: {
       chunkSizeWarningLimit: 800,

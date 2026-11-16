@@ -1,21 +1,35 @@
 {
-  "appName": "MedAssist AI",
-  "appTagline": "Clinical Intelligence & Patient Care",
+  "appName": "MedAssist Clinic",
+  "appTagline": "Specialist Clinical Care & Guided Health",
   "nav": {
-    "home": "Home Hub",
+    "home": "Home",
+    "portalHome": "Dashboard",
+    "doctors": "Doctors",
+    "specialties": "Specialties",
+    "contact": "Branches & Contact",
+    "search": "Global Search",
+    "profile": "My Profile",
+    "symptoms": "Report Symptoms",
+    "timeline": "Health Timeline",
+    "reviewQueueUnified": "Clinical Approvals",
+    "myLabs": "My Lab Results",
+    "patients": "Patients",
     "appointments": "Appointments",
-    "reminders": "Reminders",
+    "reminders": "Medication Reminders",
     "followups": "Follow-ups",
     "knowledge": "Knowledge Base",
     "education": "Education Library",
     "devComponents": "Component Lab",
     "bookAppointment": "Book Appointment",
     "preferences": "Preferences",
-    "doctorDashboard": "Doctor Dashboard",
+    "doctorDashboard": "Doctor Portal",
     "documentsAdmin": "Documents Ingestion",
     "generateContent": "Generate Content",
     "reviewQueue": "Review Queue",
-    "medicalRecords": "Medical Records"
+    "medicalRecords": "Medical Records & Labs",
+    "login": "Sign In",
+    "register": "Create Account",
+    "logout": "Sign Out"
   },
   "sections": {
     "care": "Appointments and Care (Mazen)",
@@ -26,6 +40,10 @@
     "comingSoonDesc": "Additional workflows from teammates (Karim approvals, Beshoy transcription) can be registered with one folder and one registry entry without modifying existing code."
   },
   "features": {
+    "patients": {
+      "title": "Patient Data, Summaries & Read-Aloud",
+      "description": "Patient registration & retrieval, plain-language AI record summarization with doctor approval gate, section-synced read-aloud narration, and daily doctor briefing."
+    },
     "appointments": {
       "title": "Appointments Management",
       "description": "Natural language intent parsing, doctor slot discovery, booking confirmation, and rescheduling flows."

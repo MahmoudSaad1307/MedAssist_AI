@@ -1,7 +1,7 @@
 import React, { useState } from 'react';
 import { useSearchParams } from 'react-router-dom';
 import { useTranslation } from 'react-i18next';
-import { useDevStore } from '@/dev/dev-store';
+import { useAuthStore } from '@/core/auth/auth.store';
 import { useFollowupCheckin, useSubmitFollowup } from '../api/followups.queries';
 import { QueryBoundary } from '@/shared/ui/QueryBoundary';
 import { ChoiceQuestion } from '../components/ChoiceQuestion';
@@ -17,8 +17,8 @@ import type { AnswerItem, InputMethod } from '../models/followup';
 const FollowupCheckinPage: React.FC = () => {
   const { t, i18n } = useTranslation('common');
   const isAr = i18n.language === 'ar';
-  const { role } = useDevStore();
-  const patientId = role === 'patient' ? 'pat_001' : 'pat_001';
+  const { user } = useAuthStore();
+  const patientId = user?.patient_id || 'pat_001';
   // The check-in to open comes from the link, e.g. /followups?followup_id=fu_0002
   const [searchParams] = useSearchParams();
   const followupId = searchParams.get('followup_id') || 'fu_0001';

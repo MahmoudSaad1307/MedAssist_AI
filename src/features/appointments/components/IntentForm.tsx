@@ -15,27 +15,33 @@ interface IntentFormProps {
 export const IntentForm: React.FC<IntentFormProps> = ({ onSuccess, initialText = '' }) => {
   const [text, setText] = useState(initialText);
   const [errorText, setErrorText] = useState<string | null>(null);
-  const { role, language } = useDevStore();
+  const { language } = useDevStore();
+  const isAr = language === 'ar';
   const parseMutation = useParseIntent();
 
-  const quickPresets = [
-    'Next week in the morning',
-    'Tomorrow afternoon with Dr. Sample',
-    'Next Monday morning for a check-up',
-    'الأسبوع القادم صباحاً مع طبيب الباطنة',
-  ];
+  const quickPresets = isAr
+    ? [
+        'الأسبوع القادم صباحاً مع طبيب الباطنة',
+        'غداً بعد الظهر مع د. طارق منصور',
+        'الإثنين القادم صباحاً للفحص الدوري',
+      ]
+    : [
+        'Next week in the morning',
+        'Tomorrow afternoon with Dr. Tarek',
+        'Next Monday morning for a check-up',
+      ];
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!text.trim()) {
-      setErrorText('Please tell us when you would like to book your visit.');
+      setErrorText(isAr ? 'يرجى كتابة الوقت أو الطبيب المفضل لزيارتك.' : 'Please tell us when you would like to book your visit.');
       return;
     }
 
     setErrorText(null);
     try {
       const result = await parseMutation.mutateAsync({
-        patient_id: role === 'patient' ? 'pat_001' : 'pat_001',
+        patient_id: 'pat_001',
         text: text.trim(),
         language,
         today: new Date().toISOString().split('T')[0]!,
@@ -51,10 +57,12 @@ export const IntentForm: React.FC<IntentFormProps> = ({ onSuccess, initialText =
     <form onSubmit={handleSubmit} className="space-y-6 text-start max-w-xl mx-auto">
       <div className="space-y-1">
         <h2 className="text-lg font-bold text-[var(--text-primary)]">
-          Step 1: Tell Us When You Want to Visit
+          {isAr ? 'الخطوة ١: أخبرنا بالموعد المناسب لك' : 'Step 1: Tell Us When You Want to Visit'}
         </h2>
         <p className="text-xs text-[var(--text-secondary)]">
-          Write in your own words. Our clinical intent parser will identify your preferred dates and doctors.
+          {isAr
+            ? 'اكتب طلبك بكلماتك العادية، وسيقوم النظام باقتراح المواعيد والأطباء المناسبين.'
+            : 'Write in your own words. Our clinical intent parser will identify your preferred dates and doctors.'}
         </p>
       </div>
 
@@ -62,7 +70,7 @@ export const IntentForm: React.FC<IntentFormProps> = ({ onSuccess, initialText =
       <div className="space-y-2">
         <span className="text-xs font-semibold text-[var(--text-muted)] flex items-center gap-1.5">
           <Sparkles className="h-3.5 w-3.5 text-teal-600 dark:text-teal-400" />
-          <span>Try quick suggestions:</span>
+          <span>{isAr ? 'جرب أحد الاقتراحات السريعة:' : 'Try quick suggestions:'}</span>
         </span>
         <div className="flex flex-wrap gap-2">
           {quickPresets.map((preset) => (
@@ -83,8 +91,8 @@ export const IntentForm: React.FC<IntentFormProps> = ({ onSuccess, initialText =
 
       {/* Free text input */}
       <Textarea
-        label="Your appointment request (M1)"
-        placeholder="e.g. Next week morning or Thursday afternoon with Dr. Sarah"
+        label={isAr ? 'طلب حجز الموعد' : 'Your appointment request'}
+        placeholder={isAr ? 'مثال: الأسبوع القادم صباحاً أو الخميس عصراً مع د. سارة' : 'e.g. Next week morning or Thursday afternoon with Dr. Sarah'}
         maxChars={300}
         value={text}
         onChange={(e) => {
@@ -92,7 +100,11 @@ export const IntentForm: React.FC<IntentFormProps> = ({ onSuccess, initialText =
           if (errorText) setErrorText(null);
         }}
         rows={4}
-        helperText="Max 300 characters. The AI never books by itself; you will review and pick an exact slot."
+        helperText={
+          isAr
+            ? 'الحد الأقصى ٣٠٠ حرف. لن يتم تأكيد الحجز تلقائياً؛ ستختار الموعد بنفسك في الخطوة التالية.'
+            : 'Max 300 characters. The AI never books by itself; you will review and pick an exact slot.'
+        }
       />
 
       {errorText && (
@@ -106,9 +118,11 @@ export const IntentForm: React.FC<IntentFormProps> = ({ onSuccess, initialText =
       <div className="flex items-start gap-2.5 rounded-xl bg-teal-500/10 p-3.5 border border-teal-500/20 text-xs text-teal-900 dark:text-teal-200">
         <Bot className="h-4 w-4 shrink-0 mt-0.5 text-teal-600 dark:text-teal-400" />
         <div className="space-y-0.5">
-          <span className="font-semibold">AI Safety & Verification Rule</span>
+          <span className="font-semibold">{isAr ? 'قاعدة التحقق والأمان' : 'AI Safety & Verification Rule'}</span>
           <p className="text-[11px] text-teal-800 dark:text-teal-300">
-            The AI only translates your sentence into a date range. You will verify what was understood in the next step.
+            {isAr
+              ? 'يقوم المساعد الذكي بتحويل طلبك إلى نطاق مواعيد مقترح فقط، وتراجع الموعد وتختاره بنفسك في الخطوة التالية.'
+              : 'The AI only translates your sentence into a date range. You will verify what was understood in the next step.'}
           </p>
         </div>
       </div>
@@ -121,7 +135,7 @@ export const IntentForm: React.FC<IntentFormProps> = ({ onSuccess, initialText =
           isLoading={parseMutation.isPending}
           rightIcon={<ArrowRight className="h-4 w-4 rtl:rotate-180" />}
         >
-          Parse Intent & Continue
+          {isAr ? 'تحليل الطلب والمتابعة' : 'Continue'}
         </Button>
       </div>
     </form>

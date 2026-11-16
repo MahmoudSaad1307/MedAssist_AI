@@ -6,6 +6,8 @@ import { MobileDrawer } from './MobileDrawer';
 import { SkipToContent } from './SkipToContent';
 import { Breadcrumbs } from '@/shared/ui/Breadcrumbs';
 import { DevPanel } from '@/dev/DevPanel';
+import { RouteProgressBar } from '@/shared/ui/RouteProgressBar';
+import { PageTransition } from '@/shared/ui/PageTransition';
 import { featureRegistry } from '@/features/_registry';
 import { useTranslation } from 'react-i18next';
 
@@ -40,6 +42,7 @@ export const AppShell: React.FC = () => {
 
   return (
     <div className="min-h-screen flex flex-col bg-[var(--surface-page)] text-[var(--text-primary)]">
+      <RouteProgressBar />
       <SkipToContent />
 
       {/* Top Header */}
@@ -65,12 +68,14 @@ export const AppShell: React.FC = () => {
           className="flex-1 min-w-0 p-4 sm:p-6 lg:p-8 outline-none"
         >
           <Breadcrumbs />
-          <Outlet />
+          <PageTransition>
+            <Outlet />
+          </PageTransition>
         </main>
       </div>
 
-      {/* Floating Developer Sandbox Panel (DEV only) */}
-      <DevPanel />
+      {/* Floating Developer Sandbox Panel (only when explicitly enabled) */}
+      {import.meta.env.DEV && import.meta.env.VITE_ENABLE_DEV_SANDBOX === 'true' && <DevPanel />}
     </div>
   );
 };

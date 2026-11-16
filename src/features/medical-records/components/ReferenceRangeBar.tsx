@@ -1,7 +1,9 @@
 import React from 'react';
+import { useDevStore } from '@/dev/dev-store';
 import {
   getLabRangeStatus,
   getLabRangeStatusLabel,
+  type LabRangeStatus,
   type ReferenceRange,
 } from '../models/medical-records';
 
@@ -11,16 +13,26 @@ interface ReferenceRangeBarProps {
   range: ReferenceRange;
 }
 
+const STATUS_AR: Record<LabRangeStatus, string> = {
+  'below-range': 'أقل من النطاق المرجعي',
+  'within-range': 'ضمن النطاق المرجعي',
+  'above-range': 'أعلى من النطاق المرجعي',
+};
+
 export const ReferenceRangeBar: React.FC<ReferenceRangeBarProps> = ({ value, unit, range }) => {
+  const { language } = useDevStore();
+  const isAr = language === 'ar';
+
   const span = Math.max(range.high - range.low, 1);
   const min = range.low - span * 0.5;
   const max = range.high + span * 0.5;
   const position = Math.min(100, Math.max(0, ((value - min) / (max - min)) * 100));
   const status = getLabRangeStatus(value, range);
   const markerColor = status === 'within-range' ? '#0f766e' : '#b45309';
+  const label = isAr ? STATUS_AR[status] : getLabRangeStatusLabel(status);
 
   return (
-    <figure className="space-y-2" aria-label={`${getLabRangeStatusLabel(status)}: ${value} ${unit}`}>
+    <figure className="space-y-2" aria-label={`${label}: ${value} ${unit}`}>
       <div className="relative h-3 overflow-visible rounded-full bg-[var(--surface-subtle)]">
         <div className="absolute inset-y-0 rounded-full bg-emerald-500/25" style={{ left: '25%', width: '50%' }} />
         <span
@@ -29,11 +41,11 @@ export const ReferenceRangeBar: React.FC<ReferenceRangeBarProps> = ({ value, uni
         />
       </div>
       <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-[var(--text-secondary)]">
-        <span>Low: {range.low} {unit}</span>
-        <span>High: {range.high} {unit}</span>
+        <span>{isAr ? 'الحد الأدنى:' : 'Low:'} <bdi dir="ltr">{range.low} {unit}</bdi></span>
+        <span>{isAr ? 'الحد الأعلى:' : 'High:'} <bdi dir="ltr">{range.high} {unit}</bdi></span>
       </div>
       <figcaption className="text-xs font-semibold text-[var(--text-primary)]">
-        {getLabRangeStatusLabel(status)}
+        {label}
       </figcaption>
     </figure>
   );

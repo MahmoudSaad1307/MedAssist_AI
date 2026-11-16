@@ -9,7 +9,15 @@ import ScrollAnimation from '@/shared/ui/ScrollAnimation';
 import type { ListContentRequest, ContentLanguage } from '../models/education';
 import type { Audience } from '../models/education';
 
-const TOPICS = ['hba1c', 'diabetes', 'hypertension', 'glucose', 'cholesterol'];
+const TOPIC_LABELS: Record<string, { ar: string; en: string }> = {
+  hba1c: { ar: 'السكر التراكمي HbA1c', en: 'HbA1c' },
+  diabetes: { ar: 'السكري', en: 'Diabetes' },
+  hypertension: { ar: 'ارتفاع ضغط الدم', en: 'Hypertension' },
+  glucose: { ar: 'نسبة الجلوكوز', en: 'Glucose' },
+  cholesterol: { ar: 'الكوليسترول', en: 'Cholesterol' },
+};
+
+const TOPICS = Object.keys(TOPIC_LABELS);
 
 const EducationLibraryPage: React.FC = () => {
   const { role, language: appLang } = useDevStore();
@@ -91,7 +99,7 @@ const EducationLibraryPage: React.FC = () => {
             >
               <option value="">{isRtl ? 'جميع المواضيع' : 'All Topics'}</option>
               {TOPICS.map((t) => (
-                <option key={t} value={t}>{t.charAt(0).toUpperCase() + t.slice(1)}</option>
+                <option key={t} value={t}>{isRtl ? TOPIC_LABELS[t]!.ar : TOPIC_LABELS[t]!.en}</option>
               ))}
             </select>
           </div>

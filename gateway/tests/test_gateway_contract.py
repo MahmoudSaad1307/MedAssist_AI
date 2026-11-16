@@ -1,0 +1,279 @@
+import os
+import sys
+import pytest
+from fastapi.testclient import TestClient
+
+# Ensure gateway package root is importable
+sys.path.insert(0, os.path.dirname(os.path.dirname(__file__)))
+
+os.environ["MEDASSIST_STORAGE_MODE"] = "memory"
+os.environ["MEDASSIST_AI_MODE"] = "local"
+os.environ["MEDASSIST_TTS_MODE"] = "local"
+os.environ["MEDASSIST_WEBHOOK_KEY"] = "dev_local_gateway_key_secret_123"
+
+from main import app  # noqa: E402
+from clients.tts_engine import (  # noqa: E402
+    _split_natural_sentences,
+    format_bilingual_medicine_transcript,
+    rank_gemini_tts_models,
+    split_bilingual_speech_segments,
+    strip_arabic_medicine_gloss_for_speech,
+)
+from repositories.store import reset_memory_store  # noqa: E402
+from routes.patients import build_deidentified_clinical_prompt  # noqa: E402
+
+AUTH_HEADERS = {"X-MedAssist-Key": "dev_local_gateway_key_secret_123"}
+
+
+@pytest.fixture(autouse=True)
+def clean_state(monkeypatch):
+    reset_memory_store()
+    monkeypatch.setenv("MEDASSIST_STORAGE_MODE", "memory")
+    monkeypatch.setenv("MEDASSIST_AI_MODE", "local")
+    monkeypatch.setenv("MEDASSIST_TTS_MODE", "local")
+    monkeypatch.delenv("MEDASSIST_AI_FORCE_ERROR", raising=False)
+    monkeypatch.delenv("MEDASSIST_TTS_FORCE_DOWN", raising=False)
+
+
+client = TestClient(app)
+
+
+def test_health_is_public():
+    res = client.get("/health")
+    assert res.status_code == 200
+    assert res.json()["status"] == "ok"
+
+
+def test_missing_or_wrong_api_key_returns_401():
+    res_no_key = client.get("/api/patients")
+    assert res_no_key.status_code == 401
+    assert res_no_key.json()["code"] == "UNAUTHORIZED"
+
+    res_bad_key = client.get("/api/patients", headers={"X-MedAssist-Key": "wrong_key"})
+    assert res_bad_key.status_code == 401
+    assert res_bad_key.json()["code"] == "UNAUTHORIZED"
+
+
+def test_validation_error_returns_400_invalid_input_not_422():
+    res = client.post("/api/patients", json={}, headers=AUTH_HEADERS)
+    assert res.status_code == 400
+    body = res.json()
+    assert body["code"] == "INVALID_INPUT"
+    assert "error" in body
+
+
+def test_p1_and_p2_patient_registration_and_retrieval():
+    reg_res = client.post(
+        "/api/patients",
+        headers=AUTH_HEADERS,
+        json={
+            "full_name": "Synthetic Patient Four",
+            "date_of_birth": "1990-07-12",
+            "gender": "female",
+            "phone": "+201001112233",
+            "language": "ar",
+        },
+    )
+    assert reg_res.status_code == 201
+    created = reg_res.json()
+    assert created["patient_id"].startswith("pat_")
+    assert created["full_name"] == "Synthetic Patient Four"
+
+    get_res = client.get(f"/api/patients/{created['patient_id']}", headers=AUTH_HEADERS)
+    assert get_res.status_code == 200
+    detail = get_res.json()
+    assert detail["patient_id"] == created["patient_id"]
+    assert "medical_history" in detail
+    assert "medications" in detail
+    assert "visits" in detail
+
+
+def test_p2_unknown_patient_returns_404():
+    res = client.get("/api/patients/pat_999999", headers=AUTH_HEADERS)
+    assert res.status_code == 404
+    assert res.json()["code"] == "PATIENT_NOT_FOUND"
+
+
+def test_p3_deidentified_prompt_never_leaks_name_or_phone():
+    pat_res = client.get("/api/patients/pat_001", headers=AUTH_HEADERS).json()
+    prompt = build_deidentified_clinical_prompt(pat_res, "ar")
+    assert "pat_001" in prompt
+    assert pat_res["full_name"] not in prompt
+    assert pat_res["phone"] not in prompt
+    assert pat_res["email"] not in prompt
+
+
+def test_p3_s4_p4_summary_approval_gate_and_readaloud_flow():
+    # 1. Generate a new summary for pat_003 (created as 'draft')
+    sum_res = client.post(
+        "/api/patients/pat_003/summary",
+        headers=AUTH_HEADERS,
+        json={"language": "ar"},
+    )
+    assert sum_res.status_code == 201
+    summary_doc = sum_res.json()
+    assert summary_doc["approval_status"] == "draft"
+    summary_id = summary_doc["summary_id"]
+
+    # 2. Attempt read-aloud BEFORE doctor approval -> must fail with 403 CONTENT_NOT_APPROVED
+    blocked_res = client.post(
+        "/api/patients/pat_003/readaloud",
+        headers=AUTH_HEADERS,
+        json={"language": "ar", "speed": 1.0},
+    )
+    assert blocked_res.status_code == 403
+    assert blocked_res.json()["code"] == "CONTENT_NOT_APPROVED"
+
+    # 3. Doctor approves the draft summary via S4 /api/approvals
+    app_res = client.post(
+        "/api/approvals",
+        headers=AUTH_HEADERS,
+        json={
+            "entity_type": "patient_summary",
+            "entity_id": summary_id,
+            "decision": "approve",
+            "reviewer_id": "doc_003",
+            "edited_fields": None,
+            "reason": None,
+        },
+    )
+    assert app_res.status_code == 200
+    assert app_res.json()["review_status"] == "approved"
+
+    # 4. Duplicate approval attempt -> must return 409 ALREADY_REVIEWED
+    dup_res = client.post(
+        "/api/approvals",
+        headers=AUTH_HEADERS,
+        json={
+            "entity_type": "patient_summary",
+            "entity_id": summary_id,
+            "decision": "approve",
+            "reviewer_id": "doc_003",
+            "edited_fields": None,
+            "reason": None,
+        },
+    )
+    assert dup_res.status_code == 409
+    assert dup_res.json()["code"] == "ALREADY_REVIEWED"
+
+    # 5. Now read-aloud succeeds with section start_second offsets and playable WAV audio
+    ra_res = client.post(
+        "/api/patients/pat_003/readaloud",
+        headers=AUTH_HEADERS,
+        json={"language": "ar", "speed": 1.25},
+    )
+    assert ra_res.status_code == 200
+    ra_body = ra_res.json()
+    assert ra_body["audio_url"].endswith(".wav")
+    assert ra_body["duration_seconds"] > 0
+    assert len(ra_body["sections"]) >= 2
+    assert ra_body["sections"][0]["start_second"] == 0.0
+    assert ra_body["sections"][1]["start_second"] > 0.0
+    assert len(ra_body["transcript"]) > 10
+
+
+def test_s1_tts_and_s2_llm_and_s3_embed_and_s5_audit(monkeypatch):
+    # S1 TTS
+    tts_res = client.post(
+        "/api/tts",
+        headers=AUTH_HEADERS,
+        json={"text": "Take your evening medication with water.", "language": "en", "voice": None, "speed": 1.0},
+    )
+    assert tts_res.status_code == 200
+    assert tts_res.json()["characters"] == 40
+
+    # S2 LLM auto-writes audit record
+    llm_res = client.post(
+        "/api/llm",
+        headers=AUTH_HEADERS,
+        json={
+            "workflow_id": "appointments-parse-intent",
+            "prompt_version": "intent_v1",
+            "system_prompt": "Extract dates. Output JSON only.",
+            "user_prompt": "Today is 2026-11-04. Text: next week morning",
+            "response_schema": {
+                "type": "object",
+                "properties": {
+                    "date_from": {"type": "string"},
+                    "date_to": {"type": "string"},
+                    "time_of_day": {"type": "string"},
+                },
+                "required": ["date_from", "date_to", "time_of_day"],
+            },
+            "temperature": 0.2,
+        },
+    )
+    assert llm_res.status_code == 200
+    assert llm_res.json()["output"]["time_of_day"] == "morning"
+
+    # S2 LLM error simulation (503)
+    monkeypatch.setenv("MEDASSIST_AI_FORCE_ERROR", "503")
+    err_res = client.post(
+        "/api/llm",
+        headers=AUTH_HEADERS,
+        json={
+            "workflow_id": "test",
+            "prompt_version": "v1",
+            "system_prompt": "sys",
+            "user_prompt": "usr",
+        },
+    )
+    assert err_res.status_code == 503
+    assert err_res.json()["code"] == "AI_UNAVAILABLE"
+    monkeypatch.delenv("MEDASSIST_AI_FORCE_ERROR")
+
+    # S3 Embed
+    emb_res = client.post(
+        "/api/embed",
+        headers=AUTH_HEADERS,
+        json={"texts": ["First clinical passage", "Second clinical passage"]},
+    )
+    assert emb_res.status_code == 200
+    assert emb_res.json()["dimensions"] == 768
+    assert len(emb_res.json()["vectors"]) == 2
+
+
+def test_p5_daily_doctor_briefing():
+    res = client.get("/api/doctor/briefing?doctor_id=doc_003&language=ar", headers=AUTH_HEADERS)
+    assert res.status_code == 200
+    body = res.json()
+    assert body["doctor_id"] == "doc_003"
+    assert body["appointments_count"] == 3
+    assert body["audio_url"].endswith(".wav")
+    assert len(body["agenda_items"]) == 3
+    assert "Metformin HCl (ميتفورمين هيدروكلوريد)" in body["audio_transcript"]
+
+
+def test_bilingual_medicine_transcript_and_speech_segmentation():
+    instruction = "يرجى تناول Metformin HCl 500 mg مع الطعام و Lisinopril 10 mg صباحاً."
+    transcript = format_bilingual_medicine_transcript(instruction)
+    assert "Metformin HCl (ميتفورمين هيدروكلوريد)" in transcript
+    assert "Lisinopril (ليسينوبريل)" in transcript
+    # Idempotent
+    assert format_bilingual_medicine_transcript(transcript) == transcript
+
+    # Spoken audio strips Arabic medicine gloss so drug is spoken in English only
+    speech_ready = strip_arabic_medicine_gloss_for_speech(transcript, "ar")
+    assert "ميتفورمين هيدروكلوريد" not in speech_ready
+    assert "ليسينوبريل" not in speech_ready
+    assert "Metformin HCl" in speech_ready
+    assert "مليجرام" in speech_ready
+
+    segments = split_bilingual_speech_segments(transcript, "ar")
+    assert any(lang == "ar" for lang, _ in segments)
+    assert ("en", "Metformin HCl") in segments
+    assert ("en", "Lisinopril") in segments
+
+
+def test_gemini_tts_ranking_and_natural_sentence_pauses():
+    ranked = rank_gemini_tts_models([
+        "gemini-2.5-pro-preview-tts",
+        "gemini-2.5-flash-lite-preview-tts",
+        "gemini-2.5-flash-preview-tts",
+    ])
+    assert ranked[0] == "gemini-2.5-flash-preview-tts"
+    assert ranked[1] == "gemini-2.5-pro-preview-tts"
+
+    sentences = _split_natural_sentences("أهلاً بك. تناول Metformin HCl بجرعة 500 مليجرام! هل هناك أعراض؟")
+    assert len(sentences) == 3
+

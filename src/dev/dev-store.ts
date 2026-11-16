@@ -27,9 +27,19 @@ interface DevStoreState {
   resetEndpointsToDefault: () => void;
 }
 
-const STORAGE_KEY = 'medassist_dev_settings_v1';
+const STORAGE_KEY = 'medassist_dev_settings_v2';
 
 const defaultEndpointModes: Record<string, EndpointMode> = {
+  P1: 'real',
+  P2: 'real',
+  P3: 'real',
+  P4: 'real',
+  P5: 'real',
+  S1: 'real',
+  S2: 'real',
+  S3: 'real',
+  S4: 'real',
+  S5: 'real',
   M1: 'mock',
   M2: 'mock',
   M3: 'mock',
@@ -53,8 +63,6 @@ const defaultEndpointModes: Record<string, EndpointMode> = {
   N8: 'mock',
   N9: 'mock',
   N10: 'mock',
-  S1: 'mock',
-  S4: 'mock',
   S6: 'mock',
 };
 
