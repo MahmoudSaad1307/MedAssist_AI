@@ -1,0 +1,16 @@
+{
+  "_note": "expect_title_contains is matched case-insensitively against source.title of the top-5 results. Edit to match the documents you really loaded. Add 10-20 questions that doctors would ask.",
+  "answerable": [
+    {"query": "At what blood pressure should drug treatment for hypertension be started?", "language": "en", "expect_title_contains": "hypertension"},
+    {"query": "Which drug classes are recommended as first-line treatment for hypertension?", "language": "en", "expect_title_contains": "hypertension"},
+    {"query": "Is single-pill combination therapy recommended for hypertension?", "language": "en", "expect_title_contains": "hypertension"},
+    {"query": "How does WHO classify the types of diabetes?", "language": "en", "expect_title_contains": "classification of diabetes"},
+    {"query": "ما هي أنواع مرض السكري حسب تصنيف منظمة الصحة العالمية؟", "language": "ar", "expect_title_contains": "diabetes"},
+    {"query": "متى يبدأ العلاج الدوائي لارتفاع ضغط الدم؟", "language": "ar", "expect_title_contains": "hypertension"}
+  ],
+  "must_decline": [
+    {"query": "Best pizza restaurant in Cairo", "language": "en"},
+    {"query": "How do I fix a flat bicycle tyre?", "language": "en"},
+    {"query": "ما هي أفضل طريقة لطبخ الكشري؟", "language": "ar"}
+  ]
+}

@@ -1,6 +1,29 @@
-.venv/
-__pycache__/
-*.pyc
+# Secrets - never commit
 .env
+.env.*
+!.env.example
+
+# Python
+.venv/
+venv/
 __pycache__/
 *.py[cod]
+.pytest_cache/
+.coverage
+htmlcov/
+
+# Runtime files (uploads and generated audio)
+storage/uploads/*
+storage/audio/*
+!storage/uploads/.gitkeep
+!storage/audio/.gitkeep
+
+# Editors / OS
+.idea/
+*.log
+.DS_Store
+Thumbs.db
+
+# Downloaded reference PDFs (see corpus/manifest.csv)
+corpus/files/*.pdf
+corpus/ingest_log.json
