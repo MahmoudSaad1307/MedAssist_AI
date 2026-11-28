@@ -393,8 +393,11 @@ class StoreRepository:
     @staticmethod
     def create_patient(data: Dict[str, Any]) -> Dict[str, Any]:
         now_str = now_cairo_iso()
-        seq = len(_MEM_STORE["patients"]) + 1
-        patient_id = f"pat_{seq:03d}" if f"pat_{seq:03d}" not in _MEM_STORE["patients"] else f"pat_{uuid.uuid4().hex[:6]}"
+        if _use_postgres():
+            patient_id = f"pat_{uuid.uuid4().hex[:8]}"
+        else:
+            seq = len(_MEM_STORE["patients"]) + 1
+            patient_id = f"pat_{seq:03d}" if f"pat_{seq:03d}" not in _MEM_STORE["patients"] else f"pat_{uuid.uuid4().hex[:6]}"
 
         record = {
             "patient_id": patient_id,
@@ -432,6 +435,7 @@ class StoreRepository:
                         ),
                     )
             except Exception as exc:
+                print(f"[store] DB error: {exc!r}")
                 raise AppError(503, "INTERNAL_ERROR", "Database service unavailable") from exc
         else:
             _MEM_STORE["patients"][patient_id] = copy.deepcopy(record)
@@ -468,6 +472,7 @@ class StoreRepository:
                     rows = [dict(r) for r in cur.fetchall()]
                     return {"items": rows, "total": len(rows)}
             except Exception as exc:
+                print(f"[store] DB error: {exc!r}")
                 raise AppError(503, "INTERNAL_ERROR", "Database service unavailable") from exc
 
         items = list(_MEM_STORE["patients"].values())
@@ -518,6 +523,7 @@ class StoreRepository:
             except AppError:
                 raise
             except Exception as exc:
+                print(f"[store] DB error: {exc!r}")
                 raise AppError(503, "INTERNAL_ERROR", "Database service unavailable") from exc
 
         pat = _MEM_STORE["patients"].get(patient_id)
@@ -576,6 +582,7 @@ class StoreRepository:
                         ),
                     )
             except Exception as exc:
+                print(f"[store] DB error: {exc!r}")
                 raise AppError(503, "INTERNAL_ERROR", "Database service unavailable") from exc
         else:
             _MEM_STORE["summaries"][summary_id] = copy.deepcopy(record)
@@ -600,6 +607,7 @@ class StoreRepository:
                     row = cur.fetchone()
                     return dict(row) if row else None
             except Exception as exc:
+                print(f"[store] DB error: {exc!r}")
                 raise AppError(503, "INTERNAL_ERROR", "Database service unavailable") from exc
 
         candidates = [
