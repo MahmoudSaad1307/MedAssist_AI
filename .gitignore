@@ -47,3 +47,4 @@ __pycache__/
 *.pyc
 .pytest_cache/
 gateway/audio_store/
+gateway/file_store/

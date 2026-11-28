@@ -1,6 +1,7 @@
 from typing import Any, Dict, List, Optional
 from fastapi import APIRouter, Request
 from pydantic import BaseModel, ConfigDict
+from clients.n8n_client import forward_to_n8n, should_proxy_to_n8n
 from core.errors import AppError
 from core.security import require_roles
 from core.time import now_cairo_iso
@@ -11,28 +12,43 @@ router = APIRouter(prefix="/api", tags=["Clinical Safety, Symptoms, Notes & Time
 
 
 class SymptomExtractRequest(BaseModel):
-    model_config = ConfigDict(extra="forbid")
+    model_config = ConfigDict(extra="ignore")
 
     patient_id: str
     text: str
     language: str = "ar"
+    visit_id: Optional[str] = None
 
 
 class SymptomConfirmRequest(BaseModel):
-    model_config = ConfigDict(extra="forbid")
+    model_config = ConfigDict(extra="ignore")
 
     patient_id: str
     confirmed_text: str
     symptoms: List[Dict[str, Any]]
     vitals: Optional[Dict[str, float]] = None
+    visit_id: Optional[str] = None
+    language: str = "ar"
 
 
 class NoteGenerateRequest(BaseModel):
-    model_config = ConfigDict(extra="forbid")
+    model_config = ConfigDict(extra="ignore")
 
     patient_id: str
-    raw_notes: str
+    raw_notes: Optional[str] = None
+    rough_notes: Optional[str] = None
     language: str = "ar"
+    visit_id: Optional[str] = None
+    doctor_id: Optional[str] = None
+
+
+class MissingInfoRequest(BaseModel):
+    model_config = ConfigDict(extra="ignore")
+
+    patient_id: str
+    text: str
+    language: str = "ar"
+    visit_id: Optional[str] = None
 
 
 class SafetyCheckRequest(BaseModel):
@@ -106,10 +122,21 @@ def _evaluate_safety_rules(text: str, vitals: Dict[str, float]) -> Dict[str, Any
 
 
 @router.post("/symptoms/extract")
-def extract_symptoms(request: Request, req: SymptomExtractRequest):
+async def extract_symptoms(request: Request, req: SymptomExtractRequest):
     require_roles(request, "patient", "doctor", "admin")
     if not req.text.strip():
         raise AppError(400, "INVALID_INPUT", "Symptom text is required")
+
+    if should_proxy_to_n8n():
+        return await forward_to_n8n(
+            "symptoms-extract",
+            {
+                "patient_id": req.patient_id,
+                "text": req.text.strip(),
+                "language": req.language,
+                "visit_id": req.visit_id,
+            },
+        )
 
     # Deterministic structured extraction fallback + missing-info detection
     symptoms = [
@@ -136,8 +163,22 @@ def extract_symptoms(request: Request, req: SymptomExtractRequest):
 
 
 @router.post("/symptoms/confirm", status_code=201)
-def confirm_symptoms(request: Request, req: SymptomConfirmRequest):
+async def confirm_symptoms(request: Request, req: SymptomConfirmRequest):
     user = require_roles(request, "patient", "doctor", "admin")
+
+    if should_proxy_to_n8n():
+        return await forward_to_n8n(
+            "symptoms-confirm",
+            {
+                "patient_id": req.patient_id,
+                "confirmed_text": req.confirmed_text,
+                "symptoms": req.symptoms,
+                "vitals": req.vitals or {},
+                "visit_id": req.visit_id,
+                "language": req.language,
+            },
+        )
+
     safety = _evaluate_safety_rules(req.confirmed_text, req.vitals or {})
 
     if safety["priority"] in ("elevated", "urgent"):
@@ -177,22 +218,38 @@ def confirm_symptoms(request: Request, req: SymptomConfirmRequest):
 
 
 @router.post("/notes/generate")
-def generate_clinical_note(request: Request, req: NoteGenerateRequest):
-    require_roles(request, "doctor", "admin")
-    if not req.raw_notes.strip():
+async def generate_clinical_note(request: Request, req: NoteGenerateRequest):
+    user = require_roles(request, "doctor", "admin")
+    notes_text = (req.raw_notes or req.rough_notes or "").strip()
+    if not notes_text:
         raise AppError(400, "INVALID_INPUT", "raw_notes is required")
 
+    doctor_id = (user.get("doctor_id") or user["sub"]) if user else (req.doctor_id or "doc_003")
+
+    if should_proxy_to_n8n():
+        return await forward_to_n8n(
+            "notes-generate",
+            {
+                "patient_id": req.patient_id,
+                "visit_id": req.visit_id,
+                "doctor_id": doctor_id,
+                "rough_notes": notes_text,
+                "raw_notes": notes_text,
+                "language": req.language,
+            },
+        )
+
     missing = []
-    if "ضغط" not in req.raw_notes and "bp" not in req.raw_notes.lower():
+    if "ضغط" not in notes_text and "bp" not in notes_text.lower():
         missing.append("قياس ضغط الدم")
-    if "حرارة" not in req.raw_notes and "temp" not in req.raw_notes.lower():
+    if "حرارة" not in notes_text and "temp" not in notes_text.lower():
         missing.append("درجة الحرارة")
 
     return {
         "patient_id": req.patient_id,
         "draft": {
-            "chief_complaint": req.raw_notes.strip()[:120],
-            "history": req.raw_notes.strip(),
+            "chief_complaint": notes_text[:120],
+            "history": notes_text,
             "vitals": "غير متاح في الملاحظات المدخلة" if missing else "مسجل في الملاحظات",
             "assessment": "مسودة للمراجعة — يعتمد التقييم النهائي على الطبيب المعالج فقط.",
             "plan": "بانتظار استكمال الخطة العلاجية واعتماد الطبيب.",
@@ -201,6 +258,35 @@ def generate_clinical_note(request: Request, req: NoteGenerateRequest):
         "approval_status": "draft",
         "model": "qwen2.5:7b",
         "prompt_version": "note_v1",
+    }
+
+
+@router.post("/missing-info")
+async def detect_missing_info(request: Request, req: MissingInfoRequest):
+    require_roles(request, "patient", "doctor", "admin")
+    if not req.text.strip():
+        raise AppError(400, "INVALID_INPUT", "text is required")
+
+    if should_proxy_to_n8n():
+        return await forward_to_n8n(
+            "missing-info-detect",
+            {
+                "patient_id": req.patient_id,
+                "text": req.text.strip(),
+                "language": req.language,
+                "visit_id": req.visit_id,
+            },
+        )
+
+    questions = []
+    if not any(w in req.text for w in ["يوم", "أيام", "ساعة", "أسبوع", "day", "hour"]):
+        questions.append("منذ متى بدأت هذه الأعراض تحديداً؟")
+    if not any(w in req.text for w in ["خفيف", "متوسط", "شديد", "mild", "severe"]):
+        questions.append("ما مدى شدة الأعراض من ١ إلى ١٠؟")
+    return {
+        "patient_id": req.patient_id,
+        "missing_information": ["مدة الأعراض", "الشدة"] if questions else [],
+        "questions": questions,
     }
 
 

@@ -1,9 +1,16 @@
-interface VercelRequest {
+import type { IncomingMessage } from 'node:http';
+
+export const config = {
+  api: {
+    bodyParser: false,
+  },
+};
+
+interface VercelRequest extends IncomingMessage {
   method?: string;
   url?: string;
   query?: Record<string, string | string[] | undefined>;
   headers: Record<string, string | string[] | undefined>;
-  body?: unknown;
 }
 
 interface VercelResponse {
@@ -11,6 +18,14 @@ interface VercelResponse {
   setHeader: (name: string, value: string) => void;
   send: (body: unknown) => void;
   json: (body: unknown) => void;
+}
+
+async function readRawBody(req: IncomingMessage): Promise<Buffer> {
+  const chunks: Buffer[] = [];
+  for await (const chunk of req) {
+    chunks.push(Buffer.isBuffer(chunk) ? chunk : Buffer.from(chunk));
+  }
+  return Buffer.concat(chunks);
 }
 
 export default async function handler(req: VercelRequest, res: VercelResponse) {
@@ -43,8 +58,11 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
 
   const method = (req.method || 'GET').toUpperCase();
   let body: BodyInit | undefined;
-  if (method !== 'GET' && method !== 'HEAD' && req.body !== undefined) {
-    body = typeof req.body === 'string' ? req.body : JSON.stringify(req.body);
+  if (method !== 'GET' && method !== 'HEAD') {
+    const raw = await readRawBody(req);
+    if (raw.length > 0) {
+      body = new Uint8Array(raw);
+    }
   }
 
   try {
@@ -57,6 +75,10 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
     const upstreamContentType = upstream.headers.get('content-type');
     if (upstreamContentType) {
       res.setHeader('Content-Type', upstreamContentType);
+    }
+    const disposition = upstream.headers.get('content-disposition');
+    if (disposition) {
+      res.setHeader('Content-Disposition', disposition);
     }
 
     const buffer = Buffer.from(await upstream.arrayBuffer());

@@ -674,6 +674,13 @@ class StoreRepository:
             except AppError:
                 raise
             except Exception as exc:
+                pgcode = getattr(exc, "pgcode", None)
+                if pgcode == "23503":
+                    raise AppError(404, "ENTITY_NOT_FOUND", str(exc).splitlines()[0]) from exc
+                if pgcode == "23505":
+                    raise AppError(409, "ALREADY_REVIEWED", f"{entity_type} '{entity_id}' has already been reviewed") from exc
+                if pgcode == "23514":
+                    raise AppError(400, "INVALID_INPUT", str(exc).splitlines()[0]) from exc
                 raise AppError(503, "INTERNAL_ERROR", "Database service unavailable") from exc
         else:
             if key in _MEM_STORE["approvals"]:

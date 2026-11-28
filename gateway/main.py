@@ -18,15 +18,14 @@ except ImportError:
     pass
 
 from fastapi import FastAPI, Request
-from fastapi.responses import JSONResponse
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.staticfiles import StaticFiles
-import httpx
 
+from clients.n8n_client import forward_to_n8n
 from core.errors import register_exception_handlers
-from core.security import api_key_middleware, get_expected_webhook_key
+from core.security import api_key_middleware
 from core.time import CAIRO_TZ
-from routes import audit, approvals, auth, briefing, clinical, doctors, embed, llm, patients, search, transcribe, tts
+from routes import audit, approvals, auth, briefing, clinical, doctors, documents, embed, llm, patients, search, transcribe, tts
 
 
 async def _daily_briefing_scheduler_loop():
@@ -79,8 +78,6 @@ app.add_middleware(
 # Register constant-time X-MedAssist-Key middleware
 app.middleware("http")(api_key_middleware)
 
-N8N_BASE_URL = os.getenv("N8N_BASE_URL", "http://n8n:5678")
-
 AUDIO_STORE_DIR = os.path.join(os.path.dirname(__file__), "audio_store")
 os.makedirs(AUDIO_STORE_DIR, exist_ok=True)
 app.mount("/audio", StaticFiles(directory=AUDIO_STORE_DIR), name="audio")
@@ -101,39 +98,12 @@ app.include_router(transcribe.router)
 app.include_router(patients.router)
 app.include_router(briefing.router)
 
-# Register Clinic Platform Routes (Auth, Doctors, Search, Clinical Safety/Notes/Timeline)
+# Register Clinic Platform Routes (Auth, Doctors, Search, Clinical Safety/Notes/Timeline, Documents/Labs)
 app.include_router(auth.router)
 app.include_router(doctors.router)
 app.include_router(search.router)
 app.include_router(clinical.router)
-
-
-async def forward_to_n8n(webhook_path: str, payload: dict):
-    url = f"{N8N_BASE_URL}/webhook/{webhook_path}"
-    webhook_key = get_expected_webhook_key()
-    try:
-        async with httpx.AsyncClient(timeout=60.0) as client:
-            resp = await client.post(
-                url,
-                json=payload,
-                headers={"X-MedAssist-Key": webhook_key, "Content-Type": "application/json"},
-            )
-            return JSONResponse(status_code=resp.status_code, content=resp.json())
-    except httpx.TimeoutException:
-        return JSONResponse(
-            status_code=504,
-            content={"error": f"n8n webhook '{webhook_path}' timed out", "code": "TIMEOUT"},
-        )
-    except httpx.RequestError:
-        return JSONResponse(
-            status_code=503,
-            content={"error": f"n8n webhook '{webhook_path}' is unreachable", "code": "AI_UNAVAILABLE"},
-        )
-    except Exception as e:
-        return JSONResponse(
-            status_code=500,
-            content={"error": f"Gateway proxy error: {str(e)}", "code": "INTERNAL_ERROR"},
-        )
+app.include_router(documents.router)
 
 
 # ── Mazen's Endpoints Proxy (M1–M13) ──
