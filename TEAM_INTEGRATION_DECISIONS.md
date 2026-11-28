@@ -1,107 +1,74 @@
-# MedAssist AI — Team Integration & Cloud Decisions Guide
+# MedAssist AI — Team Integration & Cloud Status (Updated)
 
-A simple summary of what is happening right now across **Mahmoud (Cloud/Gateway)**, **Marwan (Files & Labs)**, **Beshoy (Symptoms, Notes & Whisper STT)**, and the **Audio URL** question—plus the exact decisions you should take and what to send back to each teammate.
+A clear summary of what is **now live and implemented** across **Mahmoud (Cloud/Gateway)**, **Beshoy (Symptoms, Notes & Whisper STT)**, **Marwan (Files & Labs)**, and **Supabase Storage**, plus the exact remaining items and ready-to-send updates for your teammates.
 
 ---
 
-## 1. Where Your Project Stands Today (The Big Picture)
+## 1. Where Your Project Stands Today (Live Stack — $0)
 
-You already have the core web platform running live in the cloud for **$0**:
-
-| Layer | Where it runs | Status |
+| Layer | Where it runs | Current Status |
 |---|---|---|
-| **Frontend** | **Vercel** (`VITE_API_BASE_URL=/`) | Live. Uses `api/proxy.ts` + `vercel.json` so **no API key is exposed in the browser**. |
-| **Gateway API** | **Render** (`https://medassist-ai-r6es.onrender.com`) | Live. FastAPI (`gateway/main.py`) with JWT auth + `X-MedAssist-Key`. |
-| **Database** | **Neon PostgreSQL** (`001`–`003` migrations) | Live. Users, login/signup, patients, and audit logs persist in Postgres. |
-| **n8n Workflows** | **Docker (`medassist-n8n`) + Cloudflare Tunnel** | Running locally on `:5678` and exposed over HTTPS at `https://genome-else-margin-wait.trycloudflare.com` (5 workflows from `n8n-workflows/` imported; set `N8N_BASE_URL` on Render to this tunnel URL). |
-| **File & Audio Storage** | *Ephemeral local folder* (`gateway/audio_store`) | Render's free disk resets on sleep/restart. No permanent upload storage for PDFs/images/voice recordings yet. |
-| **AI / LLM (`/api/llm`)** | *Fallback mode (`AI_MODE=auto`)* | Local Ollama (`qwen2.5:7b`) is not in the cloud yet, so `/api/llm` returns deterministic fallback responses unless wired to a cloud LLM API. |
+| **Frontend** | **Vercel** (`VITE_API_BASE_URL=/`) | **Live.** `api/proxy.ts` (`bodyParser: false`) + `vercel.json` forward JSON and `multipart/form-data` uploads with `X-MedAssist-Key` attached privately on the server (no API key in browser). |
+| **Gateway API** | **Render** (`https://medassist-ai-r6es.onrender.com`) | **Live.** FastAPI (`gateway/main.py`) with Neon Postgres persistence, JWT `reviewer_id` enforcement, `F1–F7` routes (`gateway/routes/documents.py`), and Beshoy n8n webhook proxies (`clinical.py`, `transcribe.py`). |
+| **Database** | **Neon PostgreSQL** (`neondb`) | **Live (27 tables applied).** `001`–`003`, Beshoy's `04_beshoy_symptoms_notes.sql` (`ai_analysis`), and Marwan's `005_marwan_medical_records.sql` (6 tables + `lab_validated_observations` + `observations` sync trigger) are all applied. |
+| **File & Audio Storage** | **Supabase Storage** (`bpmpawrznrqpliivnqmo` / `medassist-files`) | **Live.** Public bucket configured with `SUPABASE_URL`, `SUPABASE_SERVICE_ROLE_KEY`, and `SUPABASE_STORAGE_BUCKET=medassist-files` on Render (`gateway/clients/storage_client.py`). |
+| **n8n Workflows** | **Docker (`medassist-n8n`) + Cloudflare Tunnel** | **Live.** Running on `:5678`, exposed at `https://defense-pete-hypothesis-bangkok.trycloudflare.com`, set as `N8N_BASE_URL` on Render. `medassist-webhook-key` + `medassist-postgres` tested & bound. **9 workflows active** (`5` Mahmoud + `4` Beshoy); `beshoyTranscribe` custom node installed; `transcribe` workflow ready (inactive pending OpenAI key). |
+| **AI / LLM (`/api/llm`)** | *Fallback mode (`AI_MODE=auto`)* | Local Ollama is not hosted in the cloud; `/api/llm` runs deterministic fallback until wired to a cloud LLM provider (Gemini / Groq). |
 
 ---
 
-## 2. Plain-English Explanation of What Your Teammates Are Asking
+## 2. Decisions Taken & Implemented
 
-### A. What Marwan sent you (Files & Lab Results)
-Marwan built the **UI + 3 n8n workflows + SQL schema** for uploading medical documents, reviewing extracted lab values side-by-side with the original document, and showing visual lab explanations. Everything on his machine currently uses **mock data**, and his branch/docs (`docs/marwan/...`) are **not merged into `main` yet**.
+### Decision 1: Supabase Storage for Permanent Files & Audio — **Done**
+- Created the public **`medassist-files`** bucket in Supabase (`https://bpmpawrznrqpliivnqmo.supabase.co/storage/v1/object/public/medassist-files/...`).
+- Implemented `POST /api/documents/upload` (`F1`), `GET /api/files/{document_id}` (serves original bytes + `Content-Type` header), and `POST /api/audio/upload` in `gateway/routes/documents.py`.
+- Configured `MEDASSIST_AUDIO_BASE_URL` on `medassist-n8n` to `https://bpmpawrznrqpliivnqmo.supabase.co/storage/v1/object/public/medassist-files/audio/`.
 
-He is asking you for **6 decisions** so he can connect his UI & workflows to your Gateway:
-1. **How does file upload work, and how does n8n download the original file?**
-2. **Who sets `reviewer_id` (body vs. login session), and is `VITE_API_KEY` exposed in the browser?**
-3. **What real Endpoint IDs and Webhook paths should he use instead of `"proposed-"`?**
-4. **Do his 6 new DB tables collide with your existing tables?**
-5. **Is `POST /api/audit` live and accepting his 7 fields?**
-6. **Can you review/approve his edits to shared frontend files (`SHARED_CHANGES_APPLIED.md`)?**
+### Decision 2: API Key Privacy & JWT `reviewer_id` — **Done**
+- **API Key:** Never exposed to the browser; `api/proxy.ts` injects `X-MedAssist-Key` server-side.
+- **`reviewer_id`:** `POST /api/approvals` (`gateway/routes/approvals.py`) and `POST /api/labs/{document_id}/review` (`F5`) now derive `reviewer_id` from the verified JWT session (`request.state.user` via `require_roles`), falling back to request body only for internal `X-MedAssist-Key` calls.
 
-### B. What the Arabic message is asking (Trusted Audio Base URL)
-Whoever is configuring the `transcribe` node in n8n (Beshoy/Mazen) needs a **Trusted Audio Base URL** (`MEDASSIST_AUDIO_BASE_URL`)—meaning the HTTPS base link where patient voice recordings are stored so n8n can download the audio file and send it to OpenAI Whisper.
-- Right now, your Gateway serves TTS audio at `https://medassist-ai-r6es.onrender.com/audio/`, **but** there is no permanent cloud storage bucket or voice-recording upload endpoint yet.
+### Decision 3: Marwan's `F1–F7` Contract & `observations` Bridge — **Backend Ready**
+- Assigned **`F1–F7`** in `src/core/api/endpoints.config.ts` and `gateway/routes/documents.py` (dropping `proposed-` from webhook names: `documents-upload`, `documents-list`, `documents-get`, `lab-analyze`, `lab-review-submit`, `lab-explain`, `lab-trends`).
+- Applied `db/migrations/005_marwan_medical_records.sql` in Neon (no table collisions; includes `sync_lab_decision_to_observations` trigger syncing validated results into `observations` with `source='lab_extraction'`).
+- `POST /api/audit` (`gateway/routes/audit.py`) is live and persists all 7 contract fields to `audit_log`.
 
-### C. What Beshoy sent you (Symptoms, Notes & Speech-to-Text Handoff)
-Beshoy finished his **5 n8n workflows + custom Whisper node** on branch `beshoy/symptomsmodule` (commit `69fe836`) and opened a PR. He tested them locally against mock servers and is waiting on **3 things from you**:
-1. Review & merge his PR into `main`.
-2. Production `GATEWAY_URL`, `MEDASSIST_WEBHOOK_KEY`, and `MEDASSIST_AUDIO_BASE_URL` for n8n.
-3. Connecting `POST /api/transcribe` (currently a stub in `gateway/routes/transcribe.py`) and real `/api/llm` + OpenAI keys.
+### Decision 4: Protect `main` — Rebase Required for Marwan — **Pending Marwan's PR**
+- Marwan's `docs/marwan/` and `n8n/` workflows are not pushed to GitHub yet (`origin/marwan-files-lab` is still at the earlier merged commit `5cc3b25`). He must rebase onto latest `main` before opening his PR.
 
----
-
-## 3. The Correct Decisions for You to Take
-
-Make these **6 clear architectural decisions**—they keep everything secure, free ($0), and conflict-free:
-
-### Decision 1: Use Supabase Storage (or Cloudflare R2) for Permanent Files & Audio
-- **Why:** Render's free tier wipes `gateway/audio_store/` whenever the container sleeps or restarts. Also, Vercel's `api/proxy.ts` forwards JSON/text—not large binary `multipart/form-data` uploads.
-- **What to decide:**
-  - **Short-term (testing today):** Use `https://medassist-ai-r6es.onrender.com/audio` for quick tests.
-  - **Real cloud setup ($0):** Create one free **Supabase Storage** bucket (1 GB free, gives permanent `https://...` URLs with `Content-Type` headers) for **both** Marwan's PDFs/lab images and Beshoy's patient audio recordings. Have `POST /api/documents/upload` (or signed URLs) store files there and pass the permanent URL to n8n.
-
-### Decision 2: Keep `X-MedAssist-Key` Server-Only + Take `reviewer_id` from JWT
-- **Why:** Marwan was right—putting `VITE_API_KEY` in the browser leaks your gateway key, and trusting `reviewer_id` from the request body lets any user spoof a doctor's ID.
-- **What to decide:**
-  - **API Key:** Already solved! Keep using Vercel's `api/proxy.ts` (`VITE_API_BASE_URL=/`, **no** `VITE_API_KEY` in browser).
-  - **`reviewer_id`:** Update `gateway/routes/approvals.py` (and all new doctor review endpoints) to read `reviewer_id` from the verified JWT session (`request.state.user` via `require_roles`), falling back to the body only when n8n calls internally using `X-MedAssist-Key`.
-
-### Decision 3: Assign Marwan the `F` Prefix (`F1–Fn`) & Unify with `observations`
-- **Why:** `M` (Mazen), `N` (Nourhan), `P` (Mahmoud), and `S` (Shared) are already taken in `src/core/api/endpoints.config.ts`.
-- **What to decide:**
-  - Give Marwan **`F1`, `F2`, ...** (Files & Labs) and drop `proposed-` from his webhook names (use `documents-upload`, `documents-list`, `lab-analyze`, `lab-review-submit`, `lab-explain`).
-  - Approve his 6 table names (`medical_documents`, `medical_document_text`, `lab_extraction_results`, `lab_review_state`, `lab_review_decisions`, `lab_explanation_drafts`) + `lab_validated_observations`—none collide with `001`–`003` (there is no `documents` table).
-  - Require one bridge rule: when a doctor approves lab values, write/sync the validated rows into the existing `observations` table (`db/migrations/003_clinic_platform.sql`) with `source = 'lab_extraction'` and `validated_by = reviewer_id` so patient charts and timelines stay unified.
-
-### Decision 4: Protect `main` — Require Marwan to Rebase First
-- **Why:** You already modified shared files on `main` (`Sidebar.tsx`, `HomePage.tsx`, `router.tsx`, `styles/index.css`, `styles/tokens.css`, `e2e/a11y.spec.ts`, plus Vercel proxy & Postgres auth). If Marwan merges old shared-file edits without rebasing, he could break your live Vercel/Render deployment.
-- **What to decide:** Tell Marwan to **pull/rebase onto the latest `main` first**, then open a clean PR so you can review `SHARED_CHANGES_APPLIED.md` and run `npm ci && npx vitest run && npx playwright test` without losing your cloud fixes.
-
-### Decision 5: Choose One Path for Symptoms/Notes (`clinical.py` vs. Beshoy's n8n)
-- **Why:** `main` already has pure-Python symptom/note routes in `gateway/routes/clinical.py`, while Beshoy's PR (`69fe836`) implements them as n8n workflows. Having two separate implementations will cause confusion.
-- **What to decide:** Pick **one** before merging `beshoy/symptomsmodule`:
-  - **Option A (Fastest for your current $0 cloud):** Keep `clinical.py` in Python on Render for symptoms/notes (works without hosting n8n), and only take Beshoy's `transcribe` node/workflow + SQL updates.
-  - **Option B (Full n8n architecture):** Deploy n8n in the cloud and update `clinical.py` routes to forward to Beshoy's n8n webhooks (just like Mazen's & Nourhan's routes in `gateway/main.py`).
-
-### Decision 6: n8n Hosting (Done) & Cloud LLM Fallback
-- **n8n (Configured):** Running `medassist-n8n` (`n8nio/n8n:1.75.2`) in local Docker (`http://localhost:5678`) with `GATEWAY_URL=https://medassist-ai-r6es.onrender.com`, exposed over HTTPS via `medassist-cloudflared` at `https://genome-else-margin-wait.trycloudflare.com` (with all 5 workflows from `n8n-workflows/` imported). Finish owner setup + `X-MedAssist-Key` credential in the n8n UI, activate workflows, and set `N8N_BASE_URL` on Render to the tunnel URL. *(Note: quick tunnel URLs change if the `medassist-cloudflared` container is recreated.)*
-- **LLM (`/api/llm`):** Add a cloud LLM fallback (e.g. **Gemini API** using your `GEMINI_API_KEY` or **Groq** free tier) inside `gateway/clients/ollama_client.py` so n8n workflows calling `POST https://medassist-ai-r6es.onrender.com/api/llm` get real AI responses instead of static fallback text.
+### Decision 5: Full n8n Path for Beshoy's Symptoms, Notes & STT — **Done**
+- Merged `origin/beshoy/symptoms-module` (`69fe836`) into `main`.
+- Updated `gateway/routes/clinical.py` (`symptoms/extract`, `symptoms/confirm`, `notes/generate`, `missing-info`) and `gateway/routes/transcribe.py` to forward to Beshoy's active n8n webhooks when `N8N_BASE_URL` is configured (keeping `MEDASSIST_AI_MODE=local` for unit tests).
+- Installed `beshoy/n8n-nodes-medassist` persistently in `medassist_n8ndata` and activated Beshoy's 4 non-OpenAI workflows in n8n.
 
 ---
 
-## 4. Quick Ready-to-Send Replies
+## 3. What Is Still Remaining
+
+1. **Test Register & Login Live:** Once Render finishes deploying `656cfb6` (which fixed the `pat_004` ID collision in `create_patient`), verify `https://med-assist-ai-lilac.vercel.app/register`.
+2. **OpenAI Key for Whisper (`transcribe`):** When you have an OpenAI API key, add credential `medassist-openai` in n8n (`http://localhost:5678`) and toggle the `transcribe` workflow **Active**.
+3. **Marwan's PR & Workflows:** Once Marwan rebases on `main` and pushes his PR (`docs/marwan/` + `n8n/`), review `SHARED_CHANGES_APPLIED.md`, import his 3 workflows into n8n, connect his UI to `F1–F7`, and flip `F1–F7` from `'mock'` to `'real'` in `src/core/api/endpoints.config.ts`.
+4. **Cloud LLM (`/api/llm`):** Add Gemini (`GEMINI_API_KEY`) or Groq fallback in `gateway/clients/ollama_client.py` when you want live AI completions instead of fallback output.
+5. **Mazen (`M1–M13`) & Nourhan (`N1–N10`):** Decide whether to import their n8n workflows or integrate their Python services (`mazen/`, `origin/Medical-Knowledge`) and flip their endpoints to `'real'`.
+6. **Note on Quick Tunnel:** If `medassist-cloudflared` is ever recreated, check its logs for the new `*.trycloudflare.com` URL and update `N8N_BASE_URL` on Render.
+
+---
+
+## 4. Updated Ready-to-Send Messages
 
 ### To Marwan
-1. **Upload & Serving:** We'll standardize on `POST /api/documents/upload` (`multipart/form-data`) + `GET /api/files/{document_id}` returning the file with its `Content-Type` (backed by cloud object storage such as Supabase Storage so files survive Render restarts).
-2. **`reviewer_id` & `VITE_API_KEY`:** Agreed—`reviewer_id` will come from the JWT session (`request.state.user`), with body fallback only for internal `X-MedAssist-Key` calls. And `VITE_API_KEY` is already removed from the browser via our Vercel server proxy (`api/proxy.ts`).
-3. **Endpoints:** Use prefix **`F1..Fn`** and drop `proposed-` from webhook paths (`documents-upload`, `lab-analyze`, `lab-review-submit`, `lab-explain`, etc.).
-4. **Tables:** No name collisions (`documents` does not exist in `001`–`003`). Approved lab extractions should sync into the existing `observations` table (`003_clinic_platform.sql`).
-5. **`/api/audit`:** Already **live** (`gateway/routes/audit.py`), accepts your exact 7 fields, and writes to Neon PostgreSQL.
-6. **Shared files:** Rebase onto latest `main` first, then open your PR so we can review `SHARED_CHANGES_APPLIED.md` and run the full test suite.
+> All backend pieces for Files & Labs are now live on `main` and Neon:
+> 1. **Upload & Serving:** Use `F1` (`POST /api/documents/upload`, `multipart/form-data` with `file`, `patient_id`, `category`, `title`). Files are stored permanently in Supabase Storage (`medassist-files`), and n8n can download the original file with its `Content-Type` from `GET /api/files/{document_id}` (or directly from `storage_url`).
+> 2. **Auth & `reviewer_id`:** `VITE_API_KEY` is already removed from the browser (handled server-side by `api/proxy.ts`). `reviewer_id` is now extracted from the verified JWT session on both `/api/approvals` and `F5` (`POST /api/labs/{document_id}/review`).
+> 3. **Contract IDs & Webhooks:** Your endpoints are registered as **`F1–F7`** in `src/core/api/endpoints.config.ts` and `gateway/routes/documents.py` using `documents-upload`, `documents-list`, `documents-get`, `lab-analyze`, `lab-review-submit`, `lab-explain`, `lab-trends`.
+> 4. **DB Tables & `/api/audit`:** All 6 tables + `lab_validated_observations` + auto-sync trigger into `observations` are already applied in Neon (`db/migrations/005_marwan_medical_records.sql`), and `POST /api/audit` is live with all 7 contract fields.
+> 5. **Next step for you:** Rebase your branch onto latest `main`, connect your UI calls to `F1–F7`, and open your PR so I can review `SHARED_CHANGES_APPLIED.md` and import your 3 n8n workflows.
 
 ### To the Group (Arabic — Trusted Audio Base URL)
-> حالياً الـ Gateway مرفوع على Render:
-> `https://medassist-ai-r6es.onrender.com`
-> وملفات الصوت للـ TTS بتتخدم مؤقتاً من:
-> `https://medassist-ai-r6es.onrender.com/audio/`
->
-> بالنسبة لتسجيلات صوت المرضى للـ Whisper (`transcribe`) لسه مفيش Cloud Storage دائم مرفوع للـ uploads، وكمان الـ disk في Render المجاني مؤقت.
-> - **للـ testing دلوقتي:** استخدم `https://medassist-ai-r6es.onrender.com/audio` كـ `MEDASSIST_AUDIO_BASE_URL` و`https://medassist-ai-r6es.onrender.com` كـ `GATEWAY_URL`.
-> - **للشغل الدائم ($0):** هنعمل Bucket مجاني على **Supabase Storage** (1 GB) يرجع روابط `https://` دائمة، ونربط `POST /api/transcribe` بـ webhook بتاع Beshoy في n8n.
+> تم تجهيز الـ **Supabase Storage Bucket** (`medassist-files`) وربطه بالـ Gateway والـ n8n:
+> - **Trusted Audio Base URL (`MEDASSIST_AUDIO_BASE_URL`):**
+>   `https://bpmpawrznrqpliivnqmo.supabase.co/storage/v1/object/public/medassist-files/audio/`
+> - لرفع تسجيلات صوت المرضى للـ Whisper: ابعت الملف `multipart/form-data` على `POST /api/audio/upload` وهيرجع لك رابط `https://` دائم من Supabase تقدر تبعته مباشرة لـ `POST /api/transcribe`.
 
 ### To Beshoy
-> Gateway + `/api/llm` + `/api/audit` are live at `https://medassist-ai-r6es.onrender.com` (use our production `MEDASSIST_WEBHOOK_KEY` in n8n). For `MEDASSIST_AUDIO_BASE_URL`, use `/audio` temporarily for testing until we connect a Supabase Storage bucket. Before merging `beshoy/symptomsmodule` (`69fe836`), let's decide whether `gateway/routes/clinical.py` stays pure Python or proxies to your n8n webhooks, and then wire `POST /api/transcribe` to your `transcribe` webhook.
+> Your branch `beshoy/symptoms-module` (`69fe836`) is now merged into `main`, `db/migrations/04_beshoy_symptoms_notes.sql` is applied in Neon, `beshoyTranscribe` is installed in n8n, and your 4 non-OpenAI workflows (`symptoms-extract`, `symptoms-confirm`, `notes-generate`, `missing-info-detect`) are **active** and connected to Neon + the live Render Gateway (`https://medassist-ai-r6es.onrender.com`). `gateway/routes/clinical.py` and `gateway/routes/transcribe.py` now proxy to your n8n webhooks in production, and `MEDASSIST_AUDIO_BASE_URL` is configured on Supabase Storage. Once we add an OpenAI key (`medassist-openai`) in n8n, we'll activate `transcribe` too.
