@@ -122,5 +122,8 @@
     "title": "Page Does Not Exist",
     "description": "The healthcare feature or route you requested could not be located in this application.",
     "returnHome": "Return to Hub"
+  },
+  "messages": {
+    "medicalRecordsAccessDenied": "This area is available to doctors and administrators only."
   }
 }

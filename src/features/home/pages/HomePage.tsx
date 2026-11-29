@@ -3,7 +3,7 @@ import { useTranslation } from 'react-i18next';
 import { useDevStore } from '@/dev/dev-store';
 import { STUB_PROFILES, type UserRole } from '@/core/auth/auth-stub';
 import { featureRegistry } from '@/features/_registry';
-import { Link } from 'react-router-dom';
+import { Link, useLocation } from 'react-router-dom';
 import {
   ArrowRight,
   Lock,
@@ -17,9 +17,14 @@ import {
 import { Badge, StatusBadge } from '@/shared/ui';
 import ScrollAnimation from '@/shared/ui/ScrollAnimation';
 
+/** 'medical-records' -> 'medicalRecords' so card titles resolve to features.<id>.title in the locale files. */
+const toCamelCase = (id: string) => id.replace(/-([a-z])/g, (_, char: string) => char.toUpperCase());
+
 const HomePage: React.FC = () => {
   const { t } = useTranslation('common');
   const { role, setRole, language, endpointModes } = useDevStore();
+  const location = useLocation();
+  const accessDenied = (location.state as { accessDeniedFeature?: string } | null)?.accessDeniedFeature === 'medical-records';
   const profile = STUB_PROFILES[role];
 
   const careFeatures = featureRegistry.filter((f) => f.section === 'care');
@@ -27,6 +32,7 @@ const HomePage: React.FC = () => {
 
   // Calculates whether any endpoints of a feature are running real
   const getFeatureMode = (featureId: string): 'mock' | 'live' => {
+    if (featureId === 'medical-records') return 'mock';
     let endpointPrefix = 'M';
     if (featureId === 'knowledge' || featureId === 'education') {
       endpointPrefix = 'N';
@@ -40,6 +46,7 @@ const HomePage: React.FC = () => {
 
   return (
     <div className="space-y-10 text-start">
+      {accessDenied && <p role="alert" className="rounded-xl border border-[var(--border-default)] p-4 text-sm">{t('messages.medicalRecordsAccessDenied')}</p>}
       {/* Welcome Hero Hub */}
       <ScrollAnimation variant="fade-down" delay={0}>
       <div className="relative overflow-hidden rounded-2xl border border-[var(--border-default)] bg-gradient-to-br from-teal-500/10 via-[var(--surface-card)] to-[var(--surface-card)] p-6 sm:p-8 shadow-xs">
@@ -143,10 +150,10 @@ const HomePage: React.FC = () => {
                   {/* Title & Description */}
                   <div className="space-y-1">
                     <h3 className="text-base font-bold text-[var(--text-primary)]">
-                      {t(`features.${feature.id}.title`, { defaultValue: t(`nav.${feature.id}`) })}
+                      {t(`features.${toCamelCase(feature.id)}.title`)}
                     </h3>
                     <p className="text-xs text-[var(--text-secondary)] leading-relaxed line-clamp-3">
-                      {t(`features.${feature.id}.description`)}
+                      {t(feature.descriptionKey)}
                     </p>
                   </div>
                 </div>
@@ -242,10 +249,10 @@ const HomePage: React.FC = () => {
                   {/* Title & Description */}
                   <div className="space-y-1">
                     <h3 className="text-base font-bold text-[var(--text-primary)]">
-                      {t(`features.${feature.id}.title`, { defaultValue: t(`nav.${feature.id}`) })}
+                      {t(`features.${toCamelCase(feature.id)}.title`)}
                     </h3>
                     <p className="text-xs text-[var(--text-secondary)] leading-relaxed line-clamp-3">
-                      {t(`features.${feature.id}.description`)}
+                      {t(feature.descriptionKey)}
                     </p>
                   </div>
                 </div>

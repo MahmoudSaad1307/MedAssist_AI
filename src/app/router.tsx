@@ -16,6 +16,11 @@ const featureRoutes: RouteObject[] = featureRegistry.flatMap((feature) =>
       path: fullPath,
       lazy: async () => {
         const mod = await route.lazy();
+        if (feature.id === 'medical-records') {
+          const { MedicalRecordsRoleGuard } = await import('@/features/medical-records/components/MedicalRecordsRoleGuard');
+          const Page = mod.default;
+          return { Component: () => <MedicalRecordsRoleGuard><Page /></MedicalRecordsRoleGuard> };
+        }
         return { Component: mod.default };
       },
       errorElement: <RouteErrorBoundary />,

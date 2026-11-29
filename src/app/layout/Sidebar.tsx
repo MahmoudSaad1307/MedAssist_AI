@@ -52,12 +52,12 @@ export const Sidebar: React.FC<SidebarProps> = ({ onItemClick }) => {
                 return (
                   <div
                     key={feature.id}
-                    className="flex items-center justify-between rounded-lg px-3 py-2 text-xs text-[var(--text-muted)] opacity-60 cursor-not-allowed"
+                    className="flex items-center justify-between rounded-lg px-3 py-2 text-xs text-[var(--text-muted)] cursor-not-allowed"
                     title={`Not permitted for role: ${role}`}
                   >
                     <div className="flex items-center gap-3">
                       <Icon className="h-4 w-4" />
-                      <span>{t(`nav.${feature.id}`)}</span>
+                      <span>{t(feature.titleKey)}</span>
                     </div>
                     <Lock className="h-3.5 w-3.5" />
                   </div>
@@ -79,9 +79,9 @@ export const Sidebar: React.FC<SidebarProps> = ({ onItemClick }) => {
                 >
                   <div className="flex items-center gap-3">
                     <Icon className="h-4 w-4 text-teal-600 dark:text-teal-400" />
-                    <span>{t(`nav.${feature.id}`)}</span>
+                    <span>{t(feature.titleKey)}</span>
                   </div>
-                  <span className="rounded bg-amber-500/10 px-1.5 py-0.5 text-[9px] font-semibold text-amber-700 dark:text-amber-400">
+                  <span className="rounded bg-amber-500/10 px-1.5 py-0.5 text-[9px] font-semibold text-amber-800 dark:text-amber-300">
                     MOCK
                   </span>
                 </NavLink>
@@ -104,12 +104,12 @@ export const Sidebar: React.FC<SidebarProps> = ({ onItemClick }) => {
                 return (
                   <div
                     key={feature.id}
-                    className="flex items-center justify-between rounded-lg px-3 py-2 text-xs text-[var(--text-muted)] opacity-60 cursor-not-allowed"
+                    className="flex items-center justify-between rounded-lg px-3 py-2 text-xs text-[var(--text-muted)] cursor-not-allowed"
                     title={`Not permitted for role: ${role}`}
                   >
                     <div className="flex items-center gap-3">
                       <Icon className="h-4 w-4" />
-                      <span>{t(`nav.${feature.id}`)}</span>
+                      <span>{t(feature.titleKey)}</span>
                     </div>
                     <Lock className="h-3.5 w-3.5" />
                   </div>
@@ -131,9 +131,9 @@ export const Sidebar: React.FC<SidebarProps> = ({ onItemClick }) => {
                 >
                   <div className="flex items-center gap-3">
                     <Icon className="h-4 w-4 text-teal-600 dark:text-teal-400" />
-                    <span>{t(`nav.${feature.id}`)}</span>
+                    <span>{t(feature.titleKey)}</span>
                   </div>
-                  <span className="rounded bg-amber-500/10 px-1.5 py-0.5 text-[9px] font-semibold text-amber-700 dark:text-amber-400">
+                  <span className="rounded bg-amber-500/10 px-1.5 py-0.5 text-[9px] font-semibold text-amber-800 dark:text-amber-300">
                     MOCK
                   </span>
                 </NavLink>
