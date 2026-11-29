@@ -1,0 +1,1 @@
+{"observation_id":"obs_lab_demo_001","patient_id":"patient_demo_001","document_id":"mdoc_demo_001","result_id":"lab_demo_001","canonical_test_key":"hemoglobin","test_name":"Hemoglobin","value_number":13.8,"unit":"g/dL","low":12,"high":16,"observed_on":"2026-11-06","range_status":"within_range"}
