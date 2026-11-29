@@ -1,0 +1,95 @@
+{
+  "title": "السجلات الطبية",
+  "description": "تنظيم المستندات الطبية ومراجعة نتائج التحاليل المستخرجة.",
+  "categories": {
+    "laboratory": "تحاليل معملية",
+    "imaging": "تصوير طبي",
+    "medication": "أدوية",
+    "clinical_history": "تاريخ مرضي"
+  },
+  "documentStatus": {
+    "uploaded": "تم الرفع",
+    "processing": "قيد المعالجة",
+    "needs_review": "يتطلب المراجعة",
+    "validated": "تم التحقق",
+    "failed": "فشلت المعالجة"
+  },
+  "reviewStatus": {
+    "pending": "بانتظار المراجعة",
+    "verified": "تم التحقق بواسطة الطبيب",
+    "corrected": "تم التصحيح وبانتظار التحقق",
+    "flagged": "تم وضع علامة للمراجعة"
+  },
+  "rangeStatus": {
+    "below_range": "أقل من النطاق المرجعي",
+    "within_range": "ضمن النطاق المرجعي",
+    "above_range": "أعلى من النطاق المرجعي",
+    "unknown": "النطاق غير متاح"
+  },
+  "explanationStatus": {
+    "pending": "مسودة ذكاء اصطناعي بانتظار موافقة الطبيب",
+    "approved": "معتمد من الطبيب",
+    "rejected": "مرفوض"
+  },
+  "actions": {
+    "upload": "رفع مستند",
+    "retry": "إعادة محاولة المعالجة",
+    "verify": "التحقق من الاستخراج",
+    "correct": "حفظ التصحيح",
+    "flag": "وضع علامة للمراجعة",
+    "generateExplanation": "إنشاء شرح",
+    "approve": "الموافقة على الشرح",
+    "reject": "رفض الشرح",
+    "cancelUpload": "إلغاء الرفع"
+  },
+  "labels": {
+    "fileName": "اسم الملف",
+    "fileSize": "حجم الملف",
+    "uploadedAt": "تاريخ الرفع",
+    "pageCount": "عدد الصفحات",
+    "sourcePage": "صفحة المصدر",
+    "sourceExcerpt": "المقتطف الأصلي من المصدر",
+    "extractedValue": "القيمة المستخرجة",
+    "referenceRange": "النطاق المرجعي",
+    "confidence": "درجة ثقة الاستخراج",
+    "uncertain": "يتطلب مراجعة إضافية",
+    "patient": "المريض",
+    "testName": "اسم التحليل",
+    "unit": "الوحدة",
+    "value": "القيمة",
+    "low": "الحد الأدنى",
+    "high": "الحد الأعلى",
+    "reviewReason": "سبب المراجعة",
+    "sources": "المصادر",
+    "observedOn": "تاريخ القياس"
+  },
+  "messages": {
+    "syntheticOnly": "بيانات تجريبية اصطناعية فقط.",
+    "decisionSupportOnly": "هذه المعلومات لدعم المراجعة ولا تقدم تشخيصاً أو وصفة طبية أو توصية علاجية.",
+    "doctorReviewRequired": "يجب على الطبيب التحقق من القيم المستخرجة قبل استخدامها في أي شرح.",
+    "draftNotPatientVisible": "يظل هذا الشرح مسودة حتى يوافق عليه الطبيب.",
+    "noDocuments": "لم يتم العثور على مستندات طبية.",
+    "noExtractions": "لا توجد نتائج مستخرجة لهذا المستند.",
+    "noValidatedObservations": "لا توجد قياسات تم التحقق منها بواسطة الطبيب.",
+    "noExplanation": "لم يتم إنشاء شرح لهذا المستند.",
+    "uploadInProgress": "جارٍ رفع المستند.",
+    "uploadCancelled": "تم إلغاء رفع المستند.",
+    "uncertainAcknowledgementRequired": "يرجى الإقرار بعدم اليقين في الاستخراج قبل التحقق من هذه النتيجة.",
+    "mixedUnitsNotCharted": "لا يمكن عرض النتائج ذات الوحدات المختلفة في اتجاه واحد.",
+    "processingFailed": "تعذرت معالجة المستند."
+  },
+  "errors": {
+    "invalidInput": "راجع البيانات المدخلة وحاول مرة أخرى.",
+    "unsupportedFileType": "اختر ملفاً بصيغة PDF أو PNG أو JPG.",
+    "documentNotFound": "تعذر العثور على المستند المطلوب.",
+    "resultNotFound": "تعذر العثور على نتيجة الاستخراج المطلوبة.",
+    "versionConflict": "تم تغيير هذه النتيجة. حدّثها قبل مراجعتها مرة أخرى.",
+    "noSourcesFound": "لا توجد قياسات تم التحقق منها ومراجع متاحة.",
+    "liveUnavailable": "لم يتم إعداد الربط المباشر للسجلات الطبية بعد."
+  },
+  "format": {
+    "page": "الصفحة {{count}}",
+    "items": "{{count}} عناصر",
+    "progress": "تم رفع {{progress}}٪"
+  }
+}

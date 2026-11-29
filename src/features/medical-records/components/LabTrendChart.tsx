@@ -1,89 +1,70 @@
 import React from 'react';
-import type { LabTrend } from '../models/medical-records';
+import { useTranslation } from 'react-i18next';
+import { canChartAsOneSeries, getRangeStatus } from '../models/lab-logic';
+import type { ValidatedObservation } from '../models/medical-records';
+import { TrendDataTable } from './TrendDataTable';
 
-interface LabTrendChartProps {
-  trend: LabTrend;
-}
-
-export const LabTrendChart: React.FC<LabTrendChartProps> = ({ trend }) => {
-  const values = trend.points.map((point) => point.value);
-  const minimum = Math.min(...values, trend.referenceRange.low);
-  const maximum = Math.max(...values, trend.referenceRange.high);
-  const padding = Math.max((maximum - minimum) * 0.15, 1);
-  const minY = minimum - padding;
-  const maxY = maximum + padding;
-  const chartWidth = 560;
-  const chartHeight = 190;
-  const left = 48;
+interface LabTrendChartProps { observations: ValidatedObservation[]; seriesName: string; }
+export const LabTrendChart: React.FC<LabTrendChartProps> = ({ observations, seriesName }) => {
+  const { t, i18n } = useTranslation('medicalRecordsLab');
+  const { t: shared } = useTranslation('medicalRecords');
+  if (observations.length === 0) return <p className="text-sm text-[var(--text-secondary)]">{t('chart.empty')}</p>;
+  if (!canChartAsOneSeries(observations)) return <p role="status" className="text-sm text-[var(--text-secondary)]">{shared('messages.mixedUnitsNotCharted')}</p>;
+  const ordered = [...observations].sort((a, b) => a.observed_on.localeCompare(b.observed_on));
+  const values = ordered.map((item) => item.value_number);
+  const lows = ordered.map((item) => item.low).filter((value): value is number => value !== null);
+  const highs = ordered.map((item) => item.high).filter((value): value is number => value !== null);
+  const minValue = Math.min(...values, ...lows);
+  const maxValue = Math.max(...values, ...highs);
+  const padding = Math.max((maxValue - minValue) * 0.15, 1);
+  const minY = minValue - padding;
+  const maxY = maxValue + padding;
+  const width = 620;
+  const height = 220;
+  const left = 44;
   const right = 18;
   const top = 18;
-  const bottom = 35;
-  const plotWidth = chartWidth - left - right;
-  const plotHeight = chartHeight - top - bottom;
-  const toX = (index: number) => left + (index / Math.max(trend.points.length - 1, 1)) * plotWidth;
-  const toY = (value: number) => top + ((maxY - value) / (maxY - minY)) * plotHeight;
-  const linePoints = trend.points
-    .map((point, index) => `${toX(index)},${toY(point.value)}`)
-    .join(' ');
-  const rangeTop = toY(trend.referenceRange.high);
-  const rangeBottom = toY(trend.referenceRange.low);
-
-  return (
-    <div className="space-y-3">
-      <div className="overflow-x-auto">
-        <svg
-          viewBox={`0 0 ${chartWidth} ${chartHeight}`}
-          role="img"
-          aria-label={`${trend.testName} trend over ${trend.points.length} visits. Values: ${trend.points.map((point) => `${point.date}: ${point.value} ${trend.unit}`).join('; ')}`}
-          className="min-w-[420px] w-full"
-        >
-          <rect
-            x={left}
-            y={rangeTop}
-            width={plotWidth}
-            height={Math.max(0, rangeBottom - rangeTop)}
-            fill="#0f766e"
-            opacity="0.10"
-            rx="5"
-          />
-          <line x1={left} y1={top} x2={left} y2={chartHeight - bottom} stroke="currentColor" opacity="0.2" />
-          <line x1={left} y1={chartHeight - bottom} x2={chartWidth - right} y2={chartHeight - bottom} stroke="currentColor" opacity="0.2" />
-          <polyline points={linePoints} fill="none" stroke="#0f766e" strokeWidth="3" strokeLinecap="round" strokeLinejoin="round" />
-          {trend.points.map((point, index) => (
-            <g key={`${point.date}-${point.value}`}>
-              <circle cx={toX(index)} cy={toY(point.value)} r="5" fill="#0f766e" stroke="white" strokeWidth="2" />
-              <text x={toX(index)} y={chartHeight - 12} textAnchor="middle" fontSize="10" fill="currentColor">
-                {point.date.slice(5)}
-              </text>
-              <text x={toX(index)} y={toY(point.value) - 11} textAnchor="middle" fontSize="11" fontWeight="600" fill="currentColor">
-                {point.value}
-              </text>
-            </g>
-          ))}
-        </svg>
-      </div>
-      <div className="flex flex-wrap gap-4 text-xs text-[var(--text-secondary)]">
-        <span className="inline-flex items-center gap-2"><span className="h-2.5 w-2.5 rounded-full bg-teal-700" /> Recorded value</span>
-        <span className="inline-flex items-center gap-2"><span className="h-2.5 w-4 rounded-sm bg-teal-700/20" /> Reference range: {trend.referenceRange.low}–{trend.referenceRange.high} {trend.unit}</span>
-      </div>
-      <table className="w-full text-start text-xs">
-        <caption className="sr-only">Text alternative for {trend.testName} trend chart</caption>
-        <thead>
-          <tr className="border-b border-[var(--border-default)] text-[var(--text-secondary)]">
-            <th scope="col" className="py-2 text-start font-semibold">Visit date</th>
-            <th scope="col" className="py-2 text-end font-semibold">Value ({trend.unit})</th>
-          </tr>
-        </thead>
-        <tbody>
-          {trend.points.map((point) => (
-            <tr key={point.date} className="border-b border-[var(--border-default)] last:border-0">
-              <td className="py-2">{point.date}</td>
-              <td className="py-2 text-end font-medium tabular-nums">{point.value}</td>
-            </tr>
-          ))}
-        </tbody>
-      </table>
-      <p className="text-xs text-[var(--text-muted)]">{trend.sourceLabel}</p>
+  const bottom = 40;
+  const plotWidth = width - left - right;
+  const plotHeight = height - top - bottom;
+  const timestamps = ordered.map((item) => Date.parse(`${item.observed_on}T00:00:00Z`));
+  if (timestamps.some((timestamp) => !Number.isFinite(timestamp))) return <p role="status" className="text-sm text-[var(--text-secondary)]">{t('chart.invalidDates')}</p>;
+  const minDate = Math.min(...timestamps);
+  const maxDate = Math.max(...timestamps);
+  const toX = (date: string) => {
+    const timestamp = Date.parse(`${date}T00:00:00Z`);
+    return left + (maxDate === minDate ? plotWidth / 2 : ((timestamp - minDate) / (maxDate - minDate)) * plotWidth);
+  };
+  const toY = (value: number) => top + ((maxY - value) / Math.max(maxY - minY, 1)) * plotHeight;
+  const path = ordered.map((item) => `${toX(item.observed_on)},${toY(item.value_number)}`).join(' ');
+  const unit = ordered[0]?.unit ?? '';
+  const formatDate = (date: string, options: Intl.DateTimeFormatOptions = { dateStyle: 'medium' }) => new Intl.DateTimeFormat(i18n.language, options).format(new Date(`${date}T12:00:00`));
+  const textAlternative = ordered.map((item) => `${formatDate(item.observed_on)}: ${new Intl.NumberFormat(i18n.language).format(item.value_number)} ${item.unit}, ${shared(`rangeStatus.${getRangeStatus(item.value_number, { low: item.low, high: item.high, text: null })}`)}`).join('; ');
+  return <div className="space-y-3">
+    <p className="text-sm text-[var(--text-secondary)]">{t('chart.textAlternative', { seriesName, details: textAlternative })}</p>
+    {ordered.length === 1 ? <p className="text-sm text-[var(--text-secondary)]">{t('chart.singlePoint')}</p> : null}
+    <div className="overflow-x-auto">
+      {/* Keep the numeric time axis LTR in Arabic; surrounding labels and the data table follow document RTL. */}
+      <svg style={{ direction: "ltr" }} viewBox={`0 0 ${width} ${height}`} role="img" aria-label={t('chart.visualLabel', { seriesName })} className="w-full min-w-[420px]">
+        <line x1={left} y1={top} x2={left} y2={height - bottom} stroke="currentColor" opacity=".25" />
+        <line x1={left} y1={height - bottom} x2={width - right} y2={height - bottom} stroke="currentColor" opacity=".25" />
+        <polyline points={path} fill="none" stroke="var(--chart-series-1)" strokeWidth="3" strokeLinecap="round" strokeLinejoin="round" />
+        {ordered.map((item) => {
+          const status = getRangeStatus(item.value_number, { low: item.low, high: item.high, text: null });
+          const out = status === 'above_range' || status === 'below_range';
+          return <g key={item.observation_id}>
+            {item.low !== null && item.high !== null && <line x1={toX(item.observed_on)} x2={toX(item.observed_on)} y1={toY(item.high)} y2={toY(item.low)} stroke="var(--chart-range)" strokeWidth="5" strokeDasharray="2 2" />}
+            {out ? <path d={`M ${toX(item.observed_on)} ${toY(item.value_number) - 7} l 7 12 h -14 z`} fill="var(--chart-alert)" stroke="currentColor" strokeWidth=".8" /> : <circle cx={toX(item.observed_on)} cy={toY(item.value_number)} r="5" fill="var(--chart-series-1)" stroke="var(--surface-card)" strokeWidth="2" />}
+            <text x={toX(item.observed_on)} y={height - 14} textAnchor="middle" fontSize="10" fill="currentColor">{formatDate(item.observed_on, { month: 'short', day: 'numeric' })}</text>
+            {out && <text x={toX(item.observed_on)} y={toY(item.value_number) - 13} textAnchor="middle" fontSize="10" fill="var(--chart-alert)">! {shared(`rangeStatus.${status}`)}</text>}
+          </g>;
+        })}
+      </svg>
     </div>
-  );
+    <div className="flex flex-wrap gap-4 text-xs text-[var(--text-secondary)]">
+      <span>{t('chart.seriesLegend', { seriesName })} · {unit}</span>
+      <span>{t('chart.outOfRangeLegend')}</span>
+    </div>
+    <TrendDataTable observations={ordered} seriesName={seriesName} />
+  </div>;
 };

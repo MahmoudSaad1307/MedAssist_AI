@@ -1,0 +1,47 @@
+{
+  "report_id": "synthetic_chemistry_002",
+  "tests": [
+    {
+      "test_name": "Glucose",
+      "canonical_test_key": "glucose",
+      "value_text": "95",
+      "value_number": 95,
+      "unit": "mg/dL",
+      "reference_range": {
+        "low": 70,
+        "high": 99,
+        "text": "70 - 99 mg/dL"
+      },
+      "source_page": 1,
+      "source_excerpt": "Glucose 95 mg/dL; reference 70 - 99"
+    },
+    {
+      "test_name": "Glucose",
+      "canonical_test_key": "glucose_mmol",
+      "value_text": "5.3",
+      "value_number": 5.3,
+      "unit": "mmol/L",
+      "reference_range": {
+        "low": 3.9,
+        "high": 5.5,
+        "text": "3.9 - 5.5 mmol/L"
+      },
+      "source_page": 1,
+      "source_excerpt": "Glucose 5.3 mmol/L; reference 3.9 - 5.5"
+    },
+    {
+      "test_name": "Thyroid stimulating hormone",
+      "canonical_test_key": "tsh",
+      "value_text": "2.1",
+      "value_number": 2.1,
+      "unit": "mIU/L",
+      "reference_range": {
+        "low": null,
+        "high": 4.2,
+        "text": "<4.2 mIU/L"
+      },
+      "source_page": 1,
+      "source_excerpt": "TSH 2.1 mIU/L; reference <4.2"
+    }
+  ]
+}

@@ -1,91 +1,105 @@
-import React from 'react';
-import { Activity, FileText, Info } from 'lucide-react';
-import { Link } from 'react-router-dom';
+import React, { useMemo, useState } from 'react';
+import { Link, useSearchParams } from 'react-router-dom';
+import { useTranslation } from 'react-i18next';
+import { ApiError } from '@/core/api/api-error';
+import { EmptyState } from '@/shared/ui/EmptyState';
+import { ErrorState } from '@/shared/ui/ErrorState';
+import { useDecideExplanation, useDocument, useExplanation, useGenerateExplanation, useTrend, useValidatedObservations } from '../api/medical-records.queries';
+import { canChartAsOneSeries } from '../models/lab-logic';
+import type { ValidatedObservation } from '../models/medical-records';
 import { LabTrendChart } from '../components/LabTrendChart';
 import { ReferenceRangeBar } from '../components/ReferenceRangeBar';
-import { INITIAL_LAB_TRENDS, INITIAL_VALIDATED_LAB_RESULTS } from '../mocks/medical-records.data';
-import { getLabRangeStatus, getLabRangeStatusLabel } from '../models/medical-records';
+import { ExplanationDraftCard } from '../components/ExplanationDraftCard';
+
+const PATIENT_ID = 'patient_demo_001';
+
+const TrendSeries: React.FC<{ observations: ValidatedObservation[]; seriesName: string }> = ({ observations, seriesName }) => {
+  const { t } = useTranslation('medicalRecordsLab');
+  const first = observations[0];
+  const trendQuery = useTrend(first?.patient_id ?? '', first?.canonical_test_key ?? '', Boolean(first));
+  if (trendQuery.isLoading) return <p role="status">{t('states.loadingTrend')}</p>;
+  if (trendQuery.isError) return <ErrorState error={trendQuery.error} title={t('states.errorTitle')} onRetry={() => void trendQuery.refetch()} />;
+  const trend = trendQuery.data?.items ?? [];
+  if (!canChartAsOneSeries(observations)) return <p role="status" className="text-sm">{t('chart.mixedUnits')}</p>;
+  if (trend.length === 0) return <p className="text-sm text-[var(--text-secondary)]">{t('chart.empty')}</p>;
+  if (!canChartAsOneSeries(trend)) return <p role="status" className="text-sm">{t('chart.mixedUnits')}</p>;
+  return <LabTrendChart observations={trend} seriesName={seriesName} />;
+};
 
 const LabReportExplainerPage: React.FC = () => {
-  const validatedResults = INITIAL_VALIDATED_LAB_RESULTS.filter((result) => result.reviewStatus === 'validated');
-  const glucoseTrend = INITIAL_LAB_TRENDS[0];
+  const { t, i18n } = useTranslation('medicalRecordsLab');
+  const { t: shared } = useTranslation('medicalRecords');
+  const [searchParams, setSearchParams] = useSearchParams();
+  const [decisionError, setDecisionError] = useState('');
+  const documentId = searchParams.get('documentId') ?? '';
+  const observationsQuery = useValidatedObservations(PATIENT_ID);
+  const observations = useMemo(() => observationsQuery.data?.items ?? [], [observationsQuery.data?.items]);
+  const grouped = useMemo(() => {
+    const groups = new Map<string, ValidatedObservation[]>();
+    observations.forEach((item) => {
+      const key = item.canonical_test_key;
+      groups.set(key, [...(groups.get(key) ?? []), item]);
+    });
+    return [...groups.entries()];
+  }, [observations]);
+  const availableDocuments = useMemo(() => [...new Map(observations.map((item) => [item.document_id, item])).values()], [observations]);
+  const selectedDocumentId = availableDocuments.some((item) => item.document_id === documentId) ? documentId : availableDocuments[0]?.document_id ?? '';
+  const selectedDocumentQuery = useDocument(selectedDocumentId, Boolean(selectedDocumentId));
+  const explanationQuery = useExplanation(PATIENT_ID, selectedDocumentId, Boolean(selectedDocumentId));
+  const generateMutation = useGenerateExplanation();
+  const decideMutation = useDecideExplanation();
+  const explanation = explanationQuery.data ?? null;
+  const noSources = generateMutation.error instanceof ApiError && generateMutation.error.code === 'NO_SOURCES_FOUND';
 
-  return (
-    <div className="mx-auto max-w-6xl space-y-6 p-4 sm:p-6 lg:p-8">
-      <header className="flex flex-col gap-3 sm:flex-row sm:items-end sm:justify-between">
-        <div>
-          <p className="text-xs font-bold uppercase tracking-[0.16em] text-teal-700 dark:text-teal-400">Marwan · Files & Lab Results</p>
-          <h1 className="mt-2 text-2xl font-bold text-[var(--text-primary)]">Visual Lab Report Explainer</h1>
-          <p className="mt-1 max-w-2xl text-sm text-[var(--text-secondary)]">View validated lab values, their report reference ranges and changes across visits.</p>
-        </div>
-        <Link to="/medical-records/lab-review" className="inline-flex items-center justify-center rounded-xl border border-[var(--border-default)] px-4 py-2.5 text-sm font-semibold text-[var(--text-primary)] hover:bg-[var(--surface-subtle)] focus-ring">Back to extraction review</Link>
-      </header>
+  const decide = async (decision: 'approve' | 'reject', reason: string | null) => {
+    if (!explanation) return;
+    setDecisionError('');
+    try {
+      await decideMutation.mutateAsync({ explanation_id: explanation.explanation_id, decision, reason });
+      await explanationQuery.refetch();
+    } catch (error) {
+      setDecisionError(t('explainer.decisionFailed'));
+      throw error;
+    }
+  };
 
-      <div className="flex items-start gap-3 rounded-2xl border border-sky-500/30 bg-sky-500/10 p-4 text-sm text-sky-900 dark:text-sky-100">
-        <Info className="mt-0.5 h-5 w-5 shrink-0" />
-        <p>This page is a demonstration using synthetic, pre-validated values. It describes comparisons with the reference range printed on a report; it does not diagnose a condition or recommend treatment.</p>
-      </div>
+  if (observationsQuery.isLoading) return <div role="status" aria-live="polite" className="p-6">{t('states.loadingObservations')}</div>;
+  if (observationsQuery.isError) return <ErrorState error={observationsQuery.error} title={t('states.errorTitle')} onRetry={() => void observationsQuery.refetch()} />;
 
-      <section className="space-y-4" aria-labelledby="validated-heading">
-        <div className="flex items-center gap-2"><FileText className="h-5 w-5 text-teal-700 dark:text-teal-300" /><h2 id="validated-heading" className="font-bold text-[var(--text-primary)]">Validated results</h2></div>
-        {validatedResults.length === 0 ? (
-          <p className="rounded-2xl border border-[var(--border-default)] p-6 text-sm text-[var(--text-secondary)]">No validated results are available yet.</p>
-        ) : (
-          <div className="grid gap-4 lg:grid-cols-2">
-            {validatedResults.map((result) => {
-              const value = result.verifiedValue ?? result.extractedValue;
-              const rangeStatus = getLabRangeStatus(value, result.referenceRange);
-              return (
-                <article key={result.resultId} className="rounded-2xl border border-[var(--border-default)] bg-[var(--surface-card)] p-5">
-                  <div className="flex flex-wrap items-start justify-between gap-3">
-                    <div>
-                      <h3 className="font-bold text-[var(--text-primary)]">{result.testName}</h3>
-                      <p className="mt-1 text-xs text-[var(--text-secondary)]">Report date: {result.observedAt} · Page {result.sourcePage}</p>
-                    </div>
-                    <span className="rounded-full bg-emerald-500/10 px-2.5 py-1 text-xs font-semibold text-emerald-700 dark:text-emerald-300">Doctor-verified extraction</span>
-                  </div>
-                  <div className="my-4 flex items-baseline gap-2">
-                    <span className="text-3xl font-bold tabular-nums text-[var(--text-primary)]">{value}</span>
-                    <span className="text-sm text-[var(--text-secondary)]">{result.unit}</span>
-                  </div>
-                  <ReferenceRangeBar value={value} unit={result.unit} range={result.referenceRange} />
-                  <p className="mt-3 text-sm leading-6 text-[var(--text-secondary)]">
-                    The recorded value is {getLabRangeStatusLabel(rangeStatus).toLowerCase()} compared with the reference range shown on this synthetic report ({result.referenceRange.low}–{result.referenceRange.high} {result.unit}).
-                  </p>
-                  <p className="mt-3 border-t border-[var(--border-default)] pt-3 text-xs text-[var(--text-muted)]">Source: sample CBC report, page {result.sourcePage}. Original text: “{result.sourceExcerpt}”</p>
-                </article>
-              );
-            })}
-          </div>
-        )}
-      </section>
-
-      <section className="rounded-2xl border border-[var(--border-default)] bg-[var(--surface-card)] p-5 sm:p-6" aria-labelledby="trend-heading">
-        <div className="mb-4 flex items-center gap-2"><Activity className="h-5 w-5 text-teal-700 dark:text-teal-300" /><h2 id="trend-heading" className="font-bold text-[var(--text-primary)]">Historical trend</h2></div>
-        <div className="grid gap-5 lg:grid-cols-2">
-          {INITIAL_LAB_TRENDS.map((trend) => (
-            <div key={trend.testName} className="rounded-xl border border-[var(--border-default)] p-4">
-              <h3 className="mb-2 font-semibold text-[var(--text-primary)]">{trend.testName}</h3>
-              <LabTrendChart trend={trend} />
-            </div>
-          ))}
+  return <div className="mx-auto max-w-7xl space-y-6 p-4 sm:p-6 lg:p-8">
+    <header className="flex flex-col gap-3 sm:flex-row sm:items-end sm:justify-between">
+      <div><h1 className="text-2xl font-bold text-[var(--text-primary)]">{t('explainer.title')}</h1><p className="mt-1 max-w-2xl text-sm text-[var(--text-secondary)]">{t('explainer.intro')}</p></div>
+      <Link to={`/medical-records/lab-review${selectedDocumentId ? `?documentId=${encodeURIComponent(selectedDocumentId)}` : ''}`} className="inline-flex min-h-11 items-center justify-center rounded-xl border border-[var(--border-default)] px-4 py-2.5 text-sm font-semibold">{t('explainer.backToReview')}</Link>
+    </header>
+    <section className="rounded-xl border border-amber-500/40 p-4 text-sm"><p className="font-semibold">{shared('messages.decisionSupportOnly')}</p></section>
+    {observations.length === 0 ? <EmptyState title={t('states.noValidatedTitle')} description={shared('messages.noValidatedObservations')} /> : <>
+      <section className="space-y-4" aria-labelledby="validated-observations-heading">
+        <h2 id="validated-observations-heading" className="font-bold">{t('explainer.validatedHeading')}</h2>
+        <div className="grid gap-4 lg:grid-cols-2">
+          {observations.map((observation) => <article key={observation.observation_id} className="space-y-3 rounded-xl border border-[var(--border-default)] bg-[var(--surface-card)] p-4">
+            <div className="flex flex-wrap items-start justify-between gap-2"><h3 className="font-semibold">{observation.test_name}</h3><span className="rounded-full border border-teal-600/40 px-2.5 py-1 text-xs font-semibold">{shared('reviewStatus.verified')}</span></div>
+            <p className="text-2xl font-bold tabular-nums">{new Intl.NumberFormat(i18n.language).format(observation.value_number)} <span className="text-sm font-medium">{observation.unit}</span></p>
+            <p className="text-xs text-[var(--text-secondary)]">{t('explainer.observedOn', { date: new Intl.DateTimeFormat(i18n.language, { dateStyle: 'medium' }).format(new Date(`${observation.observed_on}T12:00:00`)) })}</p>
+            <ReferenceRangeBar value={observation.value_number} unit={observation.unit} range={{ low: observation.low, high: observation.high, text: null }} />
+          </article>)}
         </div>
       </section>
-
-      <section className="rounded-2xl border border-[var(--border-default)] bg-[var(--surface-card)] p-5" aria-labelledby="text-summary-heading">
-        <h2 id="text-summary-heading" className="font-bold text-[var(--text-primary)]">Text alternative</h2>
-        {glucoseTrend ? (
-          <p className="mt-2 text-sm leading-6 text-[var(--text-secondary)]">
-            The {glucoseTrend.testName.toLowerCase()} demo series contains {glucoseTrend.points.length} visits. The recorded values are {glucoseTrend.points.map((point) => `${point.value} ${glucoseTrend.unit} on ${point.date}`).join('; ')}. The report reference range used for this chart is {glucoseTrend.referenceRange.low}–{glucoseTrend.referenceRange.high} {glucoseTrend.unit}.
-          </p>
-        ) : (
-          <p className="mt-2 text-sm text-[var(--text-secondary)]">No trend data is available.</p>
-        )}
+      <section className="space-y-4" aria-labelledby="trends-heading">
+        <h2 id="trends-heading" className="font-bold">{t('explainer.trendsHeading')}</h2>
+        <div className="grid gap-5 lg:grid-cols-2">{grouped.map(([key, items]) => <article key={key} className="space-y-3 rounded-xl border border-[var(--border-default)] bg-[var(--surface-card)] p-4"><h3 className="font-semibold">{items[0]?.test_name ?? key}</h3><TrendSeries observations={items} seriesName={items[0]?.test_name ?? key} /></article>)}</div>
       </section>
-
-      <p className="text-xs leading-5 text-[var(--text-muted)]">Integration note: production explanations must be generated only from validated observations and include supporting passages/citations from Nourhan&apos;s RAG retrieval service. AI-generated patient content must remain a draft until the doctor approval service confirms approval.</p>
-    </div>
-  );
+      <section className="space-y-3" aria-labelledby="explanation-heading">
+        <h2 id="explanation-heading" className="font-bold">{t('explainer.explanationHeading')}</h2>
+        <label htmlFor="explanation-document" className="block text-sm font-semibold">{t('explainer.documentSelector')}</label>
+        <select id="explanation-document" value={selectedDocumentId} onChange={(event) => setSearchParams(event.target.value ? { documentId: event.target.value } : {})} className="min-h-11 w-full max-w-xl rounded-lg border border-[var(--border-default)] bg-[var(--surface-card)] px-3 text-sm">
+          {availableDocuments.map((item) => <option key={item.document_id} value={item.document_id}>{item.document_id}</option>)}
+        </select>
+        {selectedDocumentQuery.data && <p className="text-xs text-[var(--text-secondary)]">{selectedDocumentQuery.data.file_name}</p>}
+        {decisionError && <p role="alert" className="text-sm text-rose-700">{decisionError}</p>}
+        {explanationQuery.isLoading ? <p role="status">{t('states.loadingExplanation')}</p> : explanationQuery.isError ? <ErrorState error={explanationQuery.error} title={t('states.errorTitle')} onRetry={() => void explanationQuery.refetch()} /> : <ExplanationDraftCard explanation={explanation} generating={generateMutation.isPending} deciding={decideMutation.isPending} noSources={noSources} audience="doctor" onGenerate={() => { if (selectedDocumentId) generateMutation.mutate({ patient_id: PATIENT_ID, document_id: selectedDocumentId, language: i18n.language === 'ar' ? 'ar' : 'en' }); }} onDecide={decide} />}
+      </section>
+    </>}
+  </div>;
 };
 
 export default LabReportExplainerPage;
