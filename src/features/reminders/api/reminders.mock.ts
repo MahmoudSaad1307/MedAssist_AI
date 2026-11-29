@@ -32,7 +32,7 @@ class RemindersMockApi implements RemindersApi {
       patient_id: patientId,
       format: 'text',
       times: ['09:00'],
-      language: 'en',
+      language: 'ar',
       updated_at: null,
     };
   }

@@ -44,3 +44,9 @@ pnpm-debug.log*
 
 # Local test failure log
 vitest-error.log
+# Python & Gateway runtime cache
+__pycache__/
+*.pyc
+.pytest_cache/
+gateway/audio_store/
+gateway/file_store/

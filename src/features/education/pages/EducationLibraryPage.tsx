@@ -9,7 +9,15 @@ import ScrollAnimation from '@/shared/ui/ScrollAnimation';
 import type { ListContentRequest, ContentLanguage } from '../models/education';
 import type { Audience } from '../models/education';
 
-const TOPICS = ['hba1c', 'diabetes', 'hypertension', 'glucose', 'cholesterol'];
+const TOPIC_LABELS: Record<string, { ar: string; en: string }> = {
+  hba1c: { ar: 'السكر التراكمي HbA1c', en: 'HbA1c' },
+  diabetes: { ar: 'السكري', en: 'Diabetes' },
+  hypertension: { ar: 'ارتفاع ضغط الدم', en: 'Hypertension' },
+  glucose: { ar: 'نسبة الجلوكوز', en: 'Glucose' },
+  cholesterol: { ar: 'الكوليسترول', en: 'Cholesterol' },
+};
+
+const TOPICS = Object.keys(TOPIC_LABELS);
 
 const EducationLibraryPage: React.FC = () => {
   const { role, language: appLang } = useDevStore();
@@ -34,7 +42,11 @@ const EducationLibraryPage: React.FC = () => {
   const langSelectId = useId();
 
   return (
-    <div className="space-y-6" dir={isRtl ? 'rtl' : 'ltr'} lang={appLang}>
+    <div
+      className="mx-auto w-full max-w-[var(--content-max-width)] px-4 sm:px-6 py-10 space-y-6 text-start"
+      dir={isRtl ? 'rtl' : 'ltr'}
+      lang={appLang}
+    >
       {/* Page header */}
       <ScrollAnimation variant="fade-down" delay={0}>
         <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4 border-b border-[var(--border-default)] pb-4">
@@ -91,7 +103,7 @@ const EducationLibraryPage: React.FC = () => {
             >
               <option value="">{isRtl ? 'جميع المواضيع' : 'All Topics'}</option>
               {TOPICS.map((t) => (
-                <option key={t} value={t}>{t.charAt(0).toUpperCase() + t.slice(1)}</option>
+                <option key={t} value={t}>{isRtl ? TOPIC_LABELS[t]!.ar : TOPIC_LABELS[t]!.en}</option>
               ))}
             </select>
           </div>

@@ -13,9 +13,9 @@ describe('Sidebar feature labels', () => {
   });
 
   it.each([
-    ['en', 'Medical Records'],
-    ['ar', 'السجلات الطبية'],
-  ] as const)('renders the Medical Records navigation label in %s without raw keys', async (language, label) => {
+    ['en', 'Lab Review'],
+    ['ar', 'مراجعة التحاليل'],
+ ] as const)('renders the Lab Review navigation label in %s without raw keys', async (language, label) => {
     useDevStore.setState({ role: 'doctor' });
     await i18n.changeLanguage(language);
     render(<MemoryRouter><Sidebar /></MemoryRouter>);

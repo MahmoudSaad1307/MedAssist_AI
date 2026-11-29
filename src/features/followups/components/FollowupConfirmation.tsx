@@ -4,10 +4,12 @@ import { Button } from '@/shared/ui/Button';
 import { Link } from 'react-router-dom';
 
 interface FollowupConfirmationProps {
+  /** The calm message from M12, already in the patient's language. */
+  message: string;
   receivedAt: string;
 }
 
-export const FollowupConfirmation: React.FC<FollowupConfirmationProps> = ({ receivedAt }) => {
+export const FollowupConfirmation: React.FC<FollowupConfirmationProps> = ({ message, receivedAt }) => {
   const formattedTime = new Intl.DateTimeFormat('en-GB', {
     weekday: 'long',
     day: 'numeric',
@@ -26,9 +28,7 @@ export const FollowupConfirmation: React.FC<FollowupConfirmationProps> = ({ rece
         </div>
 
         <div className="space-y-1.5">
-          <h2 className="text-xl font-bold text-[var(--text-primary)]">
-            Thank You for Your Update
-          </h2>
+          <h2 className="text-xl font-bold text-[var(--text-primary)]">{message}</h2>
           <p className="text-xs text-[var(--text-secondary)] max-w-md mx-auto">
             Your clinical follow-up check-in was safely recorded on {formattedTime}.
             Your care team has received your answers.

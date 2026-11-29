@@ -1,0 +1,167 @@
+{
+  "name": "patient-retrieval",
+  "nodes": [
+    {
+      "parameters": {
+        "httpMethod": "POST",
+        "path": "patient-retrieval",
+        "authentication": "headerAuth",
+        "responseMode": "responseNode",
+        "options": {}
+      },
+      "id": "node-webhook-get",
+      "name": "Webhook",
+      "type": "n8n-nodes-base.webhook",
+      "typeVersion": 2,
+      "position": [240, 300],
+      "credentials": {
+        "httpHeaderAuth": {
+          "id": "medassist-webhook-key",
+          "name": "medassist-webhook-key"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "jsCode": "const body = $input.first().json.body || $input.first().json;\nif (!body.patient_id || String(body.patient_id).trim() === '') {\n  return [{ json: { valid: false, error: 'patient_id is required', code: 'INVALID_INPUT' } }];\n}\nreturn [{ json: { valid: true, patient_id: String(body.patient_id).trim() } }];"
+      },
+      "id": "node-validate-get",
+      "name": "Check Input",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [460, 300]
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "boolean": [{ "value1": "={{ $json.valid }}", "value2": true }]
+        }
+      },
+      "id": "node-if-valid-get",
+      "name": "Is Valid?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2,
+      "position": [680, 300]
+    },
+    {
+      "parameters": {
+        "operation": "executeQuery",
+        "query": "SELECT p.patient_id, p.full_name, TO_CHAR(p.date_of_birth, 'YYYY-MM-DD') AS date_of_birth, p.gender, p.phone, p.email, p.language, p.address, p.created_at,\n  COALESCE((SELECT json_agg(json_build_object('condition', mh.condition, 'diagnosed_on', TO_CHAR(mh.diagnosed_on, 'YYYY-MM-DD'), 'status', mh.status, 'notes', mh.notes)) FROM medical_history mh WHERE mh.patient_id = p.patient_id), '[]'::json) AS medical_history,\n  COALESCE((SELECT json_agg(json_build_object('name', m.name, 'dose', m.dose, 'frequency', m.frequency, 'since', TO_CHAR(m.since, 'YYYY-MM-DD'), 'instructions', m.instructions)) FROM medications m WHERE m.patient_id = p.patient_id), '[]'::json) AS medications,\n  COALESCE((SELECT json_agg(json_build_object('visit_id', v.visit_id, 'doctor_id', v.doctor_id, 'visited_at', v.visited_at, 'reason', v.reason, 'summary_text', v.summary_text, 'approval_status', v.approval_status)) FROM visits v WHERE v.patient_id = p.patient_id), '[]'::json) AS visits\nFROM patients p\nWHERE p.patient_id = $1;",
+        "options": {
+          "queryReplacement": "={{ [$json.patient_id] }}"
+        }
+      },
+      "id": "node-postgres-select",
+      "name": "Query Patient Record",
+      "type": "n8n-nodes-base.postgres",
+      "typeVersion": 2.4,
+      "position": [900, 200],
+      "alwaysOutputData": true,
+      "onError": "continueErrorOutput",
+      "credentials": {
+        "postgres": {
+          "id": "medassist-postgres",
+          "name": "medassist-postgres"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "string": [{ "value1": "={{ $json.patient_id }}", "operation": "isNotEmpty" }]
+        }
+      },
+      "id": "node-if-found",
+      "name": "Found Patient?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2,
+      "position": [1120, 200]
+    },
+    {
+      "parameters": {
+        "jsCode": "const r = $input.first().json;\nreturn [{\n  json: {\n    patient_id: r.patient_id,\n    full_name: r.full_name,\n    date_of_birth: r.date_of_birth,\n    gender: r.gender,\n    phone: r.phone ?? null,\n    email: r.email ?? null,\n    language: r.language,\n    address: r.address ?? null,\n    medical_history: r.medical_history || [],\n    medications: r.medications || [],\n    visits: r.visits || [],\n    created_at: r.created_at\n  }\n}];"
+      },
+      "id": "node-shape-get",
+      "name": "Shape Response",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [1340, 140]
+    },
+    {
+      "parameters": {
+        "respondWith": "firstIncomingItem",
+        "options": { "responseCode": 200 }
+      },
+      "id": "node-respond-200",
+      "name": "Respond 200 OK",
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1.1,
+      "position": [1560, 140]
+    },
+    {
+      "parameters": {
+        "respondWith": "json",
+        "responseBody": "{\"error\": \"Patient not found\", \"code\": \"PATIENT_NOT_FOUND\"}",
+        "options": { "responseCode": 404 }
+      },
+      "id": "node-respond-404",
+      "name": "Respond 404 Not Found",
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1.1,
+      "position": [1340, 280]
+    },
+    {
+      "parameters": {
+        "respondWith": "json",
+        "responseBody": "={{ JSON.stringify({ error: $json.error, code: $json.code }) }}",
+        "options": { "responseCode": 400 }
+      },
+      "id": "node-respond-400",
+      "name": "Respond 400 Bad Request",
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1.1,
+      "position": [900, 420]
+    },
+    {
+      "parameters": {
+        "respondWith": "json",
+        "responseBody": "{\"error\": \"Database query failed\", \"code\": \"INTERNAL_ERROR\"}",
+        "options": { "responseCode": 500 }
+      },
+      "id": "node-respond-500",
+      "name": "Respond 500 Error",
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1.1,
+      "position": [1120, 380]
+    }
+  ],
+  "connections": {
+    "Webhook": { "main": [[{ "node": "Check Input", "type": "main", "index": 0 }]] },
+    "Check Input": { "main": [[{ "node": "Is Valid?", "type": "main", "index": 0 }]] },
+    "Is Valid?": {
+      "main": [
+        [{ "node": "Query Patient Record", "type": "main", "index": 0 }],
+        [{ "node": "Respond 400 Bad Request", "type": "main", "index": 0 }]
+      ]
+    },
+    "Query Patient Record": {
+      "main": [
+        [{ "node": "Found Patient?", "type": "main", "index": 0 }],
+        [{ "node": "Respond 500 Error", "type": "main", "index": 0 }]
+      ]
+    },
+    "Found Patient?": {
+      "main": [
+        [{ "node": "Shape Response", "type": "main", "index": 0 }],
+        [{ "node": "Respond 404 Not Found", "type": "main", "index": 0 }]
+      ]
+    },
+    "Shape Response": { "main": [[{ "node": "Respond 200 OK", "type": "main", "index": 0 }]] }
+  },
+  "active": true,
+  "settings": {
+    "executionOrder": "v1",
+    "saveDataSuccessExecution": "none"
+  }
+}
+

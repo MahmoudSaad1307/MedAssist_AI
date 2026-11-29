@@ -52,6 +52,14 @@ export class ApiClient {
     if (env.apiKey) {
       reqHeaders.set('X-MedAssist-Key', env.apiKey);
     }
+    try {
+      const token = localStorage.getItem('medassist_auth_token');
+      if (token && !reqHeaders.has('Authorization')) {
+        reqHeaders.set('Authorization', `Bearer ${token}`);
+      }
+    } catch {
+      // ignore storage access errors
+    }
 
     try {
       const response = await fetch(url, {

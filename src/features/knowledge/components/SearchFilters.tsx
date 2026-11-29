@@ -1,4 +1,5 @@
 import React from 'react';
+import { useDevStore } from '@/dev/dev-store';
 import type { KnowledgeSearchFilters } from '../models/knowledge';
 import { Select, SelectTrigger, SelectValue, SelectContent, SelectItem } from '@/shared/ui/Select';
 import { Filter, RotateCcw } from 'lucide-react';
@@ -15,6 +16,8 @@ export const SearchFilters: React.FC<SearchFiltersProps> = ({
   onChange,
   onReset,
 }) => {
+  const { language } = useDevStore();
+  const isAr = language === 'ar';
   const organizations = ['WHO', 'AHA', 'Egyptian Ministry of Health', 'ESC', 'BNF'];
   const topics = ['diabetes', 'hypertension', 'cardiology', 'pediatrics'];
 
@@ -23,7 +26,7 @@ export const SearchFilters: React.FC<SearchFiltersProps> = ({
       <div className="flex items-center justify-between border-b border-[var(--border-subtle)] pb-2">
         <div className="flex items-center gap-1.5 text-xs font-bold text-[var(--text-primary)]">
           <Filter className="h-3.5 w-3.5 text-teal-600 dark:text-teal-400" />
-          <span>Search Refinement Filters</span>
+          <span>{isAr ? 'تصفية نتائج البحث' : 'Search Refinement Filters'}</span>
         </div>
 
         {(filters.organization || filters.topic || filters.year_from) && (
@@ -34,7 +37,7 @@ export const SearchFilters: React.FC<SearchFiltersProps> = ({
             onClick={onReset}
             leftIcon={<RotateCcw className="h-3 w-3" />}
           >
-            Clear Filters
+            {isAr ? 'مسح الفلاتر' : 'Clear Filters'}
           </Button>
         )}
       </div>
@@ -43,7 +46,7 @@ export const SearchFilters: React.FC<SearchFiltersProps> = ({
         {/* Organization Filter */}
         <div className="space-y-1">
           <label htmlFor="filter-org-select" className="text-[11px] font-semibold text-[var(--text-secondary)]">
-            Organization
+            {isAr ? 'الجهة الطبية' : 'Organization'}
           </label>
           <Select
             value={filters.organization || 'all'}
@@ -52,10 +55,10 @@ export const SearchFilters: React.FC<SearchFiltersProps> = ({
             }
           >
             <SelectTrigger id="filter-org-select">
-              <SelectValue placeholder="All Organizations" />
+              <SelectValue placeholder={isAr ? 'جميع الجهات' : 'All Organizations'} />
             </SelectTrigger>
             <SelectContent>
-              <SelectItem value="all">All Organizations</SelectItem>
+              <SelectItem value="all">{isAr ? 'جميع الجهات' : 'All Organizations'}</SelectItem>
               {organizations.map((org) => (
                 <SelectItem key={org} value={org}>
                   {org}
@@ -68,7 +71,7 @@ export const SearchFilters: React.FC<SearchFiltersProps> = ({
         {/* Topic Filter */}
         <div className="space-y-1">
           <label htmlFor="filter-topic-select" className="text-[11px] font-semibold text-[var(--text-secondary)]">
-            Clinical Topic
+            {isAr ? 'الموضوع الطبي' : 'Clinical Topic'}
           </label>
           <Select
             value={filters.topic || 'all'}
@@ -77,10 +80,10 @@ export const SearchFilters: React.FC<SearchFiltersProps> = ({
             }
           >
             <SelectTrigger id="filter-topic-select">
-              <SelectValue placeholder="All Topics" />
+              <SelectValue placeholder={isAr ? 'جميع المواضيع' : 'All Topics'} />
             </SelectTrigger>
             <SelectContent>
-              <SelectItem value="all">All Topics</SelectItem>
+              <SelectItem value="all">{isAr ? 'جميع المواضيع' : 'All Topics'}</SelectItem>
               {topics.map((top) => (
                 <SelectItem key={top} value={top}>
                   {top.charAt(0).toUpperCase() + top.slice(1)}

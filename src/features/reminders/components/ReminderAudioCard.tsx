@@ -4,6 +4,7 @@ import { StatusBadge } from '@/shared/ui/StatusBadge';
 import { ReminderActions } from './ReminderActions';
 import { AudioPlayer } from '@/shared/ui/AudioPlayer';
 import { TranscriptView } from '@/shared/ui/TranscriptView';
+import { formatBilingualMedicineTranscript } from '@/shared/utils/bilingual-medicine';
 import { Volume2, Clock } from 'lucide-react';
 
 interface ReminderAudioCardProps {
@@ -56,8 +57,8 @@ export const ReminderAudioCard: React.FC<ReminderAudioCardProps> = ({
 
       {/* Audio Player and Visible Transcript */}
       <div className="space-y-3 rounded-xl bg-[var(--surface-subtle)] p-3 border border-[var(--border-subtle)]">
-        <AudioPlayer src={audioUrl} title={reminder.title} />
-        <TranscriptView transcript={transcript} />
+        <AudioPlayer src={audioUrl} transcript={transcript} title={reminder.title} />
+        <TranscriptView transcript={formatBilingualMedicineTranscript(transcript)} />
       </div>
 
       {/* Actions */}

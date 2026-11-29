@@ -1,0 +1,37 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "type": "object",
+  "additionalProperties": false,
+  "properties": {
+    "missing_fields": {
+      "type": "array",
+      "maxItems": 20,
+      "items": {
+        "enum": [
+          "onset",
+          "duration",
+          "severity",
+          "medications",
+          "allergies"
+        ]
+      }
+    },
+    "questions": {
+      "type": "array",
+      "maxItems": 20,
+      "items": {
+        "type": "string",
+        "minLength": 1,
+        "maxLength": 1000
+      }
+    },
+    "is_complete": {
+      "type": "boolean"
+    }
+  },
+  "required": [
+    "missing_fields",
+    "questions",
+    "is_complete"
+  ]
+}

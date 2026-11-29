@@ -1,5 +1,6 @@
 import React, { useState } from 'react';
 import { useDocuments } from '../api/knowledge.queries';
+import { useDevStore } from '@/dev/dev-store';
 import { QueryBoundary } from '@/shared/ui/QueryBoundary';
 import { DocumentMetadataForm } from '../components/DocumentMetadataForm';
 import { DocumentRow } from '../components/DocumentRow';
@@ -15,7 +16,20 @@ import {
 } from 'lucide-react';
 import type { KnowledgeDocument, DocumentPipelineStatus } from '../models/knowledge';
 
+const STATUS_LABELS_AR: Record<DocumentPipelineStatus | 'all', string> = {
+  all: 'الكل',
+  stored: 'مفهرس',
+  embedding: 'جاري التضمين',
+  chunking: 'جاري التقطيع',
+  extracting: 'جاري الاستخراج',
+  uploaded: 'تم الرفع',
+  failed: 'فشل',
+};
+
 const DocumentsAdminPage: React.FC = () => {
+  const { language } = useDevStore();
+  const isAr = language === 'ar';
+
   const [showUploadForm, setShowUploadForm] = useState(false);
   const [statusFilter, setStatusFilter] = useState<DocumentPipelineStatus | 'all'>('all');
   const [deletingDoc, setDeletingDoc] = useState<KnowledgeDocument | null>(null);
@@ -33,11 +47,13 @@ const DocumentsAdminPage: React.FC = () => {
           <div className="flex items-center gap-2">
             <FolderOpen className="h-5 w-5 text-teal-600 dark:text-teal-400" />
             <h1 className="text-xl font-bold text-[var(--text-primary)]">
-              Document Management
+              {isAr ? 'إدارة مستندات قاعدة المعرفة الطبية' : 'Document Management'}
             </h1>
           </div>
           <p className="text-xs text-[var(--text-secondary)] mt-0.5">
-            Administer guideline ingestion, PDF extraction, vector embeddings, and chunk indexing (N2–N6)
+            {isAr
+              ? 'إدارة إدخال الأدلة الإرشادية المعتمدة، استخراج النصوص، والفهرسة المتجهة للبحث الطبي.'
+              : 'Administer guideline ingestion, PDF extraction, vector embeddings, and chunk indexing.'}
           </p>
         </div>
 
@@ -52,7 +68,7 @@ const DocumentsAdminPage: React.FC = () => {
               />
             }
           >
-            Refresh
+            {isAr ? 'تحديث' : 'Refresh'}
           </Button>
 
           <Button
@@ -61,12 +77,17 @@ const DocumentsAdminPage: React.FC = () => {
             onClick={() => setShowUploadForm((prev) => !prev)}
             leftIcon={<Plus className="h-4 w-4" />}
           >
-            {showUploadForm ? 'Close Upload Form' : 'Ingest New Guideline'}
+            {showUploadForm
+              ? isAr
+                ? 'إغلاق نموذج الرفع'
+                : 'Close Upload Form'
+              : isAr
+              ? 'إضافة مرجع طبي جديد'
+              : 'Ingest New Guideline'}
           </Button>
         </div>
       </div>
 
-      {/* Upload Form Accordion/Panel */}
       {showUploadForm && (
         <DocumentMetadataForm onSuccess={() => setShowUploadForm(false)} />
       )}
@@ -75,7 +96,7 @@ const DocumentsAdminPage: React.FC = () => {
       <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-[var(--border-default)] bg-[var(--surface-card)] p-4 text-start">
         <div className="flex items-center gap-2 text-xs font-semibold text-[var(--text-secondary)]">
           <Filter className="h-4 w-4 text-teal-600" />
-          <span>Filter Pipeline Status:</span>
+          <span>{isAr ? 'تصفية حسب حالة المعالجة:' : 'Filter Pipeline Status:'}</span>
         </div>
 
         <div className="flex flex-wrap gap-1.5">
@@ -100,32 +121,36 @@ const DocumentsAdminPage: React.FC = () => {
                   : 'border border-[var(--border-default)] bg-[var(--surface-subtle)] text-[var(--text-secondary)] hover:bg-[var(--surface-card)]'
               }`}
             >
-              {st}
+              {isAr ? STATUS_LABELS_AR[st] : st}
             </button>
           ))}
         </div>
       </div>
 
-      {/* Document Records List with live auto-polling */}
+      {/* Document Records List */}
       <QueryBoundary
         query={documentsQuery}
-        errorTitle="Unable to load knowledge documents"
+        errorTitle={isAr ? 'تعذر تحميل مستندات قاعدة المعرفة' : 'Unable to load knowledge documents'}
       >
         {(data) => {
           if (data.items.length === 0) {
             return (
               <EmptyState
                 icon={FileText}
-                title="No Documents Found"
+                title={isAr ? 'لا توجد مستندات' : 'No Documents Found'}
                 description={
-                  statusFilter !== 'all'
+                  isAr
+                    ? statusFilter !== 'all'
+                      ? `لا توجد مستندات في حالة "${STATUS_LABELS_AR[statusFilter]}".`
+                      : 'لم يتم رفع أي مراجع طبية بعد. اضغط على "إضافة مرجع طبي جديد" للبدء.'
+                    : statusFilter !== 'all'
                     ? `There are no documents in "${statusFilter}" status.`
-                    : 'No medical documents have been ingested yet. Click "Ingest New Guideline" to begin.'
+                    : 'No medical documents have been ingested yet.'
                 }
                 action={
                   !showUploadForm
                     ? {
-                        label: 'Ingest First Guideline',
+                        label: isAr ? 'إضافة أول مرجع طبي' : 'Ingest First Guideline',
                         onClick: () => setShowUploadForm(true),
                       }
                     : undefined
@@ -138,11 +163,13 @@ const DocumentsAdminPage: React.FC = () => {
             <div className="space-y-4">
               <div className="flex items-center justify-between text-xs text-[var(--text-muted)] px-2">
                 <span>
-                  Showing {data.items.length} document{data.items.length !== 1 ? 's' : ''}
+                  {isAr
+                    ? `عرض ${data.items.length} مستند`
+                    : `Showing ${data.items.length} document${data.items.length !== 1 ? 's' : ''}`}
                 </span>
                 <span className="flex items-center gap-1.5 font-medium text-teal-700 dark:text-teal-400">
                   <span className="h-2 w-2 rounded-full bg-teal-500 animate-pulse" />
-                  <span>Pipeline auto-polling active (N4)</span>
+                  <span>{isAr ? 'تحديث الحالة التلقائي نشط' : 'Pipeline auto-polling active'}</span>
                 </span>
               </div>
 
@@ -160,7 +187,6 @@ const DocumentsAdminPage: React.FC = () => {
         }}
       </QueryBoundary>
 
-      {/* Delete Document Dialog */}
       <DeleteDocumentDialog
         document={deletingDoc}
         isOpen={Boolean(deletingDoc)}

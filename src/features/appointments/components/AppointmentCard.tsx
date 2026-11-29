@@ -1,4 +1,5 @@
 import React from 'react';
+import { useDevStore } from '@/dev/dev-store';
 import type { Appointment } from '../models/appointment';
 import { Card, CardContent } from '@/shared/ui/Card';
 import { StatusBadge } from '@/shared/ui/StatusBadge';
@@ -18,12 +19,15 @@ export const AppointmentCard: React.FC<AppointmentCardProps> = ({
   onReschedule,
   className,
 }) => {
+  const { language } = useDevStore();
+  const isAr = language === 'ar';
+
   // Format dates in Egypt local time (+02:00)
   const startDate = new Date(appointment.start);
   const endDate = new Date(appointment.end);
   const reminderDate = new Date(appointment.reminder_at);
 
-  const dateFormatter = new Intl.DateTimeFormat('en-GB', {
+  const dateFormatter = new Intl.DateTimeFormat(isAr ? 'ar-EG' : 'en-GB', {
     weekday: 'short',
     day: 'numeric',
     month: 'short',
@@ -31,7 +35,7 @@ export const AppointmentCard: React.FC<AppointmentCardProps> = ({
     timeZone: 'Africa/Cairo',
   });
 
-  const timeFormatter = new Intl.DateTimeFormat('en-GB', {
+  const timeFormatter = new Intl.DateTimeFormat(isAr ? 'ar-EG' : 'en-GB', {
     hour: '2-digit',
     minute: '2-digit',
     hour12: false,
@@ -73,7 +77,7 @@ export const AppointmentCard: React.FC<AppointmentCardProps> = ({
           <div className="flex items-center gap-2">
             <Clock className="h-4 w-4 text-teal-600 dark:text-teal-400 shrink-0" />
             <span>
-              {timeFormatter.format(startDate)} – {timeFormatter.format(endDate)} (Cairo +02:00)
+              {timeFormatter.format(startDate)} – {timeFormatter.format(endDate)} ({isAr ? 'بتوقيت القاهرة' : 'Cairo +02:00'})
             </span>
           </div>
         </div>
@@ -83,7 +87,9 @@ export const AppointmentCard: React.FC<AppointmentCardProps> = ({
           <div className="flex items-center gap-2 text-xs text-[var(--text-muted)]">
             <Bell className="h-3.5 w-3.5 text-teal-600 dark:text-teal-400 shrink-0" />
             <span>
-              Automated 24h reminder scheduled for: {dateFormatter.format(reminderDate)} at {timeFormatter.format(reminderDate)}
+              {isAr
+                ? `تذكير تلقائي قبل ٢٤ ساعة: ${dateFormatter.format(reminderDate)} الساعة ${timeFormatter.format(reminderDate)}`
+                : `Automated 24h reminder scheduled for: ${dateFormatter.format(reminderDate)} at ${timeFormatter.format(reminderDate)}`}
             </span>
           </div>
         )}
@@ -98,7 +104,7 @@ export const AppointmentCard: React.FC<AppointmentCardProps> = ({
                 leftIcon={<CalendarClock className="h-3.5 w-3.5" />}
                 onClick={() => onReschedule(appointment)}
               >
-                Reschedule
+                {isAr ? 'إعادة جدولة' : 'Reschedule'}
               </Button>
             )}
             {onCancel && (
@@ -109,7 +115,7 @@ export const AppointmentCard: React.FC<AppointmentCardProps> = ({
                 onClick={() => onCancel(appointment)}
                 className="text-rose-600 dark:text-rose-400 hover:bg-rose-500/10"
               >
-                Cancel
+                {isAr ? 'إلغاء الموعد' : 'Cancel'}
               </Button>
             )}
           </div>

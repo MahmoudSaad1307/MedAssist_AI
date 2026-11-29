@@ -1,0 +1,153 @@
+{
+  "name": "patient-registration",
+  "nodes": [
+    {
+      "parameters": {
+        "httpMethod": "POST",
+        "path": "patient-registration",
+        "authentication": "headerAuth",
+        "responseMode": "responseNode",
+        "options": {}
+      },
+      "id": "node-webhook-reg",
+      "name": "Webhook",
+      "type": "n8n-nodes-base.webhook",
+      "typeVersion": 2,
+      "position": [240, 300],
+      "credentials": {
+        "httpHeaderAuth": {
+          "id": "medassist-webhook-key",
+          "name": "medassist-webhook-key"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "jsCode": "const body = $input.first().json.body || $input.first().json;\nconst errors = [];\n\nif (!body.full_name || String(body.full_name).trim().length === 0) {\n  errors.push('full_name is required');\n}\nif (!body.date_of_birth || !/^\\d{4}-\\d{2}-\\d{2}$/.test(body.date_of_birth)) {\n  errors.push('date_of_birth must be YYYY-MM-DD');\n}\nif (!['male', 'female', 'other'].includes(body.gender)) {\n  errors.push('gender must be male, female, or other');\n}\nconst language = body.language || 'ar';\nif (!['ar', 'en'].includes(language)) {\n  errors.push('language must be ar or en');\n}\n\nif (errors.length > 0) {\n  return [{\n    json: {\n      valid: false,\n      error: errors[0],\n      code: 'INVALID_INPUT',\n      details: errors\n    }\n  }];\n}\n\nconst patient_id = `pat_${Math.random().toString(36).substring(2, 8)}`;\nreturn [{\n  json: {\n    valid: true,\n    patient_id,\n    full_name: String(body.full_name).trim(),\n    date_of_birth: body.date_of_birth,\n    gender: body.gender,\n    phone: body.phone || null,\n    email: body.email || null,\n    language,\n    address: body.address || null\n  }\n}];"
+      },
+      "id": "node-validate-reg",
+      "name": "Check Input",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [460, 300]
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "boolean": [
+            {
+              "value1": "={{ $json.valid }}",
+              "value2": true
+            }
+          ]
+        }
+      },
+      "id": "node-if-valid-reg",
+      "name": "Is Valid?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2,
+      "position": [680, 300]
+    },
+    {
+      "parameters": {
+        "operation": "executeQuery",
+        "query": "INSERT INTO patients (patient_id, full_name, date_of_birth, gender, phone, email, language, address, created_at, updated_at)\nVALUES ($1, $2, $3, $4, $5, $6, $7, $8, NOW(), NOW())\nRETURNING patient_id, full_name, TO_CHAR(date_of_birth, 'YYYY-MM-DD') AS date_of_birth, gender, phone, email, language, address, created_at;",
+        "options": {
+          "queryReplacement": "={{ [$json.patient_id, $json.full_name, $json.date_of_birth, $json.gender, $json.phone, $json.email, $json.language, $json.address] }}"
+        }
+      },
+      "id": "node-postgres-insert",
+      "name": "Insert Patient",
+      "type": "n8n-nodes-base.postgres",
+      "typeVersion": 2.4,
+      "position": [900, 200],
+      "onError": "continueErrorOutput",
+      "credentials": {
+        "postgres": {
+          "id": "medassist-postgres",
+          "name": "medassist-postgres"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "jsCode": "const row = $input.first().json;\nreturn [{\n  json: {\n    patient_id: row.patient_id,\n    full_name: row.full_name,\n    date_of_birth: row.date_of_birth,\n    gender: row.gender,\n    phone: row.phone ?? null,\n    email: row.email ?? null,\n    language: row.language,\n    address: row.address ?? null,\n    created_at: row.created_at\n  }\n}];"
+      },
+      "id": "node-shape-reg",
+      "name": "Shape Response",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [1120, 200]
+    },
+    {
+      "parameters": {
+        "respondWith": "firstIncomingItem",
+        "options": {
+          "responseCode": 201
+        }
+      },
+      "id": "node-respond-201",
+      "name": "Respond 201 Created",
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1.1,
+      "position": [1340, 200]
+    },
+    {
+      "parameters": {
+        "respondWith": "json",
+        "responseBody": "={{ JSON.stringify({ error: $json.error, code: $json.code, details: $json.details }) }}",
+        "options": {
+          "responseCode": 400
+        }
+      },
+      "id": "node-respond-400",
+      "name": "Respond 400 Bad Request",
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1.1,
+      "position": [900, 420]
+    },
+    {
+      "parameters": {
+        "respondWith": "json",
+        "responseBody": "{\"error\": \"Database insert failed\", \"code\": \"INTERNAL_ERROR\"}",
+        "options": {
+          "responseCode": 500
+        }
+      },
+      "id": "node-respond-500",
+      "name": "Respond 500 Error",
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1.1,
+      "position": [1120, 360]
+    }
+  ],
+  "connections": {
+    "Webhook": {
+      "main": [[{ "node": "Check Input", "type": "main", "index": 0 }]]
+    },
+    "Check Input": {
+      "main": [[{ "node": "Is Valid?", "type": "main", "index": 0 }]]
+    },
+    "Is Valid?": {
+      "main": [
+        [{ "node": "Insert Patient", "type": "main", "index": 0 }],
+        [{ "node": "Respond 400 Bad Request", "type": "main", "index": 0 }]
+      ]
+    },
+    "Insert Patient": {
+      "main": [
+        [{ "node": "Shape Response", "type": "main", "index": 0 }],
+        [{ "node": "Respond 500 Error", "type": "main", "index": 0 }]
+      ]
+    },
+    "Shape Response": {
+      "main": [[{ "node": "Respond 201 Created", "type": "main", "index": 0 }]]
+    }
+  },
+  "active": true,
+  "settings": {
+    "executionOrder": "v1",
+    "saveDataSuccessExecution": "none"
+  }
+}
+

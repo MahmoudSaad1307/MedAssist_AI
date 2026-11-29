@@ -32,7 +32,7 @@ const resources = {
 // Check local storage or use env default
 const savedLang = (() => {
   try {
-    const raw = localStorage.getItem('medassist_dev_settings_v1');
+    const raw = localStorage.getItem('medassist_dev_settings_v2') ?? localStorage.getItem('medassist_dev_settings_v1');
     if (raw) {
       const parsed = JSON.parse(raw);
       if (parsed.language === 'ar' || parsed.language === 'en') {

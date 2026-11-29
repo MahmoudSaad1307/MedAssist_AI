@@ -1,0 +1,761 @@
+import copy
+import json
+import os
+import uuid
+from typing import Optional, List, Dict, Any
+from core.errors import AppError
+from core.time import now_cairo_iso, today_cairo_str
+from database import get_db_cursor
+
+
+def _INITIAL_STATE() -> Dict[str, Any]:
+    return {
+        "patients": {
+            "pat_001": {
+                "patient_id": "pat_001",
+                "full_name": "أحمد محمد التجريبي",
+                "date_of_birth": "1980-05-15",
+                "gender": "male",
+                "phone": "+201001234567",
+                "email": "patient1@synthetic.local",
+                "language": "ar",
+                "address": "القاهرة، مصر",
+                "created_at": "2026-11-04T10:00:00+02:00",
+                "updated_at": "2026-11-04T10:00:00+02:00",
+            },
+            "pat_002": {
+                "patient_id": "pat_002",
+                "full_name": "مريم حسن التجريبية",
+                "date_of_birth": "1992-11-22",
+                "gender": "female",
+                "phone": "+201009876543",
+                "email": "patient2@synthetic.local",
+                "language": "ar",
+                "address": "الجيزة، مصر",
+                "created_at": "2026-11-04T10:15:00+02:00",
+                "updated_at": "2026-11-04T10:15:00+02:00",
+            },
+            "pat_003": {
+                "patient_id": "pat_003",
+                "full_name": "خالد محمود التجريبي",
+                "date_of_birth": "1975-03-08",
+                "gender": "male",
+                "phone": "+201005551234",
+                "email": "patient3@synthetic.local",
+                "language": "ar",
+                "address": "الإسكندرية، مصر",
+                "created_at": "2026-11-04T10:30:00+02:00",
+                "updated_at": "2026-11-04T10:30:00+02:00",
+            },
+        },
+        "medical_history": {
+            "pat_001": [
+                {
+                    "condition": "السكري من النوع الثاني",
+                    "diagnosed_on": "2018-01-01",
+                    "status": "managed",
+                    "notes": "الحالة مستقرة مع الالتزام بالأدوية الفموية وتعديل نمط الحياة الغذائي.",
+                },
+                {
+                    "condition": "ارتفاع ضغط الدم الأساسي",
+                    "diagnosed_on": "2020-06-15",
+                    "status": "managed",
+                    "notes": "تحت السيطرة العلاجية مع المتابعة الدورية لضغط الدم.",
+                },
+            ],
+            "pat_002": [
+                {
+                    "condition": "قصور الغدة الدرقية",
+                    "diagnosed_on": "2021-03-10",
+                    "status": "managed",
+                    "notes": "يتطلب متابعة دورية لتحليل وظائف الغدة الدرقية TSH كل ستة أشهر.",
+                }
+            ],
+            "pat_003": [
+                {
+                    "condition": "الربو الشعبي المزمن",
+                    "diagnosed_on": "2015-08-12",
+                    "status": "active",
+                    "notes": "نوبات موسمية خفيفة تزداد عند التعرض للأتربة أو تغيرات الطقس.",
+                }
+            ],
+        },
+        "medications": {
+            "pat_001": [
+                {
+                    "name": "Metformin HCl",
+                    "dose": "500 مليجرام",
+                    "frequency": "مرتين يومياً",
+                    "since": "2018-02-01",
+                    "instructions": "يُؤخذ دواء Metformin HCl بجرعة 500 مليجرام مع الوجبات لتقليل اضطرابات المعدة.",
+                },
+                {
+                    "name": "Lisinopril",
+                    "dose": "10 مليجرام",
+                    "frequency": "مرة واحدة يومياً",
+                    "since": "2020-07-01",
+                    "instructions": "يُؤخذ دواء Lisinopril بجرعة 10 مليجرام صباحاً كل يوم مع كوب ماء.",
+                },
+            ],
+            "pat_002": [
+                {
+                    "name": "Levothyroxine Sodium",
+                    "dose": "50 ميكروجرام",
+                    "frequency": "مرة واحدة يومياً",
+                    "since": "2021-04-01",
+                    "instructions": "يُؤخذ دواء Levothyroxine Sodium بجرعة 50 ميكروجرام على معدة فارغة قبل الإفطار بـ 30 دقيقة.",
+                }
+            ],
+            "pat_003": [
+                {
+                    "name": "Salbutamol Inhaler",
+                    "dose": "100 ميكروجرام/بخة",
+                    "frequency": "عند اللزوم",
+                    "since": "2015-09-01",
+                    "instructions": "استخدم بخاخ Salbutamol Inhaler بجرعة بخة إلى بختين عند الشعور بضيق حاد في التنفس.",
+                }
+            ],
+        },
+        "visits": {
+            "pat_001": [
+                {
+                    "visit_id": "visit_0042",
+                    "doctor_id": "doc_003",
+                    "visited_at": "2026-11-04T10:00:00+02:00",
+                    "reason": "متابعة ربع سنوية للسكري وضغط الدم",
+                    "summary_text": "قراءات السكر الصائم مستقرة وضغط الدم 125/80 مم زئبق. يُنصح بالاستمرار على دواء Metformin HCl و Lisinopril بنفس الجرعات.",
+                    "approval_status": "approved",
+                }
+            ],
+            "pat_002": [],
+            "pat_003": [],
+        },
+        "summaries": {
+            "sum_pat_001_ar": {
+                "summary_id": "sum_pat_001_ar",
+                "patient_id": "pat_001",
+                "language": "ar",
+                "summary": "ملخص السجل الطبي المبسط: المريض يعاني من السكري من النوع الثاني وارتفاع ضغط الدم الأساسي، وكلاهما مستقر مع الاستمرار على Metformin HCl و Lisinopril. هذا الملخص للتوضيح فقط ولا يعد تشخيصاً طبياً جديداً.",
+                "sections": [
+                    {
+                        "heading": "الحالات الطبية المسجلة",
+                        "text": "السكري من النوع الثاني منذ عام 2018 وارتفاع ضغط الدم الأساسي منذ عام 2020، وكلاهما تحت السيطرة العلاجية.",
+                    },
+                    {
+                        "heading": "الأدوية الحالية",
+                        "text": "يُؤخذ دواء Metformin HCl بجرعة 500 مليجرام مرتين يومياً مع الوجبات لتقليل اضطرابات المعدة، ودواء Lisinopril بجرعة 10 مليجرام مرة واحدة صباحاً.",
+                    },
+                    {
+                        "heading": "ملاحظات آخر زيارة",
+                        "text": "قراءات السكر الصائم وضغط الدم مستقرة عند 125/80، مع التوصية بالاستمرار على نفس الخطة الدوائية.",
+                    },
+                ],
+                "model": "qwen2.5:7b",
+                "prompt_version": "summary_v1",
+                "approval_status": "approved",
+                "reviewed_by": "doc_003",
+                "reviewed_at": "2026-11-04T11:00:00+02:00",
+                "created_at": "2026-11-04T10:30:00+02:00",
+            },
+            "sum_pat_001_en": {
+                "summary_id": "sum_pat_001_en",
+                "patient_id": "pat_001",
+                "language": "en",
+                "summary": "ملخص السجل الطبي المبسط: المريض يعاني من السكري من النوع الثاني وارتفاع ضغط الدم الأساسي، مع الاستمرار على Metformin HCl و Lisinopril تحت إشراف الطبيب.",
+                "sections": [
+                    {
+                        "heading": "الحالات الطبية المسجلة",
+                        "text": "السكري من النوع الثاني وارتفاع ضغط الدم الأساسي في حالة مستقرة.",
+                    },
+                    {
+                        "heading": "الأدوية الحالية",
+                        "text": "دواء Metformin HCl بجرعة 500 مليجرام مرتين يومياً مع الوجبات، ودواء Lisinopril بجرعة 10 مليجرام مرة واحدة صباحاً.",
+                    },
+                    {
+                        "heading": "ملاحظات آخر زيارة",
+                        "text": "مستوى السكر الصائم وضغط الدم في نطاق مستقر مع الالتزام بالعلاج.",
+                    },
+                ],
+                "model": "qwen2.5:7b",
+                "prompt_version": "summary_v1",
+                "approval_status": "approved",
+                "reviewed_by": "doc_003",
+                "reviewed_at": "2026-11-04T11:00:00+02:00",
+                "created_at": "2026-11-04T10:30:00+02:00",
+            },
+            "sum_pat_002_en": {
+                "summary_id": "sum_pat_002_en",
+                "patient_id": "pat_002",
+                "language": "en",
+                "summary": "ملخص السجل الطبي المبسط: المريضة تعاني من قصور الغدة الدرقية وتتناول دواء Levothyroxine Sodium يومياً. هذه المسودة بانتظار مراجعة واعتماد الطبيب.",
+                "sections": [
+                    {
+                        "heading": "الحالات الطبية المسجلة",
+                        "text": "قصور الغدة الدرقية منذ مارس 2021 مع متابعة دورية لتحليل TSH.",
+                    },
+                    {
+                        "heading": "الأدوية الحالية",
+                        "text": "يُؤخذ دواء Levothyroxine Sodium بجرعة 50 ميكروجرام مرة واحدة يومياً على معدة فارغة قبل الإفطار بـ 30 دقيقة.",
+                    },
+                ],
+                "model": "qwen2.5:7b",
+                "prompt_version": "summary_v1",
+                "approval_status": "draft",
+                "reviewed_by": None,
+                "reviewed_at": None,
+                "created_at": "2026-11-10T09:15:00+02:00",
+            },
+            "sum_pat_002_ar": {
+                "summary_id": "sum_pat_002_ar",
+                "patient_id": "pat_002",
+                "language": "ar",
+                "summary": "ملخص السجل الطبي المبسط: المريضة تعاني من قصور الغدة الدرقية منذ عام 2021 وتتناول Levothyroxine Sodium يومياً. هذه المسودة بانتظار مراجعة واعتماد الطبيب قبل إتاحتها للمريضة.",
+                "sections": [
+                    {
+                        "heading": "الحالات الطبية المسجلة",
+                        "text": "قصور الغدة الدرقية منذ مارس 2021 مع متابعة دورية لتحليل TSH كل 6 أشهر.",
+                    },
+                    {
+                        "heading": "الأدوية الحالية",
+                        "text": "يُؤخذ دواء Levothyroxine Sodium بجرعة 50 ميكروجرام مرة واحدة يومياً على معدة فارغة قبل الإفطار بـ 30 دقيقة.",
+                    },
+                ],
+                "model": "qwen2.5:7b",
+                "prompt_version": "summary_v1",
+                "approval_status": "draft",
+                "reviewed_by": None,
+                "reviewed_at": None,
+                "created_at": "2026-11-10T09:15:00+02:00",
+            },
+            "sum_pat_003_ar": {
+                "summary_id": "sum_pat_003_ar",
+                "patient_id": "pat_003",
+                "language": "ar",
+                "summary": "ملخص السجل الطبي المبسط: المريض يعاني من الربو الشعبي الموسمي ويستخدم Salbutamol Inhaler عند اللزوم. الملخص معتمد من الطبيب المعالج.",
+                "sections": [
+                    {
+                        "heading": "الحالات الطبية المسجلة",
+                        "text": "الربو الشعبي المزمن منذ أغسطس 2015 مع نوبات موسمية عند التعرض للغبار.",
+                    },
+                    {
+                        "heading": "الأدوية الحالية",
+                        "text": "يُستخدم بخاخ Salbutamol Inhaler بجرعة 100 ميكروجرام، بخة إلى بختين عند الشعور بضيق في التنفس.",
+                    },
+                ],
+                "model": "qwen2.5:7b",
+                "prompt_version": "summary_v1",
+                "approval_status": "approved",
+                "reviewed_by": "doc_003",
+                "reviewed_at": "2026-11-05T14:00:00+02:00",
+                "created_at": "2026-11-05T13:30:00+02:00",
+            },
+            "sum_pat_003_en": {
+                "summary_id": "sum_pat_003_en",
+                "patient_id": "pat_003",
+                "language": "en",
+                "summary": "ملخص السجل الطبي المبسط: المريض يعاني من الربو الشعبي الموسمي ويستخدم Salbutamol Inhaler عند اللزوم.",
+                "sections": [
+                    {
+                        "heading": "الحالات الطبية المسجلة",
+                        "text": "الربو الشعبي المزمن منذ أغسطس 2015 مع نوبات موسمية عند التعرض للغبار.",
+                    },
+                    {
+                        "heading": "الأدوية الحالية",
+                        "text": "يُستخدم بخاخ Salbutamol Inhaler بجرعة 100 ميكروجرام، بخة إلى بختين عند الشعور بضيق في التنفس.",
+                    },
+                ],
+                "model": "qwen2.5:7b",
+                "prompt_version": "summary_v1",
+                "approval_status": "approved",
+                "reviewed_by": "doc_003",
+                "reviewed_at": "2026-11-05T14:00:00+02:00",
+                "created_at": "2026-11-05T13:30:00+02:00",
+            },
+        },
+        "approvals": {},
+        "audit_log": [],
+        "briefings": {},
+        "doctors": {
+            "doc_003": {"doctor_id": "doc_003", "full_name": "د. طارق منصور التجريبي", "specialty": "الباطنة العامة"},
+            "doc_004": {"doctor_id": "doc_004", "full_name": "د. سارة التجريبية", "specialty": "أمراض القلب"},
+            "doc_005": {"doctor_id": "doc_005", "full_name": "د. أحمد حسن التجريبي", "specialty": "الغدد الصماء"},
+        },
+        "appointments": [
+            {
+                "appointment_id": "apt_0001",
+                "patient_id": "pat_001",
+                "patient_name": "أحمد محمد التجريبي",
+                "doctor_id": "doc_003",
+                "time": "09:00",
+                "reason": "متابعة ربع سنوية للسكري وضغط الدم ومراجعة جرعة Metformin HCl",
+                "status": "booked",
+            },
+            {
+                "appointment_id": "apt_0002",
+                "patient_id": "pat_002",
+                "patient_name": "مريم حسن التجريبية",
+                "doctor_id": "doc_003",
+                "time": "10:30",
+                "reason": "مراجعة نتائج تحليل الغدة الدرقية وجرعة Levothyroxine Sodium",
+                "status": "booked",
+            },
+            {
+                "appointment_id": "apt_0003",
+                "patient_id": "pat_003",
+                "patient_name": "خالد محمود التجريبي",
+                "doctor_id": "doc_003",
+                "time": "13:00",
+                "reason": "تقييم حالة الربو الشعبي وجاهزية بخاخ Salbutamol Inhaler",
+                "status": "booked",
+            },
+        ],
+    }
+
+
+_MEM_STORE: Dict[str, Any] = _INITIAL_STATE()
+
+
+def reset_memory_store() -> None:
+    global _MEM_STORE
+    _MEM_STORE = _INITIAL_STATE()
+    from repositories.clinic_store import reset_clinic_store
+    reset_clinic_store()
+
+
+def _use_postgres() -> bool:
+    mode = os.getenv("MEDASSIST_STORAGE_MODE", "auto")
+    if mode == "memory":
+        return False
+    if mode == "postgres":
+        return True
+    return bool(os.getenv("DATABASE_URL"))
+
+
+class StoreRepository:
+    """Unified repository with strict error semantics and zero silent failures."""
+
+    @staticmethod
+    def write_audit(
+        actor: str,
+        action: str,
+        workflow_id: str,
+        entity_type: Optional[str] = None,
+        entity_id: Optional[str] = None,
+        model: Optional[str] = None,
+        prompt_version: Optional[str] = None,
+    ) -> str:
+        audit_id = f"aud_{uuid.uuid4().hex[:8]}"
+        logged_at = now_cairo_iso()
+
+        if _use_postgres():
+            try:
+                with get_db_cursor() as cur:
+                    cur.execute(
+                        """
+                        INSERT INTO audit_log
+                        (audit_id, actor, action, workflow_id, entity_type, entity_id, model, prompt_version, logged_at)
+                        VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s)
+                        """,
+                        (
+                            audit_id,
+                            actor,
+                            action,
+                            workflow_id,
+                            entity_type,
+                            entity_id,
+                            model,
+                            prompt_version,
+                            logged_at,
+                        ),
+                    )
+            except Exception as exc:
+                raise AppError(503, "INTERNAL_ERROR", "Database service unavailable for audit logging") from exc
+        else:
+            _MEM_STORE["audit_log"].append(
+                {
+                    "audit_id": audit_id,
+                    "actor": actor,
+                    "action": action,
+                    "workflow_id": workflow_id,
+                    "entity_type": entity_type,
+                    "entity_id": entity_id,
+                    "model": model,
+                    "prompt_version": prompt_version,
+                    "logged_at": logged_at,
+                }
+            )
+        return audit_id
+
+    @staticmethod
+    def list_audit_logs() -> List[Dict[str, Any]]:
+        return list(_MEM_STORE["audit_log"])
+
+    @staticmethod
+    def create_patient(data: Dict[str, Any]) -> Dict[str, Any]:
+        now_str = now_cairo_iso()
+        if _use_postgres():
+            patient_id = f"pat_{uuid.uuid4().hex[:8]}"
+        else:
+            seq = len(_MEM_STORE["patients"]) + 1
+            patient_id = f"pat_{seq:03d}" if f"pat_{seq:03d}" not in _MEM_STORE["patients"] else f"pat_{uuid.uuid4().hex[:6]}"
+
+        record = {
+            "patient_id": patient_id,
+            "full_name": data["full_name"],
+            "date_of_birth": data["date_of_birth"],
+            "gender": data["gender"],
+            "phone": data.get("phone"),
+            "email": data.get("email"),
+            "language": data["language"],
+            "address": data.get("address"),
+            "created_at": now_str,
+            "updated_at": now_str,
+        }
+
+        if _use_postgres():
+            try:
+                with get_db_cursor() as cur:
+                    cur.execute(
+                        """
+                        INSERT INTO patients
+                        (patient_id, full_name, date_of_birth, gender, phone, email, language, address, created_at, updated_at)
+                        VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s)
+                        """,
+                        (
+                            record["patient_id"],
+                            record["full_name"],
+                            record["date_of_birth"],
+                            record["gender"],
+                            record["phone"],
+                            record["email"],
+                            record["language"],
+                            record["address"],
+                            record["created_at"],
+                            record["updated_at"],
+                        ),
+                    )
+            except Exception as exc:
+                print(f"[store] DB error: {exc!r}")
+                raise AppError(503, "INTERNAL_ERROR", "Database service unavailable") from exc
+        else:
+            _MEM_STORE["patients"][patient_id] = copy.deepcopy(record)
+            _MEM_STORE["medical_history"][patient_id] = []
+            _MEM_STORE["medications"][patient_id] = []
+            _MEM_STORE["visits"][patient_id] = []
+
+        return record
+
+    @staticmethod
+    def list_patients(search: Optional[str] = None, limit: int = 50) -> Dict[str, Any]:
+        if _use_postgres():
+            try:
+                with get_db_cursor() as cur:
+                    if search:
+                        cur.execute(
+                            """
+                            SELECT patient_id, full_name, TO_CHAR(date_of_birth, 'YYYY-MM-DD') AS date_of_birth,
+                                   gender, phone, email, language, address, created_at, updated_at
+                            FROM patients WHERE full_name ILIKE %s OR patient_id ILIKE %s
+                            ORDER BY created_at DESC LIMIT %s
+                            """,
+                            (f"%{search}%", f"%{search}%", limit),
+                        )
+                    else:
+                        cur.execute(
+                            """
+                            SELECT patient_id, full_name, TO_CHAR(date_of_birth, 'YYYY-MM-DD') AS date_of_birth,
+                                   gender, phone, email, language, address, created_at, updated_at
+                            FROM patients ORDER BY created_at DESC LIMIT %s
+                            """,
+                            (limit,),
+                        )
+                    rows = [dict(r) for r in cur.fetchall()]
+                    return {"items": rows, "total": len(rows)}
+            except Exception as exc:
+                print(f"[store] DB error: {exc!r}")
+                raise AppError(503, "INTERNAL_ERROR", "Database service unavailable") from exc
+
+        items = list(_MEM_STORE["patients"].values())
+        if search:
+            q = search.strip().lower()
+            items = [
+                p
+                for p in items
+                if q in p["full_name"].lower() or q in p["patient_id"].lower()
+            ]
+        items.sort(key=lambda x: x["created_at"], reverse=True)
+        sliced = [copy.deepcopy(p) for p in items[:limit]]
+        return {"items": sliced, "total": len(sliced)}
+
+    @staticmethod
+    def get_patient(patient_id: str) -> Dict[str, Any]:
+        if _use_postgres():
+            try:
+                with get_db_cursor() as cur:
+                    cur.execute(
+                        """
+                        SELECT patient_id, full_name, TO_CHAR(date_of_birth, 'YYYY-MM-DD') AS date_of_birth,
+                               gender, phone, email, language, address, created_at, updated_at
+                        FROM patients WHERE patient_id = %s
+                        """,
+                        (patient_id,),
+                    )
+                    pat = cur.fetchone()
+                    if not pat:
+                        raise AppError(404, "PATIENT_NOT_FOUND", f"Patient '{patient_id}' not found")
+                    res = dict(pat)
+                    cur.execute(
+                        "SELECT condition, TO_CHAR(diagnosed_on, 'YYYY-MM-DD') AS diagnosed_on, status, notes FROM medical_history WHERE patient_id = %s",
+                        (patient_id,),
+                    )
+                    res["medical_history"] = [dict(r) for r in cur.fetchall()]
+                    cur.execute(
+                        "SELECT name, dose, frequency, TO_CHAR(since, 'YYYY-MM-DD') AS since, instructions FROM medications WHERE patient_id = %s",
+                        (patient_id,),
+                    )
+                    res["medications"] = [dict(r) for r in cur.fetchall()]
+                    cur.execute(
+                        "SELECT visit_id, doctor_id, visited_at, reason, summary_text, approval_status FROM visits WHERE patient_id = %s ORDER BY visited_at DESC",
+                        (patient_id,),
+                    )
+                    res["visits"] = [dict(r) for r in cur.fetchall()]
+                    return res
+            except AppError:
+                raise
+            except Exception as exc:
+                print(f"[store] DB error: {exc!r}")
+                raise AppError(503, "INTERNAL_ERROR", "Database service unavailable") from exc
+
+        pat = _MEM_STORE["patients"].get(patient_id)
+        if not pat:
+            raise AppError(404, "PATIENT_NOT_FOUND", f"Patient '{patient_id}' not found")
+
+        result = copy.deepcopy(pat)
+        result["medical_history"] = copy.deepcopy(_MEM_STORE["medical_history"].get(patient_id, []))
+        result["medications"] = copy.deepcopy(_MEM_STORE["medications"].get(patient_id, []))
+        result["visits"] = copy.deepcopy(_MEM_STORE["visits"].get(patient_id, []))
+        return result
+
+    @staticmethod
+    def save_patient_summary(
+        patient_id: str,
+        language: str,
+        summary_text: str,
+        sections: List[Dict[str, str]],
+        model: str,
+        prompt_version: str,
+    ) -> Dict[str, Any]:
+        summary_id = f"sum_{patient_id}_{language}_{uuid.uuid4().hex[:6]}"
+        now_str = now_cairo_iso()
+        record = {
+            "summary_id": summary_id,
+            "patient_id": patient_id,
+            "language": language,
+            "summary": summary_text,
+            "sections": sections,
+            "model": model,
+            "prompt_version": prompt_version,
+            "approval_status": "draft",
+            "reviewed_by": None,
+            "reviewed_at": None,
+            "created_at": now_str,
+        }
+
+        if _use_postgres():
+            try:
+                with get_db_cursor() as cur:
+                    cur.execute(
+                        """
+                        INSERT INTO patient_summaries
+                        (summary_id, patient_id, language, summary, sections, model, prompt_version, approval_status, created_at)
+                        VALUES (%s, %s, %s, %s, %s, %s, %s, 'draft', %s)
+                        """,
+                        (
+                            summary_id,
+                            patient_id,
+                            language,
+                            summary_text,
+                            json.dumps(sections),
+                            model,
+                            prompt_version,
+                            now_str,
+                        ),
+                    )
+            except Exception as exc:
+                print(f"[store] DB error: {exc!r}")
+                raise AppError(503, "INTERNAL_ERROR", "Database service unavailable") from exc
+        else:
+            _MEM_STORE["summaries"][summary_id] = copy.deepcopy(record)
+
+        return record
+
+    @staticmethod
+    def get_latest_summary(patient_id: str, language: str) -> Optional[Dict[str, Any]]:
+        if _use_postgres():
+            try:
+                with get_db_cursor() as cur:
+                    cur.execute(
+                        """
+                        SELECT summary_id, patient_id, language, summary, sections, model, prompt_version,
+                               approval_status, reviewed_by, reviewed_at, created_at
+                        FROM patient_summaries
+                        WHERE patient_id = %s AND language = %s
+                        ORDER BY created_at DESC LIMIT 1
+                        """,
+                        (patient_id, language),
+                    )
+                    row = cur.fetchone()
+                    return dict(row) if row else None
+            except Exception as exc:
+                print(f"[store] DB error: {exc!r}")
+                raise AppError(503, "INTERNAL_ERROR", "Database service unavailable") from exc
+
+        candidates = [
+            s
+            for s in _MEM_STORE["summaries"].values()
+            if s["patient_id"] == patient_id and s["language"] == language
+        ]
+        if not candidates:
+            return None
+        candidates.sort(key=lambda x: x["created_at"], reverse=True)
+        return copy.deepcopy(candidates[0])
+
+    @staticmethod
+    def record_approval(
+        entity_type: str,
+        entity_id: str,
+        decision: str,
+        reviewer_id: str,
+        edited_fields: Optional[Dict[str, Any]] = None,
+        reason: Optional[str] = None,
+    ) -> Dict[str, Any]:
+        review_status = "approved" if decision in ("approve", "edit") else "rejected"
+        now_str = now_cairo_iso()
+        key = f"{entity_type}:{entity_id}"
+
+        if _use_postgres():
+            try:
+                with get_db_cursor() as cur:
+                    cur.execute(
+                        "SELECT approval_id FROM approvals WHERE entity_type = %s AND entity_id = %s",
+                        (entity_type, entity_id),
+                    )
+                    if cur.fetchone():
+                        raise AppError(409, "ALREADY_REVIEWED", f"{entity_type} '{entity_id}' has already been reviewed")
+
+                    cur.execute(
+                        """
+                        INSERT INTO approvals
+                        (approval_id, entity_type, entity_id, review_status, reviewer_id, reason, edited_fields, reviewed_at)
+                        VALUES (%s, %s, %s, %s, %s, %s, %s, %s)
+                        """,
+                        (
+                            f"app_{uuid.uuid4().hex[:8]}",
+                            entity_type,
+                            entity_id,
+                            review_status,
+                            reviewer_id,
+                            reason,
+                            json.dumps(edited_fields) if edited_fields else None,
+                            now_str,
+                        ),
+                    )
+                    if entity_type == "patient_summary":
+                        if edited_fields and "summary" in edited_fields:
+                            cur.execute(
+                                """
+                                UPDATE patient_summaries
+                                SET summary = %s, approval_status = %s, reviewed_by = %s, reviewed_at = %s
+                                WHERE summary_id = %s
+                                """,
+                                (edited_fields["summary"], review_status, reviewer_id, now_str, entity_id),
+                            )
+                        else:
+                            cur.execute(
+                                """
+                                UPDATE patient_summaries
+                                SET approval_status = %s, reviewed_by = %s, reviewed_at = %s
+                                WHERE summary_id = %s
+                                """,
+                                (review_status, reviewer_id, now_str, entity_id),
+                            )
+            except AppError:
+                raise
+            except Exception as exc:
+                pgcode = getattr(exc, "pgcode", None)
+                if pgcode == "23503":
+                    raise AppError(404, "ENTITY_NOT_FOUND", str(exc).splitlines()[0]) from exc
+                if pgcode == "23505":
+                    raise AppError(409, "ALREADY_REVIEWED", f"{entity_type} '{entity_id}' has already been reviewed") from exc
+                if pgcode == "23514":
+                    raise AppError(400, "INVALID_INPUT", str(exc).splitlines()[0]) from exc
+                raise AppError(503, "INTERNAL_ERROR", "Database service unavailable") from exc
+        else:
+            if key in _MEM_STORE["approvals"]:
+                raise AppError(409, "ALREADY_REVIEWED", f"{entity_type} '{entity_id}' has already been reviewed")
+
+            if entity_type == "patient_summary":
+                target = _MEM_STORE["summaries"].get(entity_id)
+                if not target:
+                    raise AppError(404, "ENTITY_NOT_FOUND", f"Summary '{entity_id}' not found")
+                if target["approval_status"] != "draft":
+                    raise AppError(409, "ALREADY_REVIEWED", f"Summary '{entity_id}' has already been reviewed")
+                if edited_fields:
+                    if "summary" in edited_fields and isinstance(edited_fields["summary"], str):
+                        target["summary"] = edited_fields["summary"]
+                    if "sections" in edited_fields and isinstance(edited_fields["sections"], list):
+                        target["sections"] = edited_fields["sections"]
+                target["approval_status"] = review_status
+                target["reviewed_by"] = reviewer_id
+                target["reviewed_at"] = now_str
+
+            _MEM_STORE["approvals"][key] = {
+                "entity_type": entity_type,
+                "entity_id": entity_id,
+                "review_status": review_status,
+                "reviewed_by": reviewer_id,
+                "reviewed_at": now_str,
+            }
+
+        return {
+            "entity_type": entity_type,
+            "entity_id": entity_id,
+            "review_status": review_status,
+            "reviewed_by": reviewer_id,
+            "reviewed_at": now_str,
+        }
+
+    @staticmethod
+    def get_doctor_briefing_facts(doctor_id: str) -> Dict[str, Any]:
+        doctor = _MEM_STORE["doctors"].get(doctor_id)
+        if not doctor:
+            raise AppError(404, "DOCTOR_NOT_FOUND", f"Doctor '{doctor_id}' not found")
+
+        apts = [
+            copy.deepcopy(a)
+            for a in _MEM_STORE["appointments"]
+            if a["doctor_id"] == doctor_id and a["status"] == "booked"
+        ]
+        pending_drafts = [
+            s["summary_id"]
+            for s in _MEM_STORE["summaries"].values()
+            if s["approval_status"] == "draft"
+        ]
+        return {
+            "doctor": copy.deepcopy(doctor),
+            "appointments": apts,
+            "pending_approvals_count": len(pending_drafts),
+        }
+
+    @staticmethod
+    def save_briefing(briefing: Dict[str, Any]) -> Dict[str, Any]:
+        key = f"{briefing['doctor_id']}:{briefing['date']}"
+        _MEM_STORE["briefings"][key] = copy.deepcopy(briefing)
+        return briefing
+
+    @staticmethod
+    def get_cached_briefing(doctor_id: str, date_str: str) -> Optional[Dict[str, Any]]:
+        key = f"{doctor_id}:{date_str}"
+        found = _MEM_STORE["briefings"].get(key)
+        return copy.deepcopy(found) if found else None
+

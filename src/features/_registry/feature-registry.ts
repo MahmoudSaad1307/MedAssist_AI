@@ -1,4 +1,5 @@
 import {
+  Users,
   Calendar,
   Bell,
   ClipboardList,
@@ -9,6 +10,40 @@ import {
 import type { FeatureConfig } from './types';
 
 export const featureRegistry: FeatureConfig[] = [
+  // ── Mahmoud: Patient Data, Summarization & Daily Briefing ──
+  {
+    id: 'patients',
+    titleKey: 'nav.patients',
+    descriptionKey: 'features.patients.description',
+    icon: Users,
+    section: 'care',
+    owner: 'Mahmoud',
+    status: 'mock',
+    roles: ['patient', 'doctor', 'admin'],
+    order: 0,
+    routes: [
+      {
+        path: '',
+        index: true,
+        lazy: () => import('@/features/patients/pages/PatientsListPage'),
+      },
+      {
+        path: 'briefing',
+        roles: ['patient', 'doctor', 'admin'],
+        lazy: () => import('@/features/patients/pages/DailyBriefingPage'),
+      },
+      {
+        path: 'gateway',
+        roles: ['patient', 'doctor', 'admin'],
+        lazy: () => import('@/features/patients/pages/AutomationGatewayPage'),
+      },
+      {
+        path: ':patientId',
+        lazy: () => import('@/features/patients/pages/PatientDetailPage'),
+      },
+    ],
+  },
+
   // ── Mazen: Appointments & Care ──
   {
     id: 'appointments',

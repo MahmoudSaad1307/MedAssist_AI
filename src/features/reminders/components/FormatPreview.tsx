@@ -3,6 +3,7 @@ import type { ReminderFormat } from '../models/reminder';
 import { Pill, Volume2, CheckCircle2, Clock } from 'lucide-react';
 import { AudioPlayer } from '@/shared/ui/AudioPlayer';
 import { TranscriptView } from '@/shared/ui/TranscriptView';
+import { formatBilingualMedicineTranscript } from '@/shared/utils/bilingual-medicine';
 
 interface FormatPreviewProps {
   format: ReminderFormat;
@@ -14,10 +15,12 @@ export const FormatPreview: React.FC<FormatPreviewProps> = ({ format, language }
 
   const sampleData = {
     title: isArabic ? 'موعد جرعة المساء' : 'Evening Medication Due',
-    body: isArabic ? 'تناول قرص ديمو-دواء 10 مجم مع الماء' : 'Take Demo-Drug 10 mg with water',
+    body: isArabic
+      ? 'تناول قرص Metformin HCl بجرعة 500 مليجرام مع الماء'
+      : 'Take Metformin HCl 500 mg with water',
     transcript: isArabic
-      ? 'حان الآن موعد جرعتك المسائية. يرجى تناول قرص ديمو-دواء 10 مجم مع كوب من الماء.'
-      : 'It is time for your evening medication. Take Demo-Drug 10 milligrams with water.',
+      ? 'حان الآن موعد جرعتك المسائية. يرجى تناول قرص Metformin HCl بجرعة 500 مليجرام مع كوب من الماء.'
+      : 'It is time for your evening medication. Take Metformin HCl 500 mg with water.',
   };
 
   return (
@@ -90,8 +93,12 @@ export const FormatPreview: React.FC<FormatPreviewProps> = ({ format, language }
               <Volume2 className="h-4 w-4" />
               <span>{sampleData.title}</span>
             </div>
-            <AudioPlayer src="https://example.local/audio/sample.mp3" title={sampleData.title} />
-            <TranscriptView transcript={sampleData.transcript} />
+            <AudioPlayer
+              src="http://localhost:8000/audio/rem_preview.wav"
+              transcript={sampleData.transcript}
+              title={sampleData.title}
+            />
+            <TranscriptView transcript={formatBilingualMedicineTranscript(sampleData.transcript)} />
           </div>
         )}
       </div>

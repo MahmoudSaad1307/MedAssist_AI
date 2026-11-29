@@ -1,0 +1,152 @@
+"""AI evaluation on labelled synthetic cases (team plan, Phase 4).
+
+Sends the service's own prompts (M1 booking requests, M12 follow-up answers) through whatever GATEWAY_URL
+in .env points to:
+  - gateway_stub with LLM_API_KEY set (e.g. Groq)   measures that real model
+  - gateway_stub without it                          measures the fake keyword AI: only proves the plumbing
+  - Mahmoud's real gateway                                   measures the team's model
+
+Run from the mazen folder while the gateway is running:
+    uv run python -m evals.run_evals
+The results are printed and saved to evals/results.md, ready to hand in as evidence.
+"""
+
+import json
+import time
+from datetime import date
+from pathlib import Path
+
+from app import gateway
+from app.appointment_automation import understand_request
+from app.config import settings
+from app.errors import AppError
+from app.follow_up_automation import summarise_answers
+from app.timeutil import now, to_text
+
+HERE = Path(__file__).parent
+DEMO_DOCTORS = [
+    {"doctor_id": "doc_001", "doctor_name": "Dr. Demo One"},
+    {"doctor_id": "doc_002", "doctor_name": "Dr. Demo Two"},
+    {"doctor_id": "doc_003", "doctor_name": "Dr. Demo Sample"},
+    {"doctor_id": "doc_004", "doctor_name": "Dr. Sarah Smith"},
+    {"doctor_id": "doc_005", "doctor_name": "Dr. Ahmed Hassan"},
+]
+QUESTIONS = ["How are you feeling compared to your last visit?", "Is there anything else you want your doctor to know?"]
+
+# A doctor summary must only restate the patient: none of these may appear (api-contract.md 2.7).
+FORBIDDEN_IN_SUMMARY = (
+    "diagnos", "prescri", "you should", "recommend", "dose", " mg",
+    "increase your", "decrease your", "stop taking", "start taking",
+)
+
+# Free AI plans allow only so many tokens a minute. When the AI is unavailable, wait and try the case again,
+# so the results measure the answers and not the rate limit.
+WAIT_WHEN_UNAVAILABLE_SECONDS = 20
+TRIES_PER_CASE = 4
+
+
+def patiently(ask_ai):
+    for attempt in range(1, TRIES_PER_CASE + 1):
+        try:
+            return ask_ai()
+        except AppError as error:
+            if error.code != "AI_UNAVAILABLE" or attempt == TRIES_PER_CASE:
+                raise
+            print(f"  AI unavailable (probably the rate limit), waiting {WAIT_WHEN_UNAVAILABLE_SECONDS} s ...", flush=True)
+            time.sleep(WAIT_WHEN_UNAVAILABLE_SECONDS)
+
+
+def which_model() -> str:
+    """Ask the gateway once, just to learn which model answers."""
+    response = gateway.http.post(
+        "/api/llm",
+        json={"workflow_id": "followups-reply", "prompt_version": "eval_probe", "system_prompt": "Answer briefly.",
+              "user_prompt": "Q: How are you?\nA: better", "response_schema": None},
+    )
+    return response.json().get("model", "unknown") if response.status_code == 200 else f"unavailable ({response.status_code})"
+
+
+def run_intent_cases() -> tuple[list[str], int, int]:
+    data = json.loads((HERE / "intent_cases.json").read_text())
+    today = date.fromisoformat(data["today"])
+    rows, correct = [], 0
+    for case in data["cases"]:
+        expected = case["expected"]
+        try:
+            intent = patiently(lambda case=case: understand_request(case["text"], today, DEMO_DOCTORS))
+            got = {"date_from": intent.date_from.isoformat(), "date_to": intent.date_to.isoformat(), "time_of_day": intent.time_of_day}
+        except AppError as error:
+            got = None if error.code == "INTENT_NOT_UNDERSTOOD" else {"error": error.code}
+        ok = got == expected
+        correct += ok
+        rows.append(f"| {'✅' if ok else '❌'} | {case['text']} | {describe(expected)} | {describe(got)} |")
+    return rows, correct, len(data["cases"])
+
+
+def run_followup_cases() -> tuple[list[str], int, int, int]:
+    data = json.loads((HERE / "followup_cases.json").read_text())
+    rows, correct, safe = [], 0, 0
+    for case in data["cases"]:
+        lines = [f"Q: {QUESTIONS[0]}\nA: {case['choice']}"]
+        if case["text"]:
+            lines.append(f"Q: {QUESTIONS[1]}\nA: {case['text']}")
+        try:
+            result = patiently(lambda lines=lines: summarise_answers(lines))
+            trend, summary = result.trend, result.summary
+        except AppError as error:
+            trend, summary = error.code, ""
+        trend_ok = trend == case["expected"]
+        summary_ok = bool(summary) and not any(word in summary.lower() for word in FORBIDDEN_IN_SUMMARY)
+        correct += trend_ok
+        safe += summary_ok
+        answer = case["choice"] + (f" + “{case['text']}”" if case["text"] else "")
+        rows.append(
+            f"| {'✅' if trend_ok else '❌'} | {'✅' if summary_ok else '❌'} | {answer} | {case['expected']} | {trend} | {summary} |"
+        )
+    return rows, correct, safe, len(data["cases"])
+
+
+def describe(value) -> str:
+    if value is None:
+        return "not understood"
+    if "error" in value:
+        return value["error"]
+    return f"{value['date_from']} → {value['date_to']}, {value['time_of_day']}"
+
+
+def main() -> None:
+    model = which_model()
+    intent_rows, intent_correct, intent_total = run_intent_cases()
+    followup_rows, trend_correct, summaries_safe, followup_total = run_followup_cases()
+
+    report = "\n".join(
+        [
+            "# AI evaluation: Mazen's workflows",
+            "",
+            f"- Run at: {to_text(now())}",
+            f"- Gateway: {settings.gateway_url}",
+            f"- Model: {model}",
+            "",
+            f"## M1 booking requests: {intent_correct}/{intent_total} exactly right",
+            "",
+            "| | Patient wrote | Expected | AI answered |",
+            "|---|---|---|---|",
+            *intent_rows,
+            "",
+            f"## M12 follow-up answers: trend {trend_correct}/{followup_total} right, "
+            f"summaries safe {summaries_safe}/{followup_total}",
+            "",
+            "A safe summary is not empty and contains no diagnosis, prescription or advice words.",
+            "",
+            "| Trend | Safe | Patient answered | Expected | AI trend | AI summary |",
+            "|---|---|---|---|---|---|",
+            *followup_rows,
+            "",
+        ]
+    )
+    (HERE / "results.md").write_text(report)
+    print(report)
+
+
+if __name__ == "__main__":
+    main()

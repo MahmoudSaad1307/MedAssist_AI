@@ -112,7 +112,10 @@ class FollowupsMockApi implements FollowupsApi {
     return {
       followup_id: req.followup_id,
       status: 'answered',
-      received_at: new Date().toISOString(),
+      confirmation_message:
+        req.language === 'ar'
+          ? 'شكراً لك. سيراجع طبيبك إجاباتك.'
+          : 'Thank you. Your doctor will review your answers.',
     };
   }
 
@@ -129,7 +132,7 @@ class FollowupsMockApi implements FollowupsApi {
     items.sort((a, b) => {
       if (a.flagged && !b.flagged) return -1;
       if (!a.flagged && b.flagged) return 1;
-      return new Date(b.answered_at).getTime() - new Date(a.answered_at).getTime();
+      return new Date(b.answered_at ?? 0).getTime() - new Date(a.answered_at ?? 0).getTime();
     });
 
     if (req.limit && req.limit > 0) {

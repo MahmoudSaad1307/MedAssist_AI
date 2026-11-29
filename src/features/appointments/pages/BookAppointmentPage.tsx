@@ -1,5 +1,5 @@
 import React, { useState } from 'react';
-import { Link } from 'react-router-dom';
+import { Link, useSearchParams } from 'react-router-dom';
 import { ArrowLeft } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
 import ScrollAnimation from '@/shared/ui/ScrollAnimation';
@@ -23,6 +23,8 @@ import type {
 const BookAppointmentPage: React.FC = () => {
   const { i18n } = useTranslation('common');
   const isAr = i18n.language === 'ar';
+  const [searchParams] = useSearchParams();
+  const preselectedDoctorId = searchParams.get('doctor');
   const [currentStep, setCurrentStep] = useState(0);
 
   const bookingSteps: StepItem[] = isAr
@@ -51,7 +53,7 @@ const BookAppointmentPage: React.FC = () => {
     doctor_id: string | null;
     time_of_day: TimeOfDay;
   }>({
-    doctor_id: null,
+    doctor_id: preselectedDoctorId,
     time_of_day: 'any',
   });
 
@@ -70,10 +72,14 @@ const BookAppointmentPage: React.FC = () => {
   const handleIntentParsed = (result: ParseIntentResponse, input: string) => {
     setParsedData(result);
     setRawText(input);
-    setConfirmedIntent(result.intent);
+    const mergedIntent = {
+      ...result.intent,
+      doctor_id: result.intent.doctor_id ?? preselectedDoctorId,
+    };
+    setConfirmedIntent(mergedIntent);
     setSlotFilters({
-      doctor_id: result.intent.doctor_id,
-      time_of_day: result.intent.time_of_day,
+      doctor_id: mergedIntent.doctor_id,
+      time_of_day: mergedIntent.time_of_day,
     });
     setCurrentStep(1);
   };

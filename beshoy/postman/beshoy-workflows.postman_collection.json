@@ -1,0 +1,1218 @@
+{
+  "info": {
+    "name": "Beshoy — Symptoms, Notes & Cloud STT",
+    "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json",
+    "description": "Direct n8n production webhooks. Install the included transcription node, bind credentials, set audio_url to a synthetic audio object on MEDASSIST_AUDIO_BASE_URL, then activate. Gateway routes are not changed by this contribution. AI example wording is illustrative."
+  },
+  "variable": [
+    {
+      "key": "n8n_url",
+      "value": "http://localhost:5678"
+    },
+    {
+      "key": "medassist_key",
+      "value": ""
+    },
+    {
+      "key": "audio_url",
+      "value": "https://YOUR-AUDIO-HOST/audio/synthetic.wav"
+    }
+  ],
+  "item": [
+    {
+      "name": "transcribe → /api/transcribe",
+      "item": [
+        {
+          "name": "English success",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              },
+              {
+                "key": "X-MedAssist-Key",
+                "value": "{{medassist_key}}"
+              }
+            ],
+            "url": "{{n8n_url}}/webhook/transcribe",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"audio_url\": \"{{audio_url}}\",\n  \"language\": \"en\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Expected status', () => pm.response.to.have.status(200));",
+                  "pm.test('Single JSON object', () => { const b=pm.response.json(); pm.expect(b).to.be.an('object'); pm.expect(Array.isArray(b)).to.eql(false); });"
+                ]
+              }
+            }
+          ],
+          "response": [
+            {
+              "name": "Example success (synthetic, AI wording may vary)",
+              "originalRequest": {
+                "method": "POST",
+                "header": [
+                  {
+                    "key": "Content-Type",
+                    "value": "application/json"
+                  },
+                  {
+                    "key": "X-MedAssist-Key",
+                    "value": "{{medassist_key}}"
+                  }
+                ],
+                "url": "{{n8n_url}}/webhook/transcribe",
+                "body": {
+                  "mode": "raw",
+                  "raw": "{\n  \"audio_url\": \"{{audio_url}}\",\n  \"language\": \"en\"\n}",
+                  "options": {
+                    "raw": {
+                      "language": "json"
+                    }
+                  }
+                }
+              },
+              "status": "OK",
+              "code": 200,
+              "header": [
+                {
+                  "key": "Content-Type",
+                  "value": "application/json"
+                }
+              ],
+              "body": "{\n  \"transcript\": \"Synthetic transcript\",\n  \"language\": \"en\",\n  \"duration_seconds\": 3.1\n}"
+            }
+          ]
+        },
+        {
+          "name": "Arabic success",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              },
+              {
+                "key": "X-MedAssist-Key",
+                "value": "{{medassist_key}}"
+              }
+            ],
+            "url": "{{n8n_url}}/webhook/transcribe",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"audio_url\": \"{{audio_url}}\",\n  \"language\": \"ar\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Expected status', () => pm.response.to.have.status(200));",
+                  "pm.test('Single JSON object', () => { const b=pm.response.json(); pm.expect(b).to.be.an('object'); pm.expect(Array.isArray(b)).to.eql(false); });"
+                ]
+              }
+            }
+          ],
+          "response": []
+        },
+        {
+          "name": "Missing required fields",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              },
+              {
+                "key": "X-MedAssist-Key",
+                "value": "{{medassist_key}}"
+              }
+            ],
+            "url": "{{n8n_url}}/webhook/transcribe",
+            "body": {
+              "mode": "raw",
+              "raw": "{}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Expected status', () => pm.response.to.have.status(400));",
+                  "pm.test('Single JSON object', () => { const b=pm.response.json(); pm.expect(b).to.be.an('object'); pm.expect(Array.isArray(b)).to.eql(false); });",
+                  "pm.test('Contract error', () => { pm.expect(Object.keys(pm.response.json()).sort()).to.eql(['code','error']); });"
+                ]
+              }
+            }
+          ],
+          "response": []
+        },
+        {
+          "name": "Unsupported language",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              },
+              {
+                "key": "X-MedAssist-Key",
+                "value": "{{medassist_key}}"
+              }
+            ],
+            "url": "{{n8n_url}}/webhook/transcribe",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"audio_url\": \"{{audio_url}}\",\n  \"language\": \"fr\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Expected status', () => pm.response.to.have.status(400));",
+                  "pm.test('Single JSON object', () => { const b=pm.response.json(); pm.expect(b).to.be.an('object'); pm.expect(Array.isArray(b)).to.eql(false); });",
+                  "pm.test('Contract error', () => { pm.expect(Object.keys(pm.response.json()).sort()).to.eql(['code','error']); });"
+                ]
+              }
+            }
+          ],
+          "response": []
+        },
+        {
+          "name": "Unexpected extra field",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              },
+              {
+                "key": "X-MedAssist-Key",
+                "value": "{{medassist_key}}"
+              }
+            ],
+            "url": "{{n8n_url}}/webhook/transcribe",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"audio_url\": \"{{audio_url}}\",\n  \"language\": \"en\",\n  \"extra\": true\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Expected status', () => pm.response.to.have.status(400));",
+                  "pm.test('Single JSON object', () => { const b=pm.response.json(); pm.expect(b).to.be.an('object'); pm.expect(Array.isArray(b)).to.eql(false); });",
+                  "pm.test('Contract error', () => { pm.expect(Object.keys(pm.response.json()).sort()).to.eql(['code','error']); });"
+                ]
+              }
+            }
+          ],
+          "response": []
+        }
+      ]
+    },
+    {
+      "name": "symptoms-extract → /api/symptoms/extract",
+      "item": [
+        {
+          "name": "English success",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              },
+              {
+                "key": "X-MedAssist-Key",
+                "value": "{{medassist_key}}"
+              }
+            ],
+            "url": "{{n8n_url}}/webhook/symptoms-extract",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"patient_id\": \"pat_001\",\n  \"visit_id\": null,\n  \"text\": \"mild headache for 2 days\",\n  \"language\": \"en\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Expected status', () => pm.response.to.have.status(200));",
+                  "pm.test('Single JSON object', () => { const b=pm.response.json(); pm.expect(b).to.be.an('object'); pm.expect(Array.isArray(b)).to.eql(false); });"
+                ]
+              }
+            }
+          ],
+          "response": [
+            {
+              "name": "Example success (synthetic, AI wording may vary)",
+              "originalRequest": {
+                "method": "POST",
+                "header": [
+                  {
+                    "key": "Content-Type",
+                    "value": "application/json"
+                  },
+                  {
+                    "key": "X-MedAssist-Key",
+                    "value": "{{medassist_key}}"
+                  }
+                ],
+                "url": "{{n8n_url}}/webhook/symptoms-extract",
+                "body": {
+                  "mode": "raw",
+                  "raw": "{\n  \"patient_id\": \"pat_001\",\n  \"visit_id\": null,\n  \"text\": \"mild headache for 2 days\",\n  \"language\": \"en\"\n}",
+                  "options": {
+                    "raw": {
+                      "language": "json"
+                    }
+                  }
+                }
+              },
+              "status": "OK",
+              "code": 200,
+              "header": [
+                {
+                  "key": "Content-Type",
+                  "value": "application/json"
+                }
+              ],
+              "body": "{\n  \"patient_id\": \"pat_001\",\n  \"visit_id\": null,\n  \"symptoms\": [\n    {\n      \"symptom\": \"headache\",\n      \"duration\": \"2 days\",\n      \"severity\": \"mild\",\n      \"pattern\": null\n    }\n  ],\n  \"missing_information\": [\n    \"onset\",\n    \"medications\",\n    \"allergies\"\n  ],\n  \"questions\": [\n    \"When did the symptoms begin?\",\n    \"What medicines are you currently taking, if any?\",\n    \"Do you have any known allergies?\"\n  ],\n  \"requires_clinician_review\": true\n}"
+            }
+          ]
+        },
+        {
+          "name": "Arabic success",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              },
+              {
+                "key": "X-MedAssist-Key",
+                "value": "{{medassist_key}}"
+              }
+            ],
+            "url": "{{n8n_url}}/webhook/symptoms-extract",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"patient_id\": \"pat_001\",\n  \"visit_id\": null,\n  \"text\": \"صداع خفيف منذ يومين\",\n  \"language\": \"ar\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Expected status', () => pm.response.to.have.status(200));",
+                  "pm.test('Single JSON object', () => { const b=pm.response.json(); pm.expect(b).to.be.an('object'); pm.expect(Array.isArray(b)).to.eql(false); });"
+                ]
+              }
+            }
+          ],
+          "response": []
+        },
+        {
+          "name": "Missing required fields",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              },
+              {
+                "key": "X-MedAssist-Key",
+                "value": "{{medassist_key}}"
+              }
+            ],
+            "url": "{{n8n_url}}/webhook/symptoms-extract",
+            "body": {
+              "mode": "raw",
+              "raw": "{}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Expected status', () => pm.response.to.have.status(400));",
+                  "pm.test('Single JSON object', () => { const b=pm.response.json(); pm.expect(b).to.be.an('object'); pm.expect(Array.isArray(b)).to.eql(false); });",
+                  "pm.test('Contract error', () => { pm.expect(Object.keys(pm.response.json()).sort()).to.eql(['code','error']); });"
+                ]
+              }
+            }
+          ],
+          "response": []
+        },
+        {
+          "name": "Unsupported language",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              },
+              {
+                "key": "X-MedAssist-Key",
+                "value": "{{medassist_key}}"
+              }
+            ],
+            "url": "{{n8n_url}}/webhook/symptoms-extract",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"patient_id\": \"pat_001\",\n  \"visit_id\": null,\n  \"text\": \"mild headache for 2 days\",\n  \"language\": \"fr\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Expected status', () => pm.response.to.have.status(400));",
+                  "pm.test('Single JSON object', () => { const b=pm.response.json(); pm.expect(b).to.be.an('object'); pm.expect(Array.isArray(b)).to.eql(false); });",
+                  "pm.test('Contract error', () => { pm.expect(Object.keys(pm.response.json()).sort()).to.eql(['code','error']); });"
+                ]
+              }
+            }
+          ],
+          "response": []
+        },
+        {
+          "name": "Unexpected extra field",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              },
+              {
+                "key": "X-MedAssist-Key",
+                "value": "{{medassist_key}}"
+              }
+            ],
+            "url": "{{n8n_url}}/webhook/symptoms-extract",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"patient_id\": \"pat_001\",\n  \"visit_id\": null,\n  \"text\": \"mild headache for 2 days\",\n  \"language\": \"en\",\n  \"extra\": true\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Expected status', () => pm.response.to.have.status(400));",
+                  "pm.test('Single JSON object', () => { const b=pm.response.json(); pm.expect(b).to.be.an('object'); pm.expect(Array.isArray(b)).to.eql(false); });",
+                  "pm.test('Contract error', () => { pm.expect(Object.keys(pm.response.json()).sort()).to.eql(['code','error']); });"
+                ]
+              }
+            }
+          ],
+          "response": []
+        }
+      ]
+    },
+    {
+      "name": "symptoms-confirm → /api/symptoms/confirm",
+      "item": [
+        {
+          "name": "English success",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              },
+              {
+                "key": "X-MedAssist-Key",
+                "value": "{{medassist_key}}"
+              }
+            ],
+            "url": "{{n8n_url}}/webhook/symptoms-confirm",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"patient_id\": \"pat_001\",\n  \"visit_id\": \"visit_0042\",\n  \"confirmed_symptoms\": [\n    {\n      \"symptom\": \"headache\",\n      \"duration\": \"2 days\",\n      \"severity\": \"mild\",\n      \"pattern\": null\n    }\n  ],\n  \"raw_text\": \"mild headache for 2 days\",\n  \"language\": \"en\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Expected status', () => pm.response.to.have.status(201));",
+                  "pm.test('Single JSON object', () => { const b=pm.response.json(); pm.expect(b).to.be.an('object'); pm.expect(Array.isArray(b)).to.eql(false); });"
+                ]
+              }
+            }
+          ],
+          "response": [
+            {
+              "name": "Example success (synthetic, AI wording may vary)",
+              "originalRequest": {
+                "method": "POST",
+                "header": [
+                  {
+                    "key": "Content-Type",
+                    "value": "application/json"
+                  },
+                  {
+                    "key": "X-MedAssist-Key",
+                    "value": "{{medassist_key}}"
+                  }
+                ],
+                "url": "{{n8n_url}}/webhook/symptoms-confirm",
+                "body": {
+                  "mode": "raw",
+                  "raw": "{\n  \"patient_id\": \"pat_001\",\n  \"visit_id\": \"visit_0042\",\n  \"confirmed_symptoms\": [\n    {\n      \"symptom\": \"headache\",\n      \"duration\": \"2 days\",\n      \"severity\": \"mild\",\n      \"pattern\": null\n    }\n  ],\n  \"raw_text\": \"mild headache for 2 days\",\n  \"language\": \"en\"\n}",
+                  "options": {
+                    "raw": {
+                      "language": "json"
+                    }
+                  }
+                }
+              },
+              "status": "Created",
+              "code": 201,
+              "header": [
+                {
+                  "key": "Content-Type",
+                  "value": "application/json"
+                }
+              ],
+              "body": "{\n  \"analysis_id\": \"ana_example\",\n  \"status\": \"draft\",\n  \"flagged\": false,\n  \"confirmation_message\": \"Your report was saved as a draft. Your doctor will review it.\"\n}"
+            }
+          ]
+        },
+        {
+          "name": "Arabic success",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              },
+              {
+                "key": "X-MedAssist-Key",
+                "value": "{{medassist_key}}"
+              }
+            ],
+            "url": "{{n8n_url}}/webhook/symptoms-confirm",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"patient_id\": \"pat_001\",\n  \"visit_id\": \"visit_0042\",\n  \"confirmed_symptoms\": [\n    {\n      \"symptom\": \"صداع\",\n      \"duration\": \"يومين\",\n      \"severity\": \"خفيف\",\n      \"pattern\": null\n    }\n  ],\n  \"raw_text\": \"صداع خفيف منذ يومين\",\n  \"language\": \"ar\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Expected status', () => pm.response.to.have.status(201));",
+                  "pm.test('Single JSON object', () => { const b=pm.response.json(); pm.expect(b).to.be.an('object'); pm.expect(Array.isArray(b)).to.eql(false); });"
+                ]
+              }
+            }
+          ],
+          "response": []
+        },
+        {
+          "name": "Missing required fields",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              },
+              {
+                "key": "X-MedAssist-Key",
+                "value": "{{medassist_key}}"
+              }
+            ],
+            "url": "{{n8n_url}}/webhook/symptoms-confirm",
+            "body": {
+              "mode": "raw",
+              "raw": "{}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Expected status', () => pm.response.to.have.status(400));",
+                  "pm.test('Single JSON object', () => { const b=pm.response.json(); pm.expect(b).to.be.an('object'); pm.expect(Array.isArray(b)).to.eql(false); });",
+                  "pm.test('Contract error', () => { pm.expect(Object.keys(pm.response.json()).sort()).to.eql(['code','error']); });"
+                ]
+              }
+            }
+          ],
+          "response": []
+        },
+        {
+          "name": "Unsupported language",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              },
+              {
+                "key": "X-MedAssist-Key",
+                "value": "{{medassist_key}}"
+              }
+            ],
+            "url": "{{n8n_url}}/webhook/symptoms-confirm",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"patient_id\": \"pat_001\",\n  \"visit_id\": \"visit_0042\",\n  \"confirmed_symptoms\": [\n    {\n      \"symptom\": \"headache\",\n      \"duration\": \"2 days\",\n      \"severity\": \"mild\",\n      \"pattern\": null\n    }\n  ],\n  \"raw_text\": \"mild headache for 2 days\",\n  \"language\": \"fr\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Expected status', () => pm.response.to.have.status(400));",
+                  "pm.test('Single JSON object', () => { const b=pm.response.json(); pm.expect(b).to.be.an('object'); pm.expect(Array.isArray(b)).to.eql(false); });",
+                  "pm.test('Contract error', () => { pm.expect(Object.keys(pm.response.json()).sort()).to.eql(['code','error']); });"
+                ]
+              }
+            }
+          ],
+          "response": []
+        },
+        {
+          "name": "Unexpected extra field",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              },
+              {
+                "key": "X-MedAssist-Key",
+                "value": "{{medassist_key}}"
+              }
+            ],
+            "url": "{{n8n_url}}/webhook/symptoms-confirm",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"patient_id\": \"pat_001\",\n  \"visit_id\": \"visit_0042\",\n  \"confirmed_symptoms\": [\n    {\n      \"symptom\": \"headache\",\n      \"duration\": \"2 days\",\n      \"severity\": \"mild\",\n      \"pattern\": null\n    }\n  ],\n  \"raw_text\": \"mild headache for 2 days\",\n  \"language\": \"en\",\n  \"extra\": true\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Expected status', () => pm.response.to.have.status(400));",
+                  "pm.test('Single JSON object', () => { const b=pm.response.json(); pm.expect(b).to.be.an('object'); pm.expect(Array.isArray(b)).to.eql(false); });",
+                  "pm.test('Contract error', () => { pm.expect(Object.keys(pm.response.json()).sort()).to.eql(['code','error']); });"
+                ]
+              }
+            }
+          ],
+          "response": []
+        }
+      ]
+    },
+    {
+      "name": "notes-generate → /api/notes/generate",
+      "item": [
+        {
+          "name": "English success",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              },
+              {
+                "key": "X-MedAssist-Key",
+                "value": "{{medassist_key}}"
+              }
+            ],
+            "url": "{{n8n_url}}/webhook/notes-generate",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"doctor_id\": \"doc_003\",\n  \"patient_id\": \"pat_001\",\n  \"visit_id\": \"visit_0042\",\n  \"rough_notes\": \"Complaint: headache. History: started yesterday. Assessment: headache reported. Plan: review the documented history.\",\n  \"language\": \"en\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Expected status', () => pm.response.to.have.status(201));",
+                  "pm.test('Single JSON object', () => { const b=pm.response.json(); pm.expect(b).to.be.an('object'); pm.expect(Array.isArray(b)).to.eql(false); });"
+                ]
+              }
+            }
+          ],
+          "response": [
+            {
+              "name": "Example success (synthetic, AI wording may vary)",
+              "originalRequest": {
+                "method": "POST",
+                "header": [
+                  {
+                    "key": "Content-Type",
+                    "value": "application/json"
+                  },
+                  {
+                    "key": "X-MedAssist-Key",
+                    "value": "{{medassist_key}}"
+                  }
+                ],
+                "url": "{{n8n_url}}/webhook/notes-generate",
+                "body": {
+                  "mode": "raw",
+                  "raw": "{\n  \"doctor_id\": \"doc_003\",\n  \"patient_id\": \"pat_001\",\n  \"visit_id\": \"visit_0042\",\n  \"rough_notes\": \"Complaint: headache. History: started yesterday. Assessment: headache reported. Plan: review the documented history.\",\n  \"language\": \"en\"\n}",
+                  "options": {
+                    "raw": {
+                      "language": "json"
+                    }
+                  }
+                }
+              },
+              "status": "Created",
+              "code": 201,
+              "header": [
+                {
+                  "key": "Content-Type",
+                  "value": "application/json"
+                }
+              ],
+              "body": "{\n  \"analysis_id\": \"ana_example\",\n  \"visit_id\": \"visit_0042\",\n  \"draft_note\": {\n    \"complaint\": \"headache\",\n    \"history\": \"started yesterday\",\n    \"vitals\": \"not available in the provided record\",\n    \"assessment\": \"headache reported\",\n    \"plan\": \"review the documented history\"\n  },\n  \"review_status\": \"pending\"\n}"
+            }
+          ]
+        },
+        {
+          "name": "Arabic success",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              },
+              {
+                "key": "X-MedAssist-Key",
+                "value": "{{medassist_key}}"
+              }
+            ],
+            "url": "{{n8n_url}}/webhook/notes-generate",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"doctor_id\": \"doc_003\",\n  \"patient_id\": \"pat_001\",\n  \"visit_id\": \"visit_0042\",\n  \"rough_notes\": \"الشكوى: صداع. التاريخ: بدأ أمس. التقييم: صداع مذكور في السجل. الخطة: مراجعة التاريخ المذكور.\",\n  \"language\": \"ar\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Expected status', () => pm.response.to.have.status(201));",
+                  "pm.test('Single JSON object', () => { const b=pm.response.json(); pm.expect(b).to.be.an('object'); pm.expect(Array.isArray(b)).to.eql(false); });"
+                ]
+              }
+            }
+          ],
+          "response": []
+        },
+        {
+          "name": "Missing required fields",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              },
+              {
+                "key": "X-MedAssist-Key",
+                "value": "{{medassist_key}}"
+              }
+            ],
+            "url": "{{n8n_url}}/webhook/notes-generate",
+            "body": {
+              "mode": "raw",
+              "raw": "{}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Expected status', () => pm.response.to.have.status(400));",
+                  "pm.test('Single JSON object', () => { const b=pm.response.json(); pm.expect(b).to.be.an('object'); pm.expect(Array.isArray(b)).to.eql(false); });",
+                  "pm.test('Contract error', () => { pm.expect(Object.keys(pm.response.json()).sort()).to.eql(['code','error']); });"
+                ]
+              }
+            }
+          ],
+          "response": []
+        },
+        {
+          "name": "Unsupported language",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              },
+              {
+                "key": "X-MedAssist-Key",
+                "value": "{{medassist_key}}"
+              }
+            ],
+            "url": "{{n8n_url}}/webhook/notes-generate",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"doctor_id\": \"doc_003\",\n  \"patient_id\": \"pat_001\",\n  \"visit_id\": \"visit_0042\",\n  \"rough_notes\": \"Complaint: headache. History: started yesterday. Assessment: headache reported. Plan: review the documented history.\",\n  \"language\": \"fr\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Expected status', () => pm.response.to.have.status(400));",
+                  "pm.test('Single JSON object', () => { const b=pm.response.json(); pm.expect(b).to.be.an('object'); pm.expect(Array.isArray(b)).to.eql(false); });",
+                  "pm.test('Contract error', () => { pm.expect(Object.keys(pm.response.json()).sort()).to.eql(['code','error']); });"
+                ]
+              }
+            }
+          ],
+          "response": []
+        },
+        {
+          "name": "Unexpected extra field",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              },
+              {
+                "key": "X-MedAssist-Key",
+                "value": "{{medassist_key}}"
+              }
+            ],
+            "url": "{{n8n_url}}/webhook/notes-generate",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"doctor_id\": \"doc_003\",\n  \"patient_id\": \"pat_001\",\n  \"visit_id\": \"visit_0042\",\n  \"rough_notes\": \"Complaint: headache. History: started yesterday. Assessment: headache reported. Plan: review the documented history.\",\n  \"language\": \"en\",\n  \"extra\": true\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Expected status', () => pm.response.to.have.status(400));",
+                  "pm.test('Single JSON object', () => { const b=pm.response.json(); pm.expect(b).to.be.an('object'); pm.expect(Array.isArray(b)).to.eql(false); });",
+                  "pm.test('Contract error', () => { pm.expect(Object.keys(pm.response.json()).sort()).to.eql(['code','error']); });"
+                ]
+              }
+            }
+          ],
+          "response": []
+        }
+      ]
+    },
+    {
+      "name": "missing-info-detect → /api/missing-info",
+      "item": [
+        {
+          "name": "English success",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              },
+              {
+                "key": "X-MedAssist-Key",
+                "value": "{{medassist_key}}"
+              }
+            ],
+            "url": "{{n8n_url}}/webhook/missing-info-detect",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"patient_id\": \"pat_001\",\n  \"visit_id\": null,\n  \"symptoms\": [\n    {\n      \"symptom\": \"headache\",\n      \"duration\": \"2 days\",\n      \"severity\": \"mild\",\n      \"pattern\": null\n    }\n  ],\n  \"notes_text\": \"\",\n  \"language\": \"en\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Expected status', () => pm.response.to.have.status(200));",
+                  "pm.test('Single JSON object', () => { const b=pm.response.json(); pm.expect(b).to.be.an('object'); pm.expect(Array.isArray(b)).to.eql(false); });"
+                ]
+              }
+            }
+          ],
+          "response": [
+            {
+              "name": "Example success (synthetic, AI wording may vary)",
+              "originalRequest": {
+                "method": "POST",
+                "header": [
+                  {
+                    "key": "Content-Type",
+                    "value": "application/json"
+                  },
+                  {
+                    "key": "X-MedAssist-Key",
+                    "value": "{{medassist_key}}"
+                  }
+                ],
+                "url": "{{n8n_url}}/webhook/missing-info-detect",
+                "body": {
+                  "mode": "raw",
+                  "raw": "{\n  \"patient_id\": \"pat_001\",\n  \"visit_id\": null,\n  \"symptoms\": [\n    {\n      \"symptom\": \"headache\",\n      \"duration\": \"2 days\",\n      \"severity\": \"mild\",\n      \"pattern\": null\n    }\n  ],\n  \"notes_text\": \"\",\n  \"language\": \"en\"\n}",
+                  "options": {
+                    "raw": {
+                      "language": "json"
+                    }
+                  }
+                }
+              },
+              "status": "OK",
+              "code": 200,
+              "header": [
+                {
+                  "key": "Content-Type",
+                  "value": "application/json"
+                }
+              ],
+              "body": "{\n  \"missing_fields\": [\n    \"onset\",\n    \"medications\",\n    \"allergies\"\n  ],\n  \"questions\": [\n    \"When did the symptoms begin?\",\n    \"What medicines are you currently taking, if any?\",\n    \"Do you have any known allergies?\"\n  ],\n  \"is_complete\": false\n}"
+            }
+          ]
+        },
+        {
+          "name": "Arabic success",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              },
+              {
+                "key": "X-MedAssist-Key",
+                "value": "{{medassist_key}}"
+              }
+            ],
+            "url": "{{n8n_url}}/webhook/missing-info-detect",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"patient_id\": \"pat_001\",\n  \"visit_id\": null,\n  \"symptoms\": [\n    {\n      \"symptom\": \"headache\",\n      \"duration\": \"2 days\",\n      \"severity\": \"mild\",\n      \"pattern\": null\n    }\n  ],\n  \"notes_text\": \"\",\n  \"language\": \"ar\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Expected status', () => pm.response.to.have.status(200));",
+                  "pm.test('Single JSON object', () => { const b=pm.response.json(); pm.expect(b).to.be.an('object'); pm.expect(Array.isArray(b)).to.eql(false); });"
+                ]
+              }
+            }
+          ],
+          "response": []
+        },
+        {
+          "name": "Missing required fields",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              },
+              {
+                "key": "X-MedAssist-Key",
+                "value": "{{medassist_key}}"
+              }
+            ],
+            "url": "{{n8n_url}}/webhook/missing-info-detect",
+            "body": {
+              "mode": "raw",
+              "raw": "{}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Expected status', () => pm.response.to.have.status(400));",
+                  "pm.test('Single JSON object', () => { const b=pm.response.json(); pm.expect(b).to.be.an('object'); pm.expect(Array.isArray(b)).to.eql(false); });",
+                  "pm.test('Contract error', () => { pm.expect(Object.keys(pm.response.json()).sort()).to.eql(['code','error']); });"
+                ]
+              }
+            }
+          ],
+          "response": []
+        },
+        {
+          "name": "Unsupported language",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              },
+              {
+                "key": "X-MedAssist-Key",
+                "value": "{{medassist_key}}"
+              }
+            ],
+            "url": "{{n8n_url}}/webhook/missing-info-detect",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"patient_id\": \"pat_001\",\n  \"visit_id\": null,\n  \"symptoms\": [\n    {\n      \"symptom\": \"headache\",\n      \"duration\": \"2 days\",\n      \"severity\": \"mild\",\n      \"pattern\": null\n    }\n  ],\n  \"notes_text\": \"\",\n  \"language\": \"fr\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Expected status', () => pm.response.to.have.status(400));",
+                  "pm.test('Single JSON object', () => { const b=pm.response.json(); pm.expect(b).to.be.an('object'); pm.expect(Array.isArray(b)).to.eql(false); });",
+                  "pm.test('Contract error', () => { pm.expect(Object.keys(pm.response.json()).sort()).to.eql(['code','error']); });"
+                ]
+              }
+            }
+          ],
+          "response": []
+        },
+        {
+          "name": "Unexpected extra field",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              },
+              {
+                "key": "X-MedAssist-Key",
+                "value": "{{medassist_key}}"
+              }
+            ],
+            "url": "{{n8n_url}}/webhook/missing-info-detect",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"patient_id\": \"pat_001\",\n  \"visit_id\": null,\n  \"symptoms\": [\n    {\n      \"symptom\": \"headache\",\n      \"duration\": \"2 days\",\n      \"severity\": \"mild\",\n      \"pattern\": null\n    }\n  ],\n  \"notes_text\": \"\",\n  \"language\": \"en\",\n  \"extra\": true\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Expected status', () => pm.response.to.have.status(400));",
+                  "pm.test('Single JSON object', () => { const b=pm.response.json(); pm.expect(b).to.be.an('object'); pm.expect(Array.isArray(b)).to.eql(false); });",
+                  "pm.test('Contract error', () => { pm.expect(Object.keys(pm.response.json()).sort()).to.eql(['code','error']); });"
+                ]
+              }
+            }
+          ],
+          "response": []
+        }
+      ]
+    }
+  ]
+}

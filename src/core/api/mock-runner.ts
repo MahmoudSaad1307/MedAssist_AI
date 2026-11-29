@@ -82,8 +82,17 @@ export async function executeApiCall<TResponse>(
   const mode = devModes[endpointId] || defaultEndpointsConfig[endpointId]?.mode || 'mock';
 
   if (mode === 'real') {
-    // Call the real gateway endpoint
-    return await executeHttp();
+    checkForcedError();
+    try {
+      // Call the real gateway endpoint
+      return await executeHttp();
+    } catch (err) {
+      // If gateway is offline (status === 0 network failure), seamlessly fall back to mock
+      if (err instanceof ApiError && err.status === 0) {
+        return await executeMock();
+      }
+      throw err;
+    }
   }
 
   // Running mock mode:
