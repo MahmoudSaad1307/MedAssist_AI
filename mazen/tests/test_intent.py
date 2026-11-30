@@ -26,6 +26,11 @@ def test_next_week_morning_matches_the_contract_example(client):
         },
         "summary_text": "Mon 9 Nov to Sun 15 Nov, morning",
         "confidence": 0.9,
+        # The optional extra: no doctor was named, so the patient is asked (they may skip it).
+        "follow_up": {
+            "missing": ["doctor"],
+            "question": "Would you like a particular doctor, or is any available doctor fine?",
+        },
     }
 
 
@@ -111,3 +116,58 @@ def test_the_ai_never_sees_patient_ids_or_names(client, monkeypatch):
     parse(client, "tomorrow")
     assert "pat_001" not in prompts[0]
     assert "Demo Patient" not in prompts[0]
+
+
+# ---------- Follow-up question: ask for what the patient left out ----------
+
+
+def ai_answer(**changes):
+    answer = {"found": True, "date_from": "2026-11-05", "date_to": "2026-11-05", "time_of_day": "any",
+              "doctor_id": None, "specialty": None, "confidence": 0.9, "missing": []}
+    return lambda request: {**answer, **changes}
+
+
+def test_tomorrow_alone_asks_for_the_time_and_the_doctor(client):
+    body = parse(client, "I want to book tomorrow").json()
+    assert body["intent"]["date_from"] == "2026-11-05"
+    assert body["follow_up"] == {
+        "missing": ["time_of_day", "doctor"],
+        "question": "What time of day suits you best (morning, afternoon or evening), "
+        "and would you like a particular doctor?",
+    }
+
+
+def test_the_question_is_in_the_patients_language(client):
+    body = parse(client, "عايز احجز بكرا", language="ar").json()
+    assert body["follow_up"]["missing"] == ["time_of_day", "doctor"]
+    assert body["follow_up"]["question"] == "ما الوقت المناسب لك (صباحًا، أو بعد الظهر، أو مساءً)؟ وهل تفضّل طبيبًا معيّنًا؟"
+
+
+def test_the_request_with_the_patients_answers_needs_no_more_questions(client):
+    body = parse(client, "I want to book tomorrow. Morning, any doctor is fine").json()
+    assert body["intent"]["time_of_day"] == "morning"
+    assert body["follow_up"] is None
+
+
+def test_only_the_missing_part_is_asked_for(client, monkeypatch):
+    monkeypatch.setattr(stub, "ask_fake_ai", ai_answer(missing=["time_of_day"]))
+    assert parse(client, "tomorrow with Dr. Demo One").json()["follow_up"] == {
+        "missing": ["time_of_day"],
+        "question": "What time of day suits you best: morning, afternoon or evening?",
+    }
+
+
+def test_the_ai_cannot_ask_for_what_it_already_found(client, monkeypatch):
+    monkeypatch.setattr(
+        stub, "ask_fake_ai", ai_answer(time_of_day="morning", doctor_id="doc_001", missing=["time_of_day", "doctor"])
+    )
+    assert parse(client, "tomorrow morning with Dr. Demo One").json()["follow_up"] is None
+
+
+def test_an_ai_answer_without_the_missing_list_still_works(client, monkeypatch):
+    answer = ai_answer()(None)
+    del answer["missing"]  # e.g. a gateway prompt from before this change
+    monkeypatch.setattr(stub, "ask_fake_ai", lambda request: answer)
+    response = parse(client, "tomorrow")
+    assert response.status_code == 200
+    assert response.json()["follow_up"] is None

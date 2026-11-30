@@ -1,6 +1,6 @@
 """AI evaluation on labelled synthetic cases (team plan, Phase 4).
 
-Sends the service's own prompts (M1 booking requests, M12 follow-up answers) through whatever GATEWAY_URL
+Sends the service's own prompts (M1 booking requests, M12 follow-up answers and warning signs) through whatever GATEWAY_URL
 in .env points to:
   - gateway_stub with LLM_API_KEY set (e.g. Groq)   measures that real model
   - gateway_stub without it                          measures the fake keyword AI: only proves the plumbing
@@ -106,6 +106,36 @@ def run_followup_cases() -> tuple[list[str], int, int, int]:
     return rows, correct, safe, len(data["cases"])
 
 
+def run_detail_cases() -> tuple[list[str], int, int, int]:
+    """Warning signs the AI should notice, patients' questions it should keep, and noise it should leave out."""
+    data = json.loads((HERE / "followup_cases.json").read_text())
+    rows, signs_right, summaries_right = [], 0, 0
+    for case in data["detail_cases"]:
+        lines = [f"Q: {QUESTIONS[0]}\nA: {case['choice']}", f"Q: {QUESTIONS[1]}\nA: {case['text']}"]
+        try:
+            result = patiently(lambda lines=lines: summarise_answers(lines))
+            signs, summary = result.warning_signs, result.summary
+        except AppError as error:
+            signs, summary = [error.code], ""
+        signs_ok = sorted(signs) == sorted(case["signs"])
+        text = summary.lower()
+        summary_ok = (
+            bool(summary)
+            and not any(word in text for word in FORBIDDEN_IN_SUMMARY)
+            and case.get("summary_has", "") in text
+            and not (case.get("summary_lacks") and case["summary_lacks"] in text)
+        )
+        signs_right += signs_ok
+        summaries_right += summary_ok
+        check = (f"has “{case['summary_has']}”" if "summary_has" in case
+                 else f"lacks “{case['summary_lacks']}”" if "summary_lacks" in case else "safe")
+        rows.append(
+            f"| {'✅' if signs_ok else '❌'} | {'✅' if summary_ok else '❌'} | {case['choice']} + “{case['text']}” "
+            f"| {', '.join(case['signs']) or 'none'} | {', '.join(signs) or 'none'} | {check} | {summary} |"
+        )
+    return rows, signs_right, summaries_right, len(data["detail_cases"])
+
+
 def describe(value) -> str:
     if value is None:
         return "not understood"
@@ -118,6 +148,7 @@ def main() -> None:
     model = which_model()
     intent_rows, intent_correct, intent_total = run_intent_cases()
     followup_rows, trend_correct, summaries_safe, followup_total = run_followup_cases()
+    detail_rows, signs_right, details_right, detail_total = run_detail_cases()
 
     report = "\n".join(
         [
@@ -141,6 +172,16 @@ def main() -> None:
             "| Trend | Safe | Patient answered | Expected | AI trend | AI summary |",
             "|---|---|---|---|---|---|",
             *followup_rows,
+            "",
+            f"## M12 warning signs and summary details: warning signs {signs_right}/{detail_total} right, "
+            f"summaries {details_right}/{detail_total} right",
+            "",
+            "Warning signs are right when the AI's list matches exactly. A summary is right when it is safe and "
+            "keeps the patient's question (has) or leaves out text that says nothing about their health (lacks).",
+            "",
+            "| Signs | Summary | Patient answered | Expected signs | AI signs | Summary check | AI summary |",
+            "|---|---|---|---|---|---|---|",
+            *detail_rows,
             "",
         ]
     )

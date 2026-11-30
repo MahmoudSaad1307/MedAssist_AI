@@ -203,12 +203,15 @@ def provider_error_code(response: httpx.Response) -> str:
 
 # --- The fake AI: keyword rules, good enough for demos and tests. It is not a real model. ---
 
-TOMORROW = ("tomorrow", "بكرة", "بكره", "غدا", "غدًا", "غداً")
+TOMORROW = ("tomorrow", "بكرة", "بكره", "بكرا", "غدا", "غدًا", "غداً")
 NEXT_WEEK = ("next week", "الأسبوع الجاي", "الاسبوع الجاي", "الأسبوع القادم", "الاسبوع القادم", "الأسبوع اللي جاي")
 TODAY = ("today", "النهارده", "النهاردة", "اليوم")
 MORNING = ("morning", "الصبح", "صباح")
 AFTERNOON = ("afternoon", "بعد الظهر", "العصر")
 EVENING = ("evening", "night", "بالليل", "مساء", "المسا")
+ANY_TIME = ("any time", "anytime", "أي وقت", "اي وقت")
+# Naming a doctor, or saying any doctor is fine: either way nothing to ask.
+DOCTOR = ("doctor", "dr", "any doctor", "دكتور", "د.", "طبيب", "دكتوره", "دكتورة")
 WORSE = ("worse", "أسوأ", "اسوأ", "still", "لسه", "مازال", "pain", "ألم", "وجع")
 BETTER = ("better", "أفضل", "أحسن", "احسن", "improv")
 SAME = ("same", "كما هو", "زي ما")
@@ -251,6 +254,12 @@ def fake_intent(user_prompt: str) -> dict:
     if date_from is None and time_of_day != "any":  # a time but no date: the next 7 days
         date_from, date_to = today + timedelta(days=1), today + timedelta(days=7)
 
+    missing = []
+    if time_of_day == "any" and not contains_any(text, ANY_TIME):
+        missing.append("time_of_day")
+    if not contains_any(text, DOCTOR):
+        missing.append("doctor")
+
     found = date_from is not None
     return {
         "found": found,
@@ -260,6 +269,7 @@ def fake_intent(user_prompt: str) -> dict:
         "doctor_id": None,
         "specialty": None,
         "confidence": 0.9 if found else 0.0,
+        "missing": missing,
     }
 
 
@@ -274,7 +284,8 @@ def fake_summary(user_prompt: str) -> dict:
         trend = "same"
     else:
         trend = "unknown"
-    return {"trend": trend, "summary": ("Patient says: " + "; ".join(answers))[:300]}
+    # No warning signs here: the service's own fixed word list finds those, with or without a real AI.
+    return {"trend": trend, "summary": ("Patient says: " + "; ".join(answers))[:300], "warning_signs": []}
 
 
 class TtsRequest(BaseModel):

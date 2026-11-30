@@ -111,10 +111,24 @@ class Intent(BaseModel):
     specialty: str | None
 
 
+MissingInfo = Literal["time_of_day", "doctor"]
+
+
+class FollowUp(BaseModel):
+    """⚠ Not in the contract yet: a new optional field (a safe change, contract Part 8).
+
+    What the patient didn't tell us, and one question asking for it. The page can show the question,
+    add the patient's answer to the original text and call M1 again, or skip it and go on."""
+
+    missing: list[MissingInfo]
+    question: str
+
+
 class IntentResult(BaseModel):
     intent: Intent
     summary_text: str
     confidence: float
+    follow_up: FollowUp | None = None  # None: nothing is missing
 
 
 # ---------- Database helpers ----------
@@ -331,7 +345,7 @@ def reschedule_appointment(request: RescheduleRequest):
 
 # ---------- M1: understand a booking request (AI) ----------
 
-INTENT_PROMPT_VERSION = "intent_v1"
+INTENT_PROMPT_VERSION = "intent_v2"
 
 INTENT_SYSTEM_PROMPT = """You read a patient's request for a clinic appointment and find when they want to come.
 Rules:
@@ -342,6 +356,14 @@ Rules:
 - If the text mentions no date and no time at all, set found to false.
 - Set doctor_id only if the text names a doctor from the list, and specialty only if the text names one. Otherwise null.
 - confidence is a number from 0 to 1.
+- missing lists what the patient did not tell us, in any language or dialect:
+  - Add "time_of_day" only if the text gives no time of day and does not say any time is fine
+    (like "any time", "أي وقت", "مش فارقة").
+  - Add "doctor" only if the text names no doctor or specialty and does not say any doctor is fine
+    (like "any doctor", "no preference", "أي دكتور", "أي طبيب", "مش فارق").
+  - Otherwise use an empty list.
+  - In Arabic, "أي دكتور" and "أي وقت" are answers meaning any doctor or any time is fine, not questions.
+- The text may be a request followed by the patient's answers to our questions. Read it all as one request.
 - No diagnosis, no prescriptions, no treatment advice."""
 
 INTENT_SCHEMA = {
@@ -354,8 +376,9 @@ INTENT_SCHEMA = {
         "doctor_id": {"type": ["string", "null"]},
         "specialty": {"type": ["string", "null"]},
         "confidence": {"type": "number"},
+        "missing": {"type": "array", "items": {"type": "string", "enum": ["time_of_day", "doctor"]}},
     },
-    "required": ["found", "date_from", "date_to", "time_of_day", "doctor_id", "specialty", "confidence"],
+    "required": ["found", "date_from", "date_to", "time_of_day", "doctor_id", "specialty", "confidence", "missing"],
 }
 
 
@@ -369,6 +392,7 @@ class AiIntent(BaseModel):
     doctor_id: str | None
     specialty: str | None
     confidence: float = Field(ge=0, le=1)
+    missing: list[MissingInfo] = Field(default_factory=list)  # an older gateway may not send it
 
 
 def understand_request(text: str, today: date, doctors: list[dict]) -> AiIntent:
@@ -411,7 +435,39 @@ def parse_booking_request(request: IntentRequest):
         # Written by our code, not the AI, so the patient never sees unreviewed AI text.
         "summary_text": describe_dates(intent.date_from, intent.date_to, intent.time_of_day, request.language),
         "confidence": intent.confidence,
+        "follow_up": follow_up_for(intent, request.language),
     }
+
+
+# ---------- M1: ask for what the patient left out ----------
+
+# Written by us, not the AI, so the patient only ever sees reviewed wording.
+FOLLOW_UP_QUESTIONS = {
+    ("time_of_day",): {
+        "en": "What time of day suits you best: morning, afternoon or evening?",
+        "ar": "ما الوقت المناسب لك: صباحًا، أم بعد الظهر، أم مساءً؟",
+    },
+    ("doctor",): {
+        "en": "Would you like a particular doctor, or is any available doctor fine?",
+        "ar": "هل تفضّل طبيبًا معيّنًا، أم يناسبك أي طبيب متاح؟",
+    },
+    ("time_of_day", "doctor"): {
+        "en": "What time of day suits you best (morning, afternoon or evening), and would you like a particular doctor?",
+        "ar": "ما الوقت المناسب لك (صباحًا، أو بعد الظهر، أو مساءً)؟ وهل تفضّل طبيبًا معيّنًا؟",
+    },
+}
+
+
+def follow_up_for(intent: AiIntent, language: str) -> dict | None:
+    """Ask only for what is really still open: the AI's list is checked against what it actually found."""
+    missing = []
+    if "time_of_day" in intent.missing and intent.time_of_day == "any":
+        missing.append("time_of_day")
+    if "doctor" in intent.missing and intent.doctor_id is None and intent.specialty is None:
+        missing.append("doctor")
+    if not missing:
+        return None
+    return {"missing": missing, "question": FOLLOW_UP_QUESTIONS[tuple(missing)][language]}
 
 
 WEEKDAYS = {

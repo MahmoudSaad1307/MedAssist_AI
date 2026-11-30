@@ -45,9 +45,21 @@ Sample response (200):
     "specialty": null
   },
   "summary_text": "Mon 16 Nov to Sun 22 Nov, morning",
-  "confidence": 0.9
+  "confidence": 0.9,
+  "follow_up": {
+    "missing": ["doctor"],
+    "question": "Would you like a particular doctor, or is any available doctor fine?"
+  }
 }
 ```
+
+**⚠ `follow_up` (new optional field, not in contract v0.2 yet).** It tells the page what the patient left out
+(`time_of_day`, `doctor`, or both) and gives one question to ask, in the patient's language. It's `null` when
+nothing is missing. The AI only reports *what* is missing; the question's wording is fixed in our code, and the
+service drops anything the AI already found. The page shows the question with quick answers, adds the answer to
+the request ("I want to book tomorrow. in the morning, any available doctor is fine") and calls M1 again. An
+answer that fills in nothing ("potato") gets "Sorry, I didn't understand" and the same question again. The
+patient can skip the question at any time and go on to step 2. A page that ignores the field works exactly as before.
 
 ## M2 · `appointments-slots`
 
@@ -492,6 +504,10 @@ Tested with: pytest (tests/test_followups.py, tests/test_privacy.py) + Postman; 
 ```
 
 **Known limits:** Fixed rule first: worse (and ⚠ same) is flagged. The AI may add a flag, never remove one. If the AI is down, the answers and the flag are saved, 503 is returned, and a job adds the summary later. ⚠ Karim's alert service has no shape yet: the flagged item in M13 is the alert.
+
+**Warning signs:** the fixed rule also flags warning-sign words in the free text (typed or the checked voice transcript), in English and Arabic: chest pain, trouble breathing, bleeding, fainting, seizure, thoughts of self-harm, swelling of the face or throat, stroke signs. `flag_reason` names them, e.g. `"Patient mentions: chest pain"`. This works even when the AI is down. Words can't tell "no chest pain" from "chest pain", so the rule may flag a check-in that didn't need it, never miss one it knows. The AI also returns the signs it reads, so it can catch ones the words miss ("everything went dark and I fell" → `"AI notes a possible warning sign: fainting"`). The trend still comes from the patient's choice. ⚠ Karim must approve the word list (`WARNING_WORDS`). The patient's message is the same whether or not they were flagged, as the contract requires.
+
+**Summary details** (prompt `followup_v2`): a question or request from the patient is kept ("Patient asks whether they can go back to the gym next week."), and text that says nothing about their health ("potato", "test") is left out. Measured on the real model in `evals/results.md`.
 
 Sample request:
 

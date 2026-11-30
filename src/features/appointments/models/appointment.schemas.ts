@@ -39,10 +39,16 @@ export const ParsedIntentSchema = z.object({
   specialty: z.string().nullable(),
 });
 
+export const IntentFollowUpSchema = z.object({
+  missing: z.array(z.enum(['time_of_day', 'doctor'])),
+  question: z.string(),
+});
+
 export const ParseIntentResponseSchema = z.object({
   intent: ParsedIntentSchema,
   summary_text: z.string(),
   confidence: z.number().min(0).max(1),
+  follow_up: IntentFollowUpSchema.nullable().optional(),
 });
 
 // M2: appointments-slots

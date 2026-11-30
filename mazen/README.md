@@ -18,7 +18,7 @@ app/            the service: main.py (app + key check), errors.py (contract erro
                 code that calls the gateway), db.py, timeutil.py (+02:00), seed.py (demo slots), jobs.py
 gateway_stub/   a local stand-in for Mahmoud's gateway, for development and demos only
 sql/            01_schema.sql (all tables) and 02_seed.sql (synthetic demo data)
-tests/          165 pytest tests: every endpoint, every 6.3 error case, privacy and safety rules
+tests/          189 pytest tests: every endpoint, every 6.3 error case, privacy and safety rules
 evals/          AI evaluation: 30 labelled booking requests, 18 follow-up answers
 postman/        collection for the team's shared Postman workspace
 docs/           endpoints.md: the Part 7 handover notes, with real sample requests and responses
@@ -173,6 +173,8 @@ These are built in a reasonable way, but the contract doesn't decide them. Each 
 | 6 | Which header the gateway expects for `/api/llm`, `/api/tts`, `/api/audit` | Mahmoud | `X-MedAssist-Key` with `GATEWAY_KEY` |
 | 7 | The page doesn't send `doctor_id` to M13 | Mahmoud | The stub fills in `DEMO_DOCTOR_ID` |
 | 8 | Appointment and follow-up events for Mahmoud's briefing and Karim's timeline | Mahmoud, Karim | Nothing extra yet. They could read `appointments` and `followups` (ids only) |
+| 9 | M1's new optional `follow_up` field (a question for what the patient left out). Add it to the contract? | Mahmoud | Sent by the service and used by the booking page; `docs/endpoints.md` M1 explains it |
+| 10 | The warning-sign words that always flag a check-in (`WARNING_WORDS` in `app/follow_up_automation.py`). Is the list right? | Karim | 8 signs in English and Arabic. A match flags the check-in and names the sign in `flag_reason`; the AI can add signs the words miss |
 
 ## Known limits
 
@@ -194,7 +196,7 @@ These are built in a reasonable way, but the contract doesn't decide them. Each 
 - [x] AI output is parsed and checked against its schema; one retry, then a safe fallback
 - [x] Audit records for bookings, cancellations, reschedules and answers; AI calls are audited by the gateway
 - [x] Only synthetic data; no keys committed (`.env` is git-ignored)
-- [x] Tests for every endpoint including error cases (pytest, 165 tests), plus a Postman collection
+- [x] Tests for every endpoint including error cases (pytest, 189 tests), plus a Postman collection
 - [x] AI drafts are labelled `draft` until a doctor approves them
 - [x] Setup and demo steps documented (this file)
 - [x] AI evaluation against a real model (Groq `openai/gpt-oss-120b`): `evals/results.md`

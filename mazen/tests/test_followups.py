@@ -1,9 +1,11 @@
 """follow-up-automation: the job, M11, M12 (safety rule + AI), M13."""
 
+import logging
+
 import pytest
 
 from app import db
-from app.follow_up_automation import retry_missing_summaries
+from app.follow_up_automation import find_warning_signs, retry_missing_summaries
 from gateway_stub import main as stub
 from tests.helpers import (
     answer_checkin,
@@ -149,6 +151,91 @@ def test_the_ai_can_never_remove_the_rules_flag(client, monkeypatch):
     [item] = doctor_list(client)
     assert item["flagged"] is True
     assert item["trend"] == "worsening"
+
+
+# ---------- M12: warning signs in the patient's own words ----------
+
+
+@pytest.mark.parametrize(
+    ("text", "signs"),
+    [
+        ("Much better, but I had chest pain last night", ["chest_pain"]),
+        ("Sometimes I can’t breathe at night", ["breathing"]),  # a curly apostrophe, as phones type it
+        ("There was blood when I cough", ["bleeding"]),
+        ("I was feeling faint and passed out", ["fainting"]),
+        ("My lips and tongue swelled after the new tablets; swollen lips all day", ["allergic_reaction"]),
+        ("أحسن الحمد لله بس صدري بيوجعني بالليل", ["chest_pain"]),
+        ("أُغمي عليّ امبارح", ["fainting"]),  # vowel marks and shadda are ignored
+        ("مش قادرة اتنفس كويس", ["breathing"]),  # أ or ا, written either way
+        ("chest pain and shortness of breath", ["chest_pain", "breathing"]),
+        ("I feel fine, the rash is gone", []),
+        ("الحمد لله تمام", []),
+    ],
+)
+def test_warning_words(text, signs):
+    assert find_warning_signs([text]) == signs
+
+
+def test_a_warning_sign_flags_even_when_the_patient_feels_better(client, caplog):
+    caplog.set_level(logging.WARNING)
+    answer_checkin(client, checkin_for(client), choice="better", text="Much better, but I had chest pain last night")
+    [item] = doctor_list(client)
+    assert item["flagged"] is True
+    assert item["trend"] == "improving"  # the patient's own choice stays the trend
+    assert item["flag_reason"] == "Patient mentions: chest pain"
+    assert "Doctor alert" in caplog.text
+    assert "chest" not in caplog.text  # ids only in the log
+
+
+def test_a_warning_sign_in_arabic(client):
+    answer_checkin(client, checkin_for(client), choice="better", language="ar", text="أحسن الحمد لله بس أُغمي عليّ امبارح")
+    [item] = doctor_list(client)
+    assert item["flagged"] is True
+    assert item["flag_reason"] == "Patient mentions: fainting"
+
+
+def test_warning_signs_and_worse_are_both_named(client):
+    answer_checkin(client, checkin_for(client), choice="worse", text="Chest pain and I can't breathe well")
+    [item] = doctor_list(client)
+    assert item["flag_reason"] == "Patient mentions: chest pain, trouble breathing; Patient reports symptoms are worse"
+
+
+def test_warning_signs_flag_while_the_ai_is_down(client):
+    stub.ai_switch["down"] = True
+    response = answer_checkin(client, checkin_for(client), choice="better", text="I passed out at work")
+    assert response.status_code == 503
+    [item] = doctor_list(client)
+    assert item["flagged"] is True
+    assert item["flag_reason"] == "Patient mentions: fainting"
+
+
+def test_the_ai_can_add_a_warning_sign_the_word_list_missed(client, monkeypatch, caplog):
+    caplog.set_level(logging.WARNING)
+    # "headache" isn't a warning sign the service knows, so it is dropped instead of failing the summary.
+    ai_answer = {"trend": "improving", "summary": "Patient says they fell down.", "warning_signs": ["fainting", "headache"]}
+    monkeypatch.setattr(stub, "fake_summary", lambda prompt: ai_answer)
+    answer_checkin(client, checkin_for(client), choice="better", text="Everything went dark and I fell down")
+    [item] = doctor_list(client)
+    assert item["flagged"] is True
+    assert item["trend"] == "improving"
+    assert item["flag_reason"] == "AI notes a possible warning sign: fainting"
+    assert "Doctor alert" in caplog.text
+
+
+def test_the_ai_does_not_repeat_a_sign_the_word_list_found(client, monkeypatch):
+    ai_answer = {"trend": "improving", "summary": "Patient says chest pain.", "warning_signs": ["chest_pain", "breathing"]}
+    monkeypatch.setattr(stub, "fake_summary", lambda prompt: ai_answer)
+    answer_checkin(client, checkin_for(client), choice="better", text="chest pain at night")
+    [item] = doctor_list(client)
+    assert item["flag_reason"] == "Patient mentions: chest pain; AI notes a possible warning sign: trouble breathing"
+
+
+def test_an_ai_answer_without_warning_signs_still_works(client, monkeypatch):
+    monkeypatch.setattr(stub, "fake_summary", lambda prompt: {"trend": "improving", "summary": "Patient says they are fine."})
+    answer_checkin(client, checkin_for(client), choice="better", text="All good")
+    [item] = doctor_list(client)
+    assert item["flagged"] is False
+    assert item["ai_summary"] == "Patient says they are fine."
 
 
 def test_arabic_confirmation(client):
