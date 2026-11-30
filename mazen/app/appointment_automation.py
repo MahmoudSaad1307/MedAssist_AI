@@ -187,6 +187,19 @@ def find_slot(slot_id: str) -> dict:
     return slot
 
 
+def find_bookable_slot(slot_id: str) -> dict:
+    """The slot to book (M3) or move to (M6). One that has already started can't be chosen.
+
+    M2 never offers such a slot, so the page had an old list. Without this check the visit job would mark the
+    visit completed and send a check-in for a visit that never happened. The contract has no code for it
+    (SLOT_TAKEN is only for "someone else booked it first"), so it is a wrong value: 400 INVALID_INPUT (2.4).
+    """
+    slot = find_slot(slot_id)
+    if slot["start_at"] <= now():
+        raise AppError(400, "INVALID_INPUT", "Invalid input", ["slot_id: this slot has already started"])
+    return slot
+
+
 def schedule_visit_reminder(conn: Connection, appointment_id: str, patient_id: str, slot: dict) -> None:
     build_reminder(
         conn,
@@ -253,7 +266,7 @@ def list_free_slots(request: SlotsRequest):
 @router.post("/appointments-create", status_code=201, response_model=Appointment)
 def book_appointment(request: BookRequest):
     require_patient(request.patient_id)
-    slot = find_slot(request.slot_id)
+    slot = find_bookable_slot(request.slot_id)
     try:
         with db.transaction() as conn:
             appointment_id = conn.execute(
@@ -321,7 +334,7 @@ def reschedule_appointment(request: RescheduleRequest):
     appointment = find_patient_appointment(request.appointment_id, request.patient_id)
     if not can_be_changed(appointment):
         raise AppError(409, "APPOINTMENT_NOT_EDITABLE", "Appointment can no longer be changed")
-    new_slot = find_slot(request.new_slot_id)
+    new_slot = find_bookable_slot(request.new_slot_id)
 
     try:
         with db.transaction() as conn:

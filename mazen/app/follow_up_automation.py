@@ -4,8 +4,9 @@
     M12  POST /followups-reply         the patient's answers: fixed safety rule first, then the AI summary
     M13  POST /followups-doctor-list   the doctor's list, flagged first
 
-    create_followups()          job: when a visit has ended, send the patient a check-in
-    retry_missing_summaries()   job: answers saved while the AI was down get their summary later
+    create_followups()             job: when a visit has ended, send the patient a check-in
+    remind_unanswered_checkins()   job: a check-in still unanswered after 3 days gets one more reminder
+    retry_missing_summaries()      job: answers saved while the AI was down get their summary later
 """
 
 import logging
@@ -27,12 +28,13 @@ from app.allowed_values import (
 )
 from app.errors import AppError
 from app.reminder_format_router import build_reminder, get_preferences
-from app.timeutil import EGYPT, now, to_text
+from app.timeutil import EGYPT, day_text, now, to_text
 
 log = logging.getLogger(__name__)
 router = APIRouter()
 
 CHECKIN_OPEN_DAYS = 7
+SECOND_REMINDER_AFTER = timedelta(days=3)  # after the first reminder, if the check-in is still unanswered
 DEFAULT_LIMIT = 50
 
 # The patient only ever sees this calm message, never whether they were flagged.
@@ -567,6 +569,36 @@ def create_followups(current_time: datetime | None = None) -> None:
             "UPDATE followups SET status = 'expired' WHERE status = 'pending' AND expires_at < %s",
             [current_time],
         )
+
+
+def remind_unanswered_checkins(current_time: datetime | None = None) -> None:
+    """Every few minutes: a check-in still unanswered 3 days after its reminder gets one more, only once.
+
+    Without it an ignored check-in quietly expires and the doctor never hears how the patient is.
+    ⚠ Not in the contract, like create_followups(): an ordinary reminder of type followup with its own wording.
+    """
+    current_time = (current_time or now()).astimezone(EGYPT)
+    with db.transaction() as conn:
+        waiting = conn.execute(
+            """SELECT f.followup_id, f.patient_id, f.expires_at
+               FROM followups f
+               JOIN reminders r ON r.type = 'followup' AND r.source_id = f.followup_id
+               WHERE f.status = 'pending' AND f.expires_at > %(now)s
+               GROUP BY f.followup_id
+               HAVING count(*) = 1 AND min(r.scheduled_at) <= %(now)s - %(wait)s""",
+            {"now": current_time, "wait": SECOND_REMINDER_AFTER},
+        ).fetchall()
+        for followup in waiting:
+            build_reminder(
+                conn,
+                followup["patient_id"],
+                "followup",
+                followup["followup_id"],
+                current_time,
+                {"date": day_text(followup["expires_at"])},
+                template="followup_again",
+            )
+            log.info("Second reminder for follow-up %s", followup["followup_id"])  # ids only
 
 
 def retry_missing_summaries() -> None:

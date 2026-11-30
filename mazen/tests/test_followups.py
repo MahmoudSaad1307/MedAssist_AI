@@ -1,11 +1,12 @@
 """follow-up-automation: the job, M11, M12 (safety rule + AI), M13."""
 
 import logging
+from datetime import datetime, timedelta
 
 import pytest
 
 from app import db
-from app.follow_up_automation import find_warning_signs, retry_missing_summaries
+from app.follow_up_automation import find_warning_signs, remind_unanswered_checkins, retry_missing_summaries
 from gateway_stub import main as stub
 from tests.helpers import (
     answer_checkin,
@@ -53,6 +54,58 @@ def test_job_does_not_create_the_same_checkin_twice(client):
     finish_visit(appointment)
     finish_visit(appointment)
     assert db.query_one("SELECT count(*) AS n FROM followups")["n"] == 1
+
+
+# ---------- The second reminder for a check-in nobody answered ----------
+
+
+def checkin_reminders(followup_id: str) -> list[dict]:
+    return db.query(
+        "SELECT title, body_text, scheduled_at FROM reminders WHERE type = 'followup' AND source_id = %s ORDER BY scheduled_at",
+        [followup_id],
+    )
+
+
+def test_an_unanswered_checkin_gets_one_more_reminder_after_3_days(client):
+    followup_id = checkin_for(client)
+    [first] = checkin_reminders(followup_id)
+
+    remind_unanswered_checkins(first["scheduled_at"] + timedelta(days=2, hours=23))
+    assert len(checkin_reminders(followup_id)) == 1  # not yet
+
+    remind_unanswered_checkins(first["scheduled_at"] + timedelta(days=3))
+    remind_unanswered_checkins(first["scheduled_at"] + timedelta(days=4))  # only once
+    _, second = checkin_reminders(followup_id)
+    closes = get_checkin(client, followup_id).json()["expires_at"][:10]
+    assert second["title"] == "Your check-in is still open"
+    assert second["body_text"] == f"Your doctor would still like to hear how you are. Please answer by {closes}."
+    assert second["scheduled_at"] == first["scheduled_at"] + timedelta(days=3)
+
+    shown = [reminder for reminder in reminders_of(client) if reminder["type"] == "followup"]
+    assert [reminder["title"] for reminder in shown] == ["Your check-in is still open", "How are you feeling?"]
+    assert {reminder["icon"] for reminder in shown} == {"clipboard"}
+
+
+def test_the_second_reminder_is_in_the_patients_language(client):
+    set_preferences(client, language="ar")
+    followup_id = checkin_for(client)
+    [first] = checkin_reminders(followup_id)
+    remind_unanswered_checkins(first["scheduled_at"] + timedelta(days=3))
+    _, second = checkin_reminders(followup_id)
+    closes = get_checkin(client, followup_id).json()["expires_at"][:10]
+    assert second["title"] == "المتابعة ما زالت مفتوحة"
+    assert second["body_text"] == f"ما زال طبيبك يود معرفة حالك. من فضلك أجب حتى يوم {closes}."
+
+
+def test_no_second_reminder_once_answered_or_closed(client):
+    answered = finish_visit(book(client, slot=free_slot(client, index=0)))
+    closed = finish_visit(book(client, slot=free_slot(client, index=1)))
+    answer_checkin(client, answered)
+
+    expires_at = datetime.fromisoformat(get_checkin(client, closed).json()["expires_at"])
+    remind_unanswered_checkins(expires_at + timedelta(minutes=1))  # also more than 3 days after both reminders
+    assert len(checkin_reminders(answered)) == 1
+    assert len(checkin_reminders(closed)) == 1
 
 
 # ---------- M11 ----------

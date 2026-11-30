@@ -44,6 +44,11 @@ TEMPLATES = {
         "en": ("How are you feeling?", "Your doctor would like a short check-in after your visit."),
         "ar": ("كيف حالك؟", "يود طبيبك متابعة قصيرة بعد زيارتك."),
     },
+    # Still type "followup": the one extra reminder for a check-in nobody has answered yet (follow_up_automation.py).
+    "followup_again": {
+        "en": ("Your check-in is still open", "Your doctor would still like to hear how you are. Please answer by {date}."),
+        "ar": ("المتابعة ما زالت مفتوحة", "ما زال طبيبك يود معرفة حالك. من فضلك أجب حتى يوم {date}."),
+    },
 }
 
 
@@ -116,15 +121,17 @@ def build_reminder(
     source_id: str,
     scheduled_at: datetime,
     details: dict,
+    template: str | None = None,
 ) -> None:
     """Create one reminder in the patient's chosen format.
 
     The format is fixed now, when the reminder is created (contract M9: "the patient's chosen format
     at the time the reminder was created"). Creating the same reminder twice does nothing.
+    template picks other wording for the same type (default: the type's own); the type itself never changes.
     """
     preferences = get_preferences(patient_id)
     language = preferences["language"]
-    title_template, body_template = TEMPLATES[reminder_type][language]
+    title_template, body_template = TEMPLATES[template or reminder_type][language]
     title = title_template.format(**details)
     body_text = body_template.format(**details)
 

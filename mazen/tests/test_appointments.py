@@ -4,6 +4,9 @@ from datetime import date, datetime, timedelta
 
 import pytest
 
+from app import db
+from app.follow_up_automation import create_followups
+from app.timeutil import now
 from gateway_stub import main as stub
 from tests.helpers import book, finish_visit, free_slot, reminders_of, tomorrow
 
@@ -12,6 +15,21 @@ APPOINTMENT_FIELDS = {"appointment_id", "patient_id", "doctor_id", "doctor_name"
 
 def slots(client, **request):
     return client.post("/appointments-slots", json=request)
+
+
+def started_slot(minutes_ago: int) -> str:
+    """A 30-minute slot that started some minutes ago. M2 never offers one, but a page left open might send it."""
+    slot_id = f"slot_test_started_{minutes_ago}"
+    start = now() - timedelta(minutes=minutes_ago)
+    db.execute(
+        """INSERT INTO doctor_slots (slot_id, doctor_id, start_at, end_at) VALUES (%s, 'doc_003', %s, %s)
+           ON CONFLICT (slot_id) DO UPDATE SET start_at = EXCLUDED.start_at, end_at = EXCLUDED.end_at""",
+        [slot_id, start, start + timedelta(minutes=30)],
+    )
+    return slot_id
+
+
+STARTED = {"error": "Invalid input", "code": "INVALID_INPUT", "details": ["slot_id: this slot has already started"]}
 
 
 # ---------- M2: free slots ----------
@@ -150,6 +168,16 @@ def test_booking_for_unknown_patient_is_404(client):
     assert response.json()["code"] == "PATIENT_NOT_FOUND"
 
 
+@pytest.mark.parametrize("minutes_ago", [1, 120])  # still going, and long over
+def test_a_slot_that_has_started_cannot_be_booked(client, minutes_ago):
+    response = client.post("/appointments-create", json={"patient_id": "pat_001", "slot_id": started_slot(minutes_ago)})
+    assert response.status_code == 400
+    assert response.json() == STARTED
+    create_followups()
+    assert db.query_one("SELECT count(*) AS n FROM appointments")["n"] == 0
+    assert db.query_one("SELECT count(*) AS n FROM followups")["n"] == 0  # no check-in for a visit that never happened
+
+
 def test_booking_unknown_slot_is_404(client):
     response = client.post("/appointments-create", json={"patient_id": "pat_001", "slot_id": "slot_nope"})
     assert response.status_code == 404
@@ -255,6 +283,18 @@ def test_reschedule_to_a_taken_slot_is_409(client):
     )
     assert response.status_code == 409
     assert response.json()["code"] == "SLOT_TAKEN"
+
+
+def test_reschedule_to_a_slot_that_has_started_is_refused(client):
+    appointment = book(client)
+    response = client.post(
+        "/appointments-reschedule",
+        json={"appointment_id": appointment["appointment_id"], "patient_id": "pat_001", "new_slot_id": started_slot(120)},
+    )
+    assert response.status_code == 400
+    assert response.json() == STARTED
+    [unchanged] = client.post("/appointments-list", json={"patient_id": "pat_001"}).json()["items"]
+    assert unchanged == appointment
 
 
 def test_reschedule_to_unknown_slot_is_404(client):

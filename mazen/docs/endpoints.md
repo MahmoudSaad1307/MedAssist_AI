@@ -122,7 +122,7 @@ Errors: INVALID_INPUT 400, PATIENT_NOT_FOUND 404, SLOT_NOT_FOUND 404, SLOT_TAKEN
 Tested with: pytest (tests/test_appointments.py) + Postman; all cases in 6.2 and 6.3
 ```
 
-**Known limits:** Also creates the 24-hour reminder. `reason_text` is never logged. Booking a slot in the past is not blocked (M2 never offers one).
+**Known limits:** Also creates the 24-hour reminder. `reason_text` is never logged. A slot that has already started (M2 never offers one, but a page left open might send it) is refused with 400 `INVALID_INPUT`, details `["slot_id: this slot has already started"]`. Otherwise the visit job would mark it completed and send a check-in for a visit that never happened. The contract has no better code: `SLOT_TAKEN` is only for "someone else booked it first".
 
 Sample request:
 
@@ -236,7 +236,7 @@ Errors: INVALID_INPUT 400, APPOINTMENT_NOT_FOUND 404, SLOT_NOT_FOUND 404, SLOT_T
 Tested with: pytest (tests/test_appointments.py) + Postman; all cases in 6.2 and 6.3
 ```
 
-**Known limits:** A cancelled appointment is APPOINTMENT_NOT_EDITABLE (M6 has no ALREADY_CANCELLED). Moving to another doctor's slot changes `doctor_id`.
+**Known limits:** A cancelled appointment is APPOINTMENT_NOT_EDITABLE (M6 has no ALREADY_CANCELLED). Moving to another doctor's slot changes `doctor_id`. Moving to a slot that has already started is refused like in M3 (400 `INVALID_INPUT`).
 
 Sample request:
 
@@ -442,7 +442,7 @@ Errors: INVALID_INPUT 400, FOLLOWUP_NOT_FOUND 404, FOLLOWUP_EXPIRED 409
 Tested with: pytest (tests/test_followups.py) + Postman; all cases in 6.2 and 6.3
 ```
 
-**Known limits:** ⚠ Follow-ups are created by a job when a visit ends (the contract has no endpoint for it). Questions come in the patient's preferred language. An answered check-in is returned read-only.
+**Known limits:** ⚠ Follow-ups are created by a job when a visit ends (the contract has no endpoint for it). Questions come in the patient's preferred language. An answered check-in is returned read-only. A check-in still unanswered 3 days after its reminder gets one more reminder, only once (job `remind_unanswered_checkins`): type `followup` as usual, worded "Your check-in is still open. Your doctor would still like to hear how you are. Please answer by 2026-12-07.".
 
 Sample request:
 
