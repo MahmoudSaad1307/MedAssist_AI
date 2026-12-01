@@ -29,6 +29,18 @@ describe('Appointments Mock API (M1–M6)', () => {
     expect(res.intent.doctor_id).toBeNull();
   });
 
+  it('says the understood part of the day in the summary (M1)', async () => {
+    const res = await appointmentsMockApi.parseIntent({
+      patient_id: 'pat_001',
+      text: 'Any time next week, any doctor',
+      language: 'en',
+      today: '2026-11-04',
+    });
+
+    expect(res.intent.time_of_day).toBe('any');
+    expect(res.summary_text).toBe('Mon 9 Nov to Sun 15 Nov, any time');
+  });
+
   it('throws INVALID_INPUT if intent text is empty (M1)', async () => {
     await expect(
       appointmentsMockApi.parseIntent({

@@ -21,7 +21,7 @@ Tested with: pytest (tests/test_intent.py) + Postman; all cases in 6.2 and 6.3
 
 **Known limits:** The AI never books. `summary_text` is written by our code, not by the AI. A `doctor_id` the AI makes up is dropped. The AI only gets the text, today's date, the doctor list (English and Arabic names) and the specialty list.
 
-**What M1 understands, using only the contract's fields** (prompt `intent_v3`):
+**What M1 understands, using only the contract's fields** (prompt `intent_v4`):
 
 | The patient writes | intent | summary_text |
 |---|---|---|
@@ -61,21 +61,14 @@ Sample response (200):
     "specialty": null
   },
   "summary_text": "Mon 16 Nov to Sun 22 Nov, morning",
-  "confidence": 0.9,
-  "follow_up": {
-    "missing": ["doctor"],
-    "question": "Would you like a particular doctor, or is any available doctor fine?"
-  }
+  "confidence": 0.9
 }
 ```
 
-**⚠ `follow_up` (new optional field, not in contract v0.2 yet).** It tells the page what the patient left out
-(`time_of_day`, `doctor`, or both) and gives one question to ask, in the patient's language. It's `null` when
-nothing is missing. The AI only reports *what* is missing; the question's wording is fixed in our code, and the
-service drops anything the AI already found. The page shows the question with quick answers, adds the answer to
-the request ("I want to book tomorrow. in the morning, any available doctor is fine") and calls M1 again. An
-answer that fills in nothing ("potato") gets "Sorry, I didn't understand" and the same question again. The
-patient can skip the question at any time and go on to step 2. A page that ignores the field works exactly as before.
+**No `follow_up` field.** An optional question for what the patient left out was tried; on 2026-12-01 Mahmoud
+decided to keep the contract as it is, so it was removed and M1 sends only the contract's fields (a test checks
+this). Instead, the booking page shows a tip in step 2 while the search is still wide open ("Showing all times and
+all doctors. To narrow the times above, pick a time of day or a doctor below.").
 
 ## M2 · `appointments-slots`
 

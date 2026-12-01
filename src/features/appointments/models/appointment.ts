@@ -37,19 +37,10 @@ export interface ParsedIntent {
   specialty: string | null;
 }
 
-export type MissingInfo = 'time_of_day' | 'doctor';
-
-/** Optional: what the patient left out, and one question asking for it. Null when nothing is missing. */
-export interface IntentFollowUp {
-  missing: MissingInfo[];
-  question: string;
-}
-
 export interface ParseIntentResponse {
   intent: ParsedIntent;
   summary_text: string;
   confidence: number;
-  follow_up?: IntentFollowUp | null;
 }
 
 // M2: appointments-slots

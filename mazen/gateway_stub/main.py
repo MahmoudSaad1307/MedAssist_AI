@@ -209,9 +209,6 @@ TODAY = ("today", "النهارده", "النهاردة", "اليوم")
 MORNING = ("morning", "الصبح", "صباح")
 AFTERNOON = ("afternoon", "بعد الظهر", "العصر")
 EVENING = ("evening", "night", "بالليل", "مساء", "المسا")
-ANY_TIME = ("any time", "anytime", "أي وقت", "اي وقت")
-# Naming a doctor, or saying any doctor is fine: either way nothing to ask.
-DOCTOR = ("doctor", "dr", "any doctor", "دكتور", "د.", "طبيب", "دكتوره", "دكتورة")
 WORSE = ("worse", "أسوأ", "اسوأ", "still", "لسه", "مازال", "pain", "ألم", "وجع")
 BETTER = ("better", "أفضل", "أحسن", "احسن", "improv")
 SAME = ("same", "كما هو", "زي ما")
@@ -301,12 +298,6 @@ def fake_intent(user_prompt: str) -> dict:
     doctor_named = doctor_id is not None or NAMED_DOCTOR.search(text) is not None
     specialty = next((name for name, words in SPECIALTY_WORDS.items() if contains_any(text, words)), None)
 
-    missing = []
-    if not has_time and not as_soon_as_possible and not contains_any(text, ANY_TIME):
-        missing.append("time_of_day")
-    if not contains_any(text, DOCTOR) and specialty is None:
-        missing.append("doctor")
-
     found = date_from is not None or as_soon_as_possible
     return {
         "found": found,
@@ -319,7 +310,6 @@ def fake_intent(user_prompt: str) -> dict:
         "doctor_id": doctor_id,
         "specialty": specialty,
         "confidence": 0.9 if found else 0.0,
-        "missing": missing,
     }
 
 

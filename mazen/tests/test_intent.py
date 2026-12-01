@@ -28,11 +28,6 @@ def test_next_week_morning_matches_the_contract_example(client):
         },
         "summary_text": "Mon 9 Nov to Sun 15 Nov, morning",
         "confidence": 0.9,
-        # The optional extra: no doctor was named, so the patient is asked (they may skip it).
-        "follow_up": {
-            "missing": ["doctor"],
-            "question": "Would you like a particular doctor, or is any available doctor fine?",
-        },
     }
 
 
@@ -120,59 +115,29 @@ def test_the_ai_never_sees_patient_ids_or_names(client, monkeypatch):
     assert "Demo Patient" not in prompts[0]
 
 
-# ---------- Follow-up question: ask for what the patient left out ----------
+# ---------- A fixed AI answer, changed per test ----------
 
 
 def ai_answer(**changes):
     answer = {"found": True, "date_from": "2026-11-05", "date_to": "2026-11-05", "time_of_day": "any",
-              "doctor_id": None, "specialty": None, "confidence": 0.9, "missing": []}
+              "doctor_id": None, "specialty": None, "confidence": 0.9}
     return lambda request: {**answer, **changes}
 
 
-def test_tomorrow_alone_asks_for_the_time_and_the_doctor(client):
-    body = parse(client, "I want to book tomorrow").json()
-    assert body["intent"]["date_from"] == "2026-11-05"
-    assert body["follow_up"] == {
-        "missing": ["time_of_day", "doctor"],
-        "question": "What time of day suits you best (morning, afternoon or evening), "
-        "and would you like a particular doctor?",
-    }
+def test_m1_sends_only_the_contracts_fields(client):
+    """Mahmoud kept the contract as is (2026-12-01): no follow_up or any other extra field."""
+    for text in ("I want to book tomorrow", "as soon as possible", "tomorrow at 4pm with Dr. Mona"):
+        body = parse(client, text).json()
+        assert set(body) == {"intent", "summary_text", "confidence"}
+        assert set(body["intent"]) == {"action", "date_from", "date_to", "time_of_day", "doctor_id", "specialty"}
 
 
-def test_the_question_is_in_the_patients_language(client):
-    body = parse(client, "عايز احجز بكرا", language="ar").json()
-    assert body["follow_up"]["missing"] == ["time_of_day", "doctor"]
-    assert body["follow_up"]["question"] == "ما الوقت المناسب لك (صباحًا، أو بعد الظهر، أو مساءً)؟ وهل تفضّل طبيبًا معيّنًا؟"
-
-
-def test_the_request_with_the_patients_answers_needs_no_more_questions(client):
-    body = parse(client, "I want to book tomorrow. Morning, any doctor is fine").json()
-    assert body["intent"]["time_of_day"] == "morning"
-    assert body["follow_up"] is None
-
-
-def test_only_the_missing_part_is_asked_for(client, monkeypatch):
-    monkeypatch.setattr(stub, "ask_fake_ai", ai_answer(missing=["time_of_day"]))
-    assert parse(client, "tomorrow with Dr. Tarek").json()["follow_up"] == {
-        "missing": ["time_of_day"],
-        "question": "What time of day suits you best: morning, afternoon or evening?",
-    }
-
-
-def test_the_ai_cannot_ask_for_what_it_already_found(client, monkeypatch):
-    monkeypatch.setattr(
-        stub, "ask_fake_ai", ai_answer(time_of_day="morning", doctor_id="doc_003", missing=["time_of_day", "doctor"])
-    )
-    assert parse(client, "tomorrow morning with Dr. Tarek").json()["follow_up"] is None
-
-
-def test_an_ai_answer_without_the_missing_list_still_works(client, monkeypatch):
-    answer = ai_answer()(None)
-    del answer["missing"]  # e.g. a gateway prompt from before this change
-    monkeypatch.setattr(stub, "ask_fake_ai", lambda request: answer)
-    response = parse(client, "tomorrow")
+def test_an_ai_answer_with_an_old_missing_list_still_works(client, monkeypatch):
+    """A gateway still using the older prompt may send "missing": it is ignored."""
+    monkeypatch.setattr(stub, "ask_fake_ai", ai_answer(missing=["time_of_day", "doctor"]))
+    response = parse(client, "I want to book tomorrow")
     assert response.status_code == 200
-    assert response.json()["follow_up"] is None
+    assert set(response.json()) == {"intent", "summary_text", "confidence"}
 
 
 # ---------- As soon as possible, an exact time, the doctor and the specialty: contract fields only ----------
@@ -186,7 +151,6 @@ def test_as_soon_as_possible_is_today_and_the_next_6_days(client):
     assert (body["intent"]["date_from"], body["intent"]["date_to"]) == ("2026-11-04", "2026-11-10")
     assert body["intent"]["time_of_day"] == "any"
     assert body["summary_text"] == "As soon as possible: Wed 4 Nov to Tue 10 Nov, any time"
-    assert body["follow_up"] is None  # "as soon as possible" already answers when
 
 
 def test_as_soon_as_possible_in_arabic(client):
@@ -248,7 +212,6 @@ def test_a_doctor_who_is_not_here_is_reported(client):
     body = parse(client, "tomorrow morning with Dr. Mona").json()
     assert body["intent"]["doctor_id"] is None
     assert body["summary_text"] == "Thu 5 Nov, morning. We couldn't find the doctor you named, so all doctors are shown."
-    assert body["follow_up"] is None  # they named a doctor, so they aren't asked for one
     arabic = parse(client, "بكرة الصبح مع د. منى", language="ar").json()
     assert arabic["summary_text"] == "الخميس 5 نوفمبر، صباحًا. لم نجد الطبيب الذي ذكرته، لذلك نعرض كل الأطباء."
 

@@ -31,6 +31,11 @@ const MOCK_SPECIALTY_WORDS: Array<[string, string[]]> = [
   ['Pediatrics', ['pediatric', "children's doctor", 'دكتور أطفال']],
 ];
 
+const MOCK_TIME_WORDS = {
+  en: { morning: 'morning', afternoon: 'afternoon', evening: 'evening', any: 'any time' },
+  ar: { morning: 'صباحاً', afternoon: 'بعد الظهر', evening: 'مساءً', any: 'أي وقت' },
+} as const;
+
 // Mutable in-memory store for interactive mock session
 let appointmentsStore: Appointment[] = [...INITIAL_APPOINTMENTS];
 const bookedSlotIds = new Set<string>(['slot_20261110_0900_doc_003']);
@@ -62,10 +67,11 @@ export const appointmentsMockApi: AppointmentsApi = {
     const doctorId = MOCK_DOCTOR_NAMES.find(([, names]) => names.some((name) => lower.includes(name)))?.[0] ?? null;
     const specialty = MOCK_SPECIALTY_WORDS.find(([, words]) => words.some((word) => lower.includes(word)))?.[0] ?? null;
 
+    // The summary says the part of the day the mock understood, like the real M1.
     const isArabic = req.language === 'ar';
     const summaryText = isArabic
-      ? 'من الإثنين 9 نوفمبر إلى الأحد 15 نوفمبر، صباحاً'
-      : 'Mon 9 Nov to Sun 15 Nov, morning';
+      ? `من الإثنين 9 نوفمبر إلى الأحد 15 نوفمبر، ${MOCK_TIME_WORDS.ar[timeOfDay]}`
+      : `Mon 9 Nov to Sun 15 Nov, ${MOCK_TIME_WORDS.en[timeOfDay]}`;
 
     return {
       intent: {
