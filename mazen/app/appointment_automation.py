@@ -8,16 +8,18 @@
     M6  POST /appointments-reschedule     move to another slot, move the reminder
 """
 
-from datetime import date, timedelta
+import re
+from datetime import date, time, timedelta
 from typing import Literal
 
 from fastapi import APIRouter
 from psycopg import Connection
 from psycopg.errors import UniqueViolation
-from pydantic import BaseModel, Field, ValidationError
+from pydantic import BaseModel, Field, ValidationError, field_validator
 
 from app import db, gateway
 from app.allowed_values import AppointmentStatus, Id, Language, TimeOfDay
+from app.doctors import SPECIALTIES, bookable_doctors
 from app.errors import AppError
 from app.patients import require_doctor, require_patient
 from app.reminder_format_router import build_reminder
@@ -358,20 +360,36 @@ def reschedule_appointment(request: RescheduleRequest):
 
 # ---------- M1: understand a booking request (AI) ----------
 
-INTENT_PROMPT_VERSION = "intent_v2"
+INTENT_PROMPT_VERSION = "intent_v3"
+
+ASAP_DAYS = 7  # "as soon as possible" with no dates: today and the 6 days after it
+TIME_ONLY_DAYS = 7  # a time of day but no date: the 7 days starting tomorrow (the same rule the AI is given)
 
 INTENT_SYSTEM_PROMPT = """You read a patient's request for a clinic appointment and find when they want to come.
+The text may be in English or Arabic, in any dialect.
 Rules:
-- Use only the given text, today's date and the doctor list. Never invent dates the text does not imply.
+- Use only the given text, today's date, the doctor list and the specialty list. Never invent dates the text does not imply.
 - Dates are YYYY-MM-DD. "next week" means Monday to Sunday of next week. "tomorrow" is one day.
-- If the text gives a time of day but no date, use the next 7 days starting tomorrow.
+- If the text gives a time of day or an exact time but no date, use the next 7 days starting tomorrow.
+  A time of day alone (like "in the morning") is enough: found is true.
 - time_of_day is morning (before 12:00), afternoon (12:00 to 17:00), evening (after 17:00), or any.
-- If the text mentions no date and no time at all, set found to false.
-- Set doctor_id only if the text names a doctor from the list, and specialty only if the text names one. Otherwise null.
+- clock_time is the exact time the patient asked for, as HH:MM in 24 hours ("at 4pm" is "16:00",
+  "الساعة 10 الصبح" is "10:00"). Without am or pm, use the time within clinic hours, 09:00 to 20:00
+  ("at 4" is "16:00", "at 10" is "10:00"). If the text gives no exact time, use null.
+- as_soon_as_possible is true if the patient wants the earliest appointment they can get
+  (like "as soon as possible", "earliest", "first available", "أقرب موعد", "في أسرع وقت", "أول ميعاد فاضي").
+  Then leave date_from and date_to null unless the text also gives dates.
+- Set found to false only if the text gives no date, no time of day, no exact time and does not ask for the
+  earliest appointment.
+- doctor_named is true if the text names a specific doctor (a person's name), even one who is not in the list.
+- Set doctor_id only if the text names a doctor from the list, in English or Arabic. Otherwise null.
+- specialty: if the text asks for a kind of doctor (like "cardiologist", "heart doctor", "دكتور قلب", "دكتور أطفال"),
+  use that specialty's name exactly as in the specialty list, or a short English name if it is not in the list.
+  Otherwise null. Never choose a specialty from symptoms or illnesses.
 - confidence is a number from 0 to 1.
 - missing lists what the patient did not tell us, in any language or dialect:
-  - Add "time_of_day" only if the text gives no time of day and does not say any time is fine
-    (like "any time", "أي وقت", "مش فارقة").
+  - Add "time_of_day" only if the text gives no time of day, does not say any time is fine
+    (like "any time", "أي وقت", "مش فارقة") and does not ask for the earliest appointment.
   - Add "doctor" only if the text names no doctor or specialty and does not say any doctor is fine
     (like "any doctor", "no preference", "أي دكتور", "أي طبيب", "مش فارق").
   - Otherwise use an empty list.
@@ -386,17 +404,26 @@ INTENT_SCHEMA = {
         "date_from": {"type": ["string", "null"]},
         "date_to": {"type": ["string", "null"]},
         "time_of_day": {"type": "string", "enum": ["morning", "afternoon", "evening", "any"]},
+        "clock_time": {"type": ["string", "null"]},
+        "as_soon_as_possible": {"type": "boolean"},
+        "doctor_named": {"type": "boolean"},
         "doctor_id": {"type": ["string", "null"]},
         "specialty": {"type": ["string", "null"]},
         "confidence": {"type": "number"},
         "missing": {"type": "array", "items": {"type": "string", "enum": ["time_of_day", "doctor"]}},
     },
-    "required": ["found", "date_from", "date_to", "time_of_day", "doctor_id", "specialty", "confidence", "missing"],
+    "required": [
+        "found", "date_from", "date_to", "time_of_day", "clock_time", "as_soon_as_possible",
+        "doctor_named", "doctor_id", "specialty", "confidence", "missing",
+    ],
 }
+
+CLOCK_TIME = re.compile(r"([01]?\d|2[0-3]):([0-5]\d)")
 
 
 class AiIntent(BaseModel):
-    """What we accept back from the AI. Anything else is AI_INVALID_OUTPUT."""
+    """What we accept back from the AI. Anything else is AI_INVALID_OUTPUT.
+    The fields after confidence have defaults, so an answer to an older prompt still works."""
 
     found: bool
     date_from: date | None
@@ -405,17 +432,46 @@ class AiIntent(BaseModel):
     doctor_id: str | None
     specialty: str | None
     confidence: float = Field(ge=0, le=1)
-    missing: list[MissingInfo] = Field(default_factory=list)  # an older gateway may not send it
+    missing: list[MissingInfo] = Field(default_factory=list)
+    clock_time: str | None = None  # "16:00"
+    as_soon_as_possible: bool = False
+    doctor_named: bool = False
+
+    @field_validator("clock_time")
+    @classmethod
+    def exact_time_or_nothing(cls, value: str | None) -> str | None:
+        """A time we can't read is dropped instead of failing: the dates are still right."""
+        match = CLOCK_TIME.fullmatch((value or "").strip())
+        return f"{int(match[1]):02d}:{match[2]}" if match else None
+
+
+def offered_specialties(doctors: list[dict]) -> list[str]:
+    """The specialties of the doctors patients can book, in the clinic's order."""
+    return [name for name in SPECIALTIES if any(doctor.get("specialty") == name for doctor in doctors)]
+
+
+def intent_prompt(text: str, today: date, doctors: list[dict]) -> str:
+    """Only the text, today's date and the clinic's doctors: never the patient's id or name."""
+    doctor_list = "; ".join(
+        f"{doctor['doctor_id']} = {doctor['doctor_name']} / {doctor.get('doctor_name_ar') or doctor['doctor_name']}"
+        f" ({doctor.get('specialty') or 'no specialty'})"
+        for doctor in doctors
+    )
+    return (
+        f"Today is {today.isoformat()} ({today:%A}).\n"
+        f"Doctors: {doctor_list}\n"
+        f"Specialties: {'; '.join(offered_specialties(doctors))}\n"
+        f"Text: {text}"
+    )
 
 
 def understand_request(text: str, today: date, doctors: list[dict]) -> AiIntent:
-    """Ask the AI what dates the patient means, and check its answer. Also used by evals/run_evals.py."""
-    doctor_list = "; ".join(f"{doctor['doctor_id']} = {doctor['doctor_name']}" for doctor in doctors)
+    """Ask the AI what the patient means, and check its answer. Also used by evals/run_evals.py."""
     answer = gateway.llm(
         workflow_id="appointments-parse-intent",
         prompt_version=INTENT_PROMPT_VERSION,
         system_prompt=INTENT_SYSTEM_PROMPT,
-        user_prompt=f"Today is {today.isoformat()} ({today:%A}).\nDoctors: {doctor_list}\nText: {text}",
+        user_prompt=intent_prompt(text, today, doctors),
         response_schema=INTENT_SCHEMA,
     )
     try:
@@ -423,19 +479,52 @@ def understand_request(text: str, today: date, doctors: list[dict]) -> AiIntent:
     except ValidationError:
         raise AppError(502, "AI_INVALID_OUTPUT", "AI answer was not valid") from None
 
-    if not intent.found:
+    has_time = intent.time_of_day != "any" or intent.clock_time is not None
+    if not (intent.found or intent.as_soon_as_possible or has_time):
         raise AppError(422, "INTENT_NOT_UNDERSTOOD", "No date or time found in the text")
+    if intent.date_from is None and intent.date_to is None:
+        # Our code picks these dates, not the AI, so they don't depend on how the model reads its rules.
+        if intent.as_soon_as_possible:  # M2 lists the earliest slots first
+            intent.date_from, intent.date_to = today, today + timedelta(days=ASAP_DAYS - 1)
+        elif has_time:
+            intent.date_from, intent.date_to = today + timedelta(days=1), today + timedelta(days=TIME_ONLY_DAYS)
     if intent.date_from is None or intent.date_to is None or intent.date_from > intent.date_to:
         raise AppError(502, "AI_INVALID_OUTPUT", "AI answer was not valid")
+    if intent.clock_time:  # "at 4pm" must also be "afternoon", whatever the AI said
+        intent.time_of_day = part_of_day(time.fromisoformat(intent.clock_time))
     if intent.doctor_id not in {doctor["doctor_id"] for doctor in doctors}:
         intent.doctor_id = None  # never pass on a doctor id the AI made up
     return intent
 
 
-@router.post("/appointments-parse-intent", response_model=IntentResult)
-def parse_booking_request(request: IntentRequest):
-    doctors = db.query("SELECT doctor_id, doctor_name FROM doctors ORDER BY doctor_id")
-    intent = understand_request(request.text, request.today, doctors)
+def letters(text: str) -> str:
+    return "".join(character for character in text.lower() if character.isalpha())
+
+
+def clinic_specialty(asked: str | None, doctors: list[dict]) -> tuple[str | None, bool]:
+    """The clinic's name for the specialty the patient asked for, and whether they asked for one nobody here has.
+
+    "cardiology" or "Endocrinology" still find "Cardiology" and "Endocrinology & Diabetes".
+    """
+    wanted = letters(asked or "")
+    if not wanted:
+        return None, False
+    for name in offered_specialties(doctors):
+        known = letters(name)
+        if known == wanted or (len(wanted) >= 6 and (known.startswith(wanted) or wanted.startswith(known))):
+            return name, False
+    return None, True
+
+
+def intent_result(text: str, today: date, language: str, doctors: list[dict]) -> dict:
+    """The whole M1 answer, with only the contract's fields (plus follow_up). Also used by evals/run_evals.py."""
+    intent = understand_request(text, today, doctors)
+    doctor = next((doctor for doctor in doctors if doctor["doctor_id"] == intent.doctor_id), None)
+    specialty, specialty_not_offered = clinic_specialty(intent.specialty, doctors)
+    if doctor and specialty == doctor.get("specialty"):
+        # The AI may add the named doctor's own specialty from the list, but the contract sends a specialty only if
+        # the patient asked for one. The doctor already decides the slots, so nothing is lost.
+        specialty = None
     return {
         "intent": {
             "action": "book",  # always "book" for now; the AI never books by itself
@@ -443,13 +532,19 @@ def parse_booking_request(request: IntentRequest):
             "date_to": intent.date_to.isoformat(),
             "time_of_day": intent.time_of_day,
             "doctor_id": intent.doctor_id,
-            "specialty": intent.specialty,
+            # Only a specialty a doctor here has; one we don't offer is null and the summary says so.
+            "specialty": specialty,
         },
         # Written by our code, not the AI, so the patient never sees unreviewed AI text.
-        "summary_text": describe_dates(intent.date_from, intent.date_to, intent.time_of_day, request.language),
+        "summary_text": describe_request(intent, doctor, specialty, specialty_not_offered, language),
         "confidence": intent.confidence,
-        "follow_up": follow_up_for(intent, request.language),
+        "follow_up": follow_up_for(intent, language),
     }
+
+
+@router.post("/appointments-parse-intent", response_model=IntentResult)
+def parse_booking_request(request: IntentRequest):
+    return intent_result(request.text, request.today, request.language, bookable_doctors())
 
 
 # ---------- M1: ask for what the patient left out ----------
@@ -474,9 +569,11 @@ FOLLOW_UP_QUESTIONS = {
 def follow_up_for(intent: AiIntent, language: str) -> dict | None:
     """Ask only for what is really still open: the AI's list is checked against what it actually found."""
     missing = []
-    if "time_of_day" in intent.missing and intent.time_of_day == "any":
+    when_is_open = intent.time_of_day == "any" and not intent.as_soon_as_possible and intent.clock_time is None
+    if "time_of_day" in intent.missing and when_is_open:
         missing.append("time_of_day")
-    if "doctor" in intent.missing and intent.doctor_id is None and intent.specialty is None:
+    who_is_open = intent.doctor_id is None and intent.specialty is None and not intent.doctor_named
+    if "doctor" in intent.missing and who_is_open:
         missing.append("doctor")
     if not missing:
         return None
@@ -495,7 +592,24 @@ TIMES_OF_DAY = {
     "en": {"morning": "morning", "afternoon": "afternoon", "evening": "evening", "any": "any time"},
     "ar": {"morning": "صباحًا", "afternoon": "بعد الظهر", "evening": "مساءً", "any": "أي وقت"},
 }
-WORDS = {"en": {"to": "to", "comma": ","}, "ar": {"to": "إلى", "comma": "،"}}
+WORDS = {
+    "en": {"to": "to", "comma": ",", "around": "around", "with": "with", "specialty": "", "asap": "As soon as possible:"},
+    "ar": {"to": "إلى", "comma": "،", "around": "حوالي الساعة", "with": "مع", "specialty": "تخصص ", "asap": "في أقرب وقت:"},
+}
+NOTES = {
+    "doctor_not_found": {
+        "en": "We couldn't find the doctor you named, so all doctors are shown.",
+        "ar": "لم نجد الطبيب الذي ذكرته، لذلك نعرض كل الأطباء.",
+    },
+    "doctor_not_found_specialty": {
+        "en": "We couldn't find the doctor you named, so {specialty} doctors are shown.",
+        "ar": "لم نجد الطبيب الذي ذكرته، لذلك نعرض أطباء {specialty}.",
+    },
+    "specialty_not_offered": {
+        "en": "We don't have a doctor for the specialty you asked for, so all doctors are shown.",
+        "ar": "لا يوجد لدينا طبيب في التخصص الذي طلبته، لذلك نعرض كل الأطباء.",
+    },
+}
 
 
 def describe_dates(date_from: date, date_to: date, time_of_day: str, language: str) -> str:
@@ -508,3 +622,41 @@ def describe_dates(date_from: date, date_to: date, time_of_day: str, language: s
     if date_to != date_from:
         dates += f" {WORDS[language]['to']} {one_day(date_to)}"
     return f"{dates}{WORDS[language]['comma']} {TIMES_OF_DAY[language][time_of_day]}"
+
+
+
+def specialty_name(specialty: str, language: str) -> str:
+    return SPECIALTIES.get(specialty, specialty) if language == "ar" else specialty
+
+
+def describe_request(
+    intent: AiIntent, doctor: dict | None, specialty: str | None, specialty_not_offered: bool, language: str
+) -> str:
+    """'Tue 1 Dec, afternoon, around 16:00, with Dr. Sarah El-Masry', and a note if a doctor wasn't found.
+
+    Only our own wording and names from our lists, never the AI's text.
+    ⚠ The booking page reads the HH:MM back to put the slots nearest that time first, because the contract
+    has no field for an exact time. Keep the time as HH:MM if this wording changes.
+    """
+    words = WORDS[language]
+    doctor_not_found = intent.doctor_named and doctor is None
+    text = describe_dates(intent.date_from, intent.date_to, intent.time_of_day, language)
+    if intent.clock_time:
+        text += f"{words['comma']} {words['around']} {intent.clock_time}"
+    if doctor:
+        name = doctor.get("doctor_name_ar") if language == "ar" else None
+        text += f"{words['comma']} {words['with']} {name or doctor['doctor_name']}"
+    elif specialty and not doctor_not_found:  # otherwise the note names the specialty
+        text += f"{words['comma']} {words['specialty']}{specialty_name(specialty, language)}"
+    if intent.as_soon_as_possible:
+        text = f"{words['asap']} {text}"
+
+    note = None
+    if doctor_not_found:
+        if specialty:
+            note = NOTES["doctor_not_found_specialty"][language].format(specialty=specialty_name(specialty, language))
+        else:
+            note = NOTES["doctor_not_found"][language]
+    elif specialty_not_offered:
+        note = NOTES["specialty_not_offered"][language]
+    return f"{text}. {note}" if note else text

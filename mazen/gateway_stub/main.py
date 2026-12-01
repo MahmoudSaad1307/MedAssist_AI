@@ -215,6 +215,21 @@ DOCTOR = ("doctor", "dr", "any doctor", "دكتور", "د.", "طبيب", "دكت
 WORSE = ("worse", "أسوأ", "اسوأ", "still", "لسه", "مازال", "pain", "ألم", "وجع")
 BETTER = ("better", "أفضل", "أحسن", "احسن", "improv")
 SAME = ("same", "كما هو", "زي ما")
+ASAP = ("as soon as possible", "asap", "earliest", "first available", "أقرب موعد", "أقرب ميعاد", "في أسرع وقت",
+        "بأسرع وقت", "أول ميعاد")
+# A kind of doctor the patient asks for, never a symptom. Dermatology isn't offered: it tests that path.
+SPECIALTY_WORDS = {
+    "Cardiology": ("cardiologist", "heart doctor", "دكتور قلب", "دكتورة قلب"),
+    "Pediatrics": ("pediatrician", "children's doctor", "kids doctor", "دكتور أطفال", "دكتورة أطفال"),
+    "Endocrinology & Diabetes": ("endocrinologist", "diabetes doctor", "دكتور سكر", "دكتور غدد"),
+    "Pulmonology": ("pulmonologist", "chest doctor", "lung doctor", "دكتور صدر", "دكتور صدرية"),
+    "Internal Medicine": ("internist", "دكتور باطنة", "دكتور باطنه"),
+    "Dermatology": ("dermatologist", "skin doctor", "دكتور جلدية"),
+}
+ARABIC_DIGITS = str.maketrans("٠١٢٣٤٥٦٧٨٩", "0123456789")
+CLOCK_WITH_AM_PM = re.compile(r"\b(\d{1,2})(?::(\d{2}))?\s*(am|pm)\b")
+CLOCK_AFTER_AT = re.compile(r"(?:\bat|الساعة|الساعه)\s*(\d{1,2})(?::(\d{2}))?")
+NAMED_DOCTOR = re.compile(r"\bdr\.?\s+[a-z]|(?:^|\s)د\.\s*\S")
 
 
 def ask_fake_ai(request: LlmRequest) -> dict:
@@ -227,6 +242,31 @@ def ask_fake_ai(request: LlmRequest) -> dict:
 
 def contains_any(text: str, words: tuple[str, ...]) -> bool:
     return any(word in text for word in words)
+
+
+def fake_clock_time(text: str) -> str | None:
+    """"at 4pm", "4 pm", "at 16:00", "الساعة 10": HH:MM, or None. Without am or pm, clinic hours: "at 4" is 16:00."""
+    text = text.translate(ARABIC_DIGITS)
+    match = CLOCK_WITH_AM_PM.search(text)
+    if match:
+        hour = int(match[1]) % 12 + (12 if match[3] == "pm" else 0)
+        return f"{hour:02d}:{match[2] or '00'}" if hour < 24 else None
+    match = CLOCK_AFTER_AT.search(text)
+    if match:
+        hour = int(match[1])
+        hour = hour + 12 if 1 <= hour <= 8 else hour
+        return f"{hour:02d}:{match[2] or '00'}" if hour < 24 else None
+    return None
+
+
+def fake_doctor(user_prompt: str, text: str) -> str | None:
+    """A doctor from the prompt's list whose first name is in the text, in English or Arabic."""
+    doctors = re.search(r"Doctors: (.*)", user_prompt)
+    for entry in (doctors[1].split("; ") if doctors else []):
+        match = re.match(r"(\S+) = Dr\. (\S+).* / د\. (\S+)", entry)
+        if match and (match[2].lower() in text or match[3] in text):
+            return match[1]
+    return None
 
 
 def fake_intent(user_prompt: str) -> dict:
@@ -251,23 +291,33 @@ def fake_intent(user_prompt: str) -> dict:
     else:
         time_of_day = "any"
 
-    if date_from is None and time_of_day != "any":  # a time but no date: the next 7 days
+    clock_time = fake_clock_time(text)
+    as_soon_as_possible = contains_any(text, ASAP)
+    has_time = time_of_day != "any" or clock_time is not None
+    if date_from is None and has_time and not as_soon_as_possible:  # a time but no date: the next 7 days
         date_from, date_to = today + timedelta(days=1), today + timedelta(days=7)
 
+    doctor_id = fake_doctor(user_prompt, text)
+    doctor_named = doctor_id is not None or NAMED_DOCTOR.search(text) is not None
+    specialty = next((name for name, words in SPECIALTY_WORDS.items() if contains_any(text, words)), None)
+
     missing = []
-    if time_of_day == "any" and not contains_any(text, ANY_TIME):
+    if not has_time and not as_soon_as_possible and not contains_any(text, ANY_TIME):
         missing.append("time_of_day")
-    if not contains_any(text, DOCTOR):
+    if not contains_any(text, DOCTOR) and specialty is None:
         missing.append("doctor")
 
-    found = date_from is not None
+    found = date_from is not None or as_soon_as_possible
     return {
         "found": found,
-        "date_from": date_from.isoformat() if found else None,
-        "date_to": date_to.isoformat() if found else None,
+        "date_from": date_from.isoformat() if date_from else None,
+        "date_to": date_to.isoformat() if date_to else None,
         "time_of_day": time_of_day,
-        "doctor_id": None,
-        "specialty": None,
+        "clock_time": clock_time,
+        "as_soon_as_possible": as_soon_as_possible,
+        "doctor_named": doctor_named,
+        "doctor_id": doctor_id,
+        "specialty": specialty,
         "confidence": 0.9 if found else 0.0,
         "missing": missing,
     }

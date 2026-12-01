@@ -1,4 +1,4 @@
-"""Demo time slots: every doctor, every day for the next 21 days, 09:00 to 19:30, 30 minutes each.
+"""Demo time slots: every doctor who takes bookings, every day for the next 21 days, 09:00 to 19:30, 30 minutes.
 
 Runs when the service starts and once a day, so there are always free slots to book. Synthetic data only.
 """
@@ -6,6 +6,7 @@ Runs when the service starts and once a day, so there are always free slots to b
 from datetime import date, datetime, time, timedelta
 
 from app import db
+from app.doctors import bookable_doctors
 from app.timeutil import EGYPT, now
 
 DAYS_AHEAD = 21
@@ -16,7 +17,7 @@ SLOT_LENGTH = timedelta(minutes=30)
 
 def add_future_slots(today: date | None = None) -> None:
     today = today or now().date()
-    doctors = [row["doctor_id"] for row in db.query("SELECT doctor_id FROM doctors ORDER BY doctor_id")]
+    doctors = [doctor["doctor_id"] for doctor in bookable_doctors()]
 
     slots = []
     for day_number in range(DAYS_AHEAD):

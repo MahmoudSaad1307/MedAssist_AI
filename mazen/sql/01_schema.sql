@@ -8,9 +8,13 @@ CREATE TABLE patients (
     patient_name TEXT NOT NULL
 );
 
+-- The rows are written by the service when it starts (app/doctors.py), the same doctors as the team database.
 CREATE TABLE doctors (
-    doctor_id   TEXT PRIMARY KEY,
-    doctor_name TEXT NOT NULL
+    doctor_id          TEXT PRIMARY KEY,
+    doctor_name        TEXT NOT NULL,
+    doctor_name_ar     TEXT,
+    specialty          TEXT,                         -- English name, e.g. 'Cardiology'
+    accepting_bookings BOOLEAN NOT NULL DEFAULT true  -- false: keeps past visits, gets no new slots
 );
 
 -- Stand-in until Mahmoud's medications table exists.

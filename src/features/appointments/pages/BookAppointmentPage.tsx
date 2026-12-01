@@ -12,6 +12,8 @@ import { SlotPicker } from '../components/SlotPicker';
 import { BookingConfirm } from '../components/BookingConfirm';
 import { BookingSuccess } from '../components/BookingSuccess';
 import { useSlots } from '../api/appointments.queries';
+import { doctorsForSpecialty, type BookingDoctor } from '../models/doctor-directory';
+import { requestedMinutes } from '../models/best-slots';
 import type {
   ParseIntentResponse,
   ParsedIntent,
@@ -47,6 +49,8 @@ const BookAppointmentPage: React.FC = () => {
   const [confirmedIntent, setConfirmedIntent] = useState<ParsedIntent | null>(null);
   const [selectedSlot, setSelectedSlot] = useState<SlotItem | null>(null);
   const [createdAppointment, setCreatedAppointment] = useState<Appointment | null>(null);
+  // The doctors with the specialty the patient asked for (M1 intent.specialty), if any.
+  const [specialtyDoctors, setSpecialtyDoctors] = useState<BookingDoctor[]>([]);
 
   // Filter overrides for SlotPicker
   const [slotFilters, setSlotFilters] = useState<{
@@ -72,9 +76,14 @@ const BookAppointmentPage: React.FC = () => {
   const handleIntentParsed = (result: ParseIntentResponse, input: string) => {
     setParsedData(result);
     setRawText(input);
+    // The contract keeps doctor_id for a doctor the patient named, so the page picks the doctor for a specialty
+    // itself. A doctor named in the text comes first, then the specialty's only doctor, then the doctor in the link.
+    const doctorsWithSpecialty = doctorsForSpecialty(result.intent.specialty);
+    setSpecialtyDoctors(doctorsWithSpecialty);
+    const onlySpecialtyDoctor = doctorsWithSpecialty.length === 1 ? doctorsWithSpecialty[0]?.id : undefined;
     const mergedIntent = {
       ...result.intent,
-      doctor_id: result.intent.doctor_id ?? preselectedDoctorId,
+      doctor_id: result.intent.doctor_id ?? onlySpecialtyDoctor ?? preselectedDoctorId,
     };
     setConfirmedIntent(mergedIntent);
     setSlotFilters({
@@ -93,6 +102,17 @@ const BookAppointmentPage: React.FC = () => {
     });
     setSelectedSlot(null);
     setCurrentStep(2);
+  };
+
+  // Step 2 shortcut: one of the best slots was picked, so go straight to confirming it
+  const handleBestSlotPicked = (slot: SlotItem, intent: ParsedIntent) => {
+    setConfirmedIntent(intent);
+    setSlotFilters({
+      doctor_id: intent.doctor_id,
+      time_of_day: intent.time_of_day,
+    });
+    setSelectedSlot(slot);
+    setCurrentStep(3);
   };
 
   // Step 3: Slot selected
@@ -118,6 +138,7 @@ const BookAppointmentPage: React.FC = () => {
     setConfirmedIntent(null);
     setSelectedSlot(null);
     setCreatedAppointment(null);
+    setSpecialtyDoctors([]);
   };
 
   return (
@@ -165,12 +186,16 @@ const BookAppointmentPage: React.FC = () => {
               <IntentForm onSuccess={handleIntentParsed} initialText={rawText} />
             )}
 
-            {currentStep === 1 && parsedData && (
+            {currentStep === 1 && parsedData && confirmedIntent && (
               <IntentConfirm
                 parsedData={parsedData}
+                initialIntent={confirmedIntent}
                 rawText={rawText}
+                preferredMinutes={requestedMinutes(parsedData.summary_text)}
+                specialtyDoctors={specialtyDoctors}
                 onConfirm={handleIntentConfirmed}
                 onBack={() => setCurrentStep(0)}
+                onPickSlot={handleBestSlotPicked}
               />
             )}
 

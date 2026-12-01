@@ -17,20 +17,14 @@ from datetime import date
 from pathlib import Path
 
 from app import gateway
-from app.appointment_automation import understand_request
+from app.appointment_automation import intent_result, understand_request
 from app.config import settings
+from app.doctors import DEMO_DOCTORS
 from app.errors import AppError
 from app.follow_up_automation import summarise_answers
 from app.timeutil import now, to_text
 
 HERE = Path(__file__).parent
-DEMO_DOCTORS = [
-    {"doctor_id": "doc_001", "doctor_name": "Dr. Demo One"},
-    {"doctor_id": "doc_002", "doctor_name": "Dr. Demo Two"},
-    {"doctor_id": "doc_003", "doctor_name": "Dr. Demo Sample"},
-    {"doctor_id": "doc_004", "doctor_name": "Dr. Sarah Smith"},
-    {"doctor_id": "doc_005", "doctor_name": "Dr. Ahmed Hassan"},
-]
 QUESTIONS = ["How are you feeling compared to your last visit?", "Is there anything else you want your doctor to know?"]
 
 # A doctor summary must only restate the patient: none of these may appear (api-contract.md 2.7).
@@ -81,6 +75,31 @@ def run_intent_cases() -> tuple[list[str], int, int]:
         correct += ok
         rows.append(f"| {'✅' if ok else '❌'} | {case['text']} | {describe(expected)} | {describe(got)} |")
     return rows, correct, len(data["cases"])
+
+
+def run_intent_detail_cases() -> tuple[list[str], int, int]:
+    """The whole M1 answer: as soon as possible, an exact time, a doctor, a specialty, and the summary notes."""
+    data = json.loads((HERE / "intent_cases.json").read_text())
+    today = date.fromisoformat(data["today"])
+    rows, right = [], 0
+    for case in data["detail_cases"]:
+        try:
+            answer = patiently(
+                lambda case=case: intent_result(case["text"], today, case["language"], DEMO_DOCTORS)
+            )
+            intent, summary = answer["intent"], answer["summary_text"]
+        except AppError as error:
+            intent, summary = {}, error.code
+        fields_ok = all(intent.get(field, "missing") == value for field, value in case["expect"].items())
+        summary_ok = case.get("summary_has", "") in summary and not (
+            case.get("summary_lacks") and case["summary_lacks"] in summary
+        )
+        ok = fields_ok and summary_ok
+        right += ok
+        expected = ", ".join(f"{field}={value}" for field, value in case["expect"].items())
+        got = ", ".join(f"{field}={intent.get(field, '-')}" for field in case["expect"])
+        rows.append(f"| {'✅' if ok else '❌'} | {case['text']} | {expected} | {got} | {summary} |")
+    return rows, right, len(data["detail_cases"])
 
 
 def run_followup_cases() -> tuple[list[str], int, int, int]:
@@ -147,6 +166,7 @@ def describe(value) -> str:
 def main() -> None:
     model = which_model()
     intent_rows, intent_correct, intent_total = run_intent_cases()
+    detail_intent_rows, detail_intent_right, detail_intent_total = run_intent_detail_cases()
     followup_rows, trend_correct, summaries_safe, followup_total = run_followup_cases()
     detail_rows, signs_right, details_right, detail_total = run_detail_cases()
 
@@ -163,6 +183,15 @@ def main() -> None:
             "| | Patient wrote | Expected | AI answered |",
             "|---|---|---|---|",
             *intent_rows,
+            "",
+            f"## M1 details (as soon as possible, exact time, doctor, specialty): "
+            f"{detail_intent_right}/{detail_intent_total} right",
+            "",
+            "Right means the listed intent fields match and the summary has (or lacks) the expected words.",
+            "",
+            "| | Patient wrote | Expected | Got | Summary the patient sees |",
+            "|---|---|---|---|---|",
+            *detail_intent_rows,
             "",
             f"## M12 follow-up answers: trend {trend_correct}/{followup_total} right, "
             f"summaries safe {summaries_safe}/{followup_total}",

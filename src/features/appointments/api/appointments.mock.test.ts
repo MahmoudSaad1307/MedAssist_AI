@@ -17,6 +17,18 @@ describe('Appointments Mock API (M1–M6)', () => {
     expect(res.intent.time_of_day).toBe('morning');
   });
 
+  it('gives a specialty, not a doctor, when the patient asks for a kind of doctor (M1)', async () => {
+    const res = await appointmentsMockApi.parseIntent({
+      patient_id: 'pat_001',
+      text: 'I need a cardiologist next week',
+      language: 'en',
+      today: '2026-11-04',
+    });
+
+    expect(res.intent.specialty).toBe('Cardiology');
+    expect(res.intent.doctor_id).toBeNull();
+  });
+
   it('throws INVALID_INPUT if intent text is empty (M1)', async () => {
     await expect(
       appointmentsMockApi.parseIntent({

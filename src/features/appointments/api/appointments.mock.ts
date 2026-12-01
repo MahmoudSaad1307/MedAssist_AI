@@ -15,6 +15,22 @@ import type {
 import { MOCK_SLOTS, INITIAL_APPOINTMENTS } from '../mocks/appointments.data';
 import { ApiError } from '@/core/api/api-error';
 
+const MOCK_DOCTOR_NAMES: Array<[string, string[]]> = [
+  ['doc_003', ['tarek', 'طارق']],
+  ['doc_004', ['sarah', 'سارة']],
+  ['doc_005', ['ahmed', 'أحمد']],
+  ['doc_006', ['nada', 'ندى']],
+  ['doc_007', ['karim', 'كريم']],
+];
+
+const MOCK_SPECIALTY_WORDS: Array<[string, string[]]> = [
+  ['Cardiology', ['cardiolog', 'heart doctor', 'دكتور قلب']],
+  ['Endocrinology & Diabetes', ['endocrinolog', 'diabetes doctor', 'دكتور سكر']],
+  ['Internal Medicine', ['internist', 'internal medicine', 'باطنة']],
+  ['Pulmonology', ['pulmonolog', 'chest doctor', 'دكتور صدر']],
+  ['Pediatrics', ['pediatric', "children's doctor", 'دكتور أطفال']],
+];
+
 // Mutable in-memory store for interactive mock session
 let appointmentsStore: Appointment[] = [...INITIAL_APPOINTMENTS];
 const bookedSlotIds = new Set<string>(['slot_20261110_0900_doc_003']);
@@ -41,19 +57,10 @@ export const appointmentsMockApi: AppointmentsApi = {
       timeOfDay = 'any';
     }
 
-    // Determine doctor from text
-    let doctorId: string | null = null;
-    let specialty: string | null = null;
-    if (lower.includes('sarah') || lower.includes('سارة') || lower.includes('cardio') || lower.includes('قلب')) {
-      doctorId = 'doc_004';
-      specialty = 'Cardiology';
-    } else if (lower.includes('ahmed') || lower.includes('أحمد') || lower.includes('endo') || lower.includes('سكر')) {
-      doctorId = 'doc_005';
-      specialty = 'Endocrinology';
-    } else if (lower.includes('sample') || lower.includes('ديمو')) {
-      doctorId = 'doc_003';
-      specialty = 'Internal Medicine';
-    }
+    // A doctor only when the patient names one, a specialty only when they ask for a kind of doctor (contract M1).
+    // The same doctors and specialty names as Mazen's service and the clinic pages.
+    const doctorId = MOCK_DOCTOR_NAMES.find(([, names]) => names.some((name) => lower.includes(name)))?.[0] ?? null;
+    const specialty = MOCK_SPECIALTY_WORDS.find(([, words]) => words.some((word) => lower.includes(word)))?.[0] ?? null;
 
     const isArabic = req.language === 'ar';
     const summaryText = isArabic

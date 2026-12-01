@@ -29,9 +29,10 @@ def clock_text(moment: datetime) -> str:
     return moment.astimezone(EGYPT).strftime("%H:%M")
 
 
-def part_of_day(moment: datetime) -> str:
-    """morning is before 12:00, afternoon 12:00–17:00, evening after 17:00 (same as the page's mock)."""
-    hour = moment.astimezone(EGYPT).hour
+def part_of_day(moment: datetime | time) -> str:
+    """morning is before 12:00, afternoon 12:00–17:00, evening after 17:00 (same as the page's mock).
+    A datetime is read in Egypt time; a clock time like 16:00 is taken as it is."""
+    hour = moment.astimezone(EGYPT).hour if isinstance(moment, datetime) else moment.hour
     if hour < 12:
         return "morning"
     if hour < 17:

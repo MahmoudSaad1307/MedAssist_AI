@@ -19,7 +19,23 @@ Errors: INVALID_INPUT 400, INTENT_NOT_UNDERSTOOD 422, AI_INVALID_OUTPUT 502, AI_
 Tested with: pytest (tests/test_intent.py) + Postman; all cases in 6.2 and 6.3
 ```
 
-**Known limits:** The AI never books. `summary_text` is written by our code from the dates, not by the AI. A `doctor_id` the AI makes up is dropped. The AI only gets the text, today's date and the doctor list.
+**Known limits:** The AI never books. `summary_text` is written by our code, not by the AI. A `doctor_id` the AI makes up is dropped. The AI only gets the text, today's date, the doctor list (English and Arabic names) and the specialty list.
+
+**What M1 understands, using only the contract's fields** (prompt `intent_v3`):
+
+| The patient writes | intent | summary_text |
+|---|---|---|
+| "as soon as possible" / "أقرب موعد" | today to 6 days later (our code picks these dates), `any` | "As soon as possible: Wed 4 Nov to Tue 10 Nov, any time" |
+| "tomorrow at 4pm" / "بكرا الساعة ٤ العصر" | the day, and the part of the day of that time (`afternoon`) | "Thu 5 Nov, afternoon, around 16:00" |
+| "with Dr. Sarah" / "مع د. سارة" | `doctor_id: "doc_004"` | "…, with Dr. Sarah El-Masry" |
+| "with Dr. Mona" (no such doctor) | `doctor_id: null` | "…. We couldn't find the doctor you named, so all doctors are shown." |
+| "a cardiologist" / "دكتور أطفال" | `specialty: "Cardiology"` (the clinic's name), `doctor_id: null` | "…, Cardiology" |
+| "a dermatologist" (nobody here) | `specialty: null` | "…. We don't have a doctor for the specialty you asked for, so all doctors are shown." |
+
+A specialty is never chosen from symptoms ("chest pain" gives no specialty). The contract keeps `doctor_id` for a doctor
+the patient named, so for a specialty the **page** picks the doctor (the booking page uses the clinic's doctor list).
+⚠ The contract has no field for an exact time, so the time is only in `summary_text` as `HH:MM`; the booking page reads
+it back to put the slots nearest that time first. Keep the `HH:MM` if the wording changes.
 
 Sample request:
 
@@ -94,14 +110,14 @@ Sample response (200): Shortened: the first 2 of 6 items are shown.
     {
       "slot_id": "slot_20261110_0900_doc_003",
       "doctor_id": "doc_003",
-      "doctor_name": "Dr. Demo Sample",
+      "doctor_name": "Dr. Tarek Mansour",
       "start": "2026-11-10T09:00:00+02:00",
       "end": "2026-11-10T09:30:00+02:00"
     },
     {
       "slot_id": "slot_20261110_0930_doc_003",
       "doctor_id": "doc_003",
-      "doctor_name": "Dr. Demo Sample",
+      "doctor_name": "Dr. Tarek Mansour",
       "start": "2026-11-10T09:30:00+02:00",
       "end": "2026-11-10T10:00:00+02:00"
     }
@@ -141,7 +157,7 @@ Sample response (201):
   "appointment_id": "apt_0001",
   "patient_id": "pat_001",
   "doctor_id": "doc_003",
-  "doctor_name": "Dr. Demo Sample",
+  "doctor_name": "Dr. Tarek Mansour",
   "start": "2026-11-10T09:00:00+02:00",
   "end": "2026-11-10T09:30:00+02:00",
   "status": "booked",
@@ -181,7 +197,7 @@ Sample response (200):
       "appointment_id": "apt_0001",
       "patient_id": "pat_001",
       "doctor_id": "doc_003",
-      "doctor_name": "Dr. Demo Sample",
+      "doctor_name": "Dr. Tarek Mansour",
       "start": "2026-11-10T09:30:00+02:00",
       "end": "2026-11-10T10:00:00+02:00",
       "status": "booked",
@@ -255,7 +271,7 @@ Sample response (200):
   "appointment_id": "apt_0001",
   "patient_id": "pat_001",
   "doctor_id": "doc_003",
-  "doctor_name": "Dr. Demo Sample",
+  "doctor_name": "Dr. Tarek Mansour",
   "start": "2026-11-10T09:30:00+02:00",
   "end": "2026-11-10T10:00:00+02:00",
   "status": "booked",
@@ -379,11 +395,11 @@ Sample response (200):
       "status": "pending",
       "lock_screen_text": "You have a reminder in MedAssist",
       "title": "Appointment reminder",
-      "body_text": "You have an appointment with Dr. Demo Sample on 2026-11-10 at 09:30.",
+      "body_text": "You have an appointment with Dr. Tarek Mansour on 2026-11-10 at 09:30.",
       "icon": "calendar",
       "audio": {
         "url": "http://gateway-stub/audio/ba0dc44e60d2.mp3",
-        "transcript": "Appointment reminder. You have an appointment with Dr. Demo Sample on 2026-11-10 at 09:30."
+        "transcript": "Appointment reminder. You have an appointment with Dr. Tarek Mansour on 2026-11-10 at 09:30."
       },
       "actions": [
         "confirm",

@@ -18,7 +18,7 @@ app/            the service: main.py (app + key check), errors.py (contract erro
                 code that calls the gateway), db.py, timeutil.py (+02:00), seed.py (demo slots), jobs.py
 gateway_stub/   a local stand-in for Mahmoud's gateway, for development and demos only
 sql/            01_schema.sql (all tables) and 02_seed.sql (synthetic demo data)
-tests/          195 pytest tests: every endpoint, every 6.3 error case, privacy and safety rules
+tests/          219 pytest tests: every endpoint, every 6.3 error case, privacy and safety rules
 evals/          AI evaluation: 30 labelled booking requests, 18 follow-up answers
 postman/        collection for the team's shared Postman workspace
 docs/           endpoints.md: the Part 7 handover notes, with real sample requests and responses
@@ -72,8 +72,11 @@ curl -X POST localhost:8100/appointments-parse-intent \
 `MEDASSIST_KEY`, and run the folders in order. A follow-up only exists after a visit ends, so before folder 3 run
 `uv run python -m scripts.end_visit <appointmentId>` with the id that M3 returned.
 
-**Demo scenario 3** (appointment, reminder, follow-up), with the demo patients `pat_001`–`pat_003` and doctors
-`doc_001`–`doc_005` (`doc_003`–`doc_005` are the three the web page's booking form lists):
+**Demo scenario 3** (appointment, reminder, follow-up), with the demo patients `pat_001`–`pat_003` and the clinic's
+doctors `doc_003`–`doc_007` (Dr. Tarek Mansour, Internal Medicine; Dr. Sarah El-Masry, Cardiology; Dr. Ahmed Hassan,
+Endocrinology & Diabetes; Dr. Nada Abdelrahman, Pulmonology; Dr. Karim Farouk, Pediatrics). They are the same as the team
+database and the website's clinic pages, and the service writes them when it starts (`app/doctors.py`). `doc_001` and
+`doc_002` from the first demo data keep their past visits but take no new bookings:
 
 1. **Booking request:** the patient writes "next week in the morning" (M1), then picks a free slot (M2) and books it (M3).
 2. **Reminder:** the reminder is due 24 hours before the visit. The job marks it `sent`, and M9 shows it with
@@ -177,6 +180,7 @@ These are built in a reasonable way, but the contract doesn't decide them. Each 
 | 10 | The warning-sign words that always flag a check-in (`WARNING_WORDS` in `app/follow_up_automation.py`). Is the list right? | Karim | 8 signs in English and Arabic. A match flags the check-in and names the sign in `flag_reason`; the AI can add signs the words miss |
 | 11 | The reminders page sorts handled reminders by the status `taken`, which isn't in the contract. The service sends `acknowledged` (contract 2.6 and M10), so in real mode a reminder marked Taken or Confirm shows only under "All", not under "Handled" | Mahmoud | Nothing in the service: sending `taken` would break the contract. The fix belongs in the page (`src/features/reminders/`) |
 | 12 | A slot that has already started gets 400 `INVALID_INPUT`, so the booking page shows its general message "The input provided is invalid or missing required fields." Could `SLOT_TAKEN` also cover "no longer available"? The page's own `SLOT_TAKEN` message already says so | Mahmoud | `INVALID_INPUT` with details `slot_id: this slot has already started` (M3, M6) |
+| 13 | M1 has no field for an exact time ("at 4pm"), so the service writes it into `summary_text` as `HH:MM` and the booking page reads it back to put the nearest slots first. An optional field would be cleaner if the contract ever changes | Mahmoud | Works within contract v0.2 as is; without a time the slots stay earliest first |
 
 ## Known limits
 
@@ -198,7 +202,7 @@ These are built in a reasonable way, but the contract doesn't decide them. Each 
 - [x] AI output is parsed and checked against its schema; one retry, then a safe fallback
 - [x] Audit records for bookings, cancellations, reschedules and answers; AI calls are audited by the gateway
 - [x] Only synthetic data; no keys committed (`.env` is git-ignored)
-- [x] Tests for every endpoint including error cases (pytest, 195 tests), plus a Postman collection
+- [x] Tests for every endpoint including error cases (pytest, 219 tests), plus a Postman collection
 - [x] AI drafts are labelled `draft` until a doctor approves them
 - [x] Setup and demo steps documented (this file)
 - [x] AI evaluation against a real model (Groq `openai/gpt-oss-120b`): `evals/results.md`

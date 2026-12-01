@@ -121,7 +121,7 @@ def test_booking_returns_201_with_the_appointment(client):
     assert appointment["status"] == "booked"
     assert appointment["appointment_id"].startswith("apt_")
     assert appointment["start"] == slot["start"]
-    assert appointment["doctor_name"] == "Dr. Demo Sample"
+    assert appointment["doctor_name"] == "Dr. Tarek Mansour"
     start = datetime.fromisoformat(appointment["start"])
     assert datetime.fromisoformat(appointment["reminder_at"]) == start - timedelta(hours=24)
 
@@ -254,7 +254,7 @@ def test_cancel_a_finished_visit_is_not_editable(client):
 
 def test_reschedule_moves_the_slot_and_the_reminder(client):
     old_slot = free_slot(client, index=0)
-    new_slot = free_slot(client, doctor_id="doc_001", index=3)
+    new_slot = free_slot(client, doctor_id="doc_004", index=3)
     appointment = book(client, slot=old_slot)
 
     response = client.post(
@@ -265,7 +265,7 @@ def test_reschedule_moves_the_slot_and_the_reminder(client):
     moved = response.json()
     assert set(moved) == APPOINTMENT_FIELDS
     assert moved["start"] == new_slot["start"]
-    assert moved["doctor_id"] == "doc_001"
+    assert moved["doctor_id"] == "doc_004"
     assert datetime.fromisoformat(moved["reminder_at"]) == datetime.fromisoformat(new_slot["start"]) - timedelta(hours=24)
 
     [reminder] = reminders_of(client)

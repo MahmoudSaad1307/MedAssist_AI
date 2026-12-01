@@ -1,6 +1,7 @@
 import React, { useState } from 'react';
+import { useTranslation } from 'react-i18next';
 import type { SlotItem, TimeOfDay } from '../models/appointment';
-import { MOCK_DOCTORS } from '../mocks/appointments.data';
+import { BOOKING_DOCTORS, bookingDoctorName } from '../models/doctor-directory';
 import { Select, SelectTrigger, SelectValue, SelectContent, SelectItem } from '@/shared/ui/Select';
 import { RadioGroup, RadioGroupItem } from '@/shared/ui/RadioGroup';
 import { EmptyState } from '@/shared/ui/EmptyState';
@@ -23,6 +24,8 @@ export const SlotPicker: React.FC<SlotPickerProps> = ({
   selectedTimeOfDay = 'any',
   onFilterChange,
 }) => {
+  const { i18n } = useTranslation('common');
+  const isAr = i18n.language === 'ar';
   const [doctorId, setDoctorId] = useState<string | null>(selectedDoctorId);
   const [timeOfDay, setTimeOfDay] = useState<TimeOfDay>(selectedTimeOfDay);
 
@@ -86,9 +89,9 @@ export const SlotPicker: React.FC<SlotPickerProps> = ({
             </SelectTrigger>
             <SelectContent>
               <SelectItem value="all">All Available Doctors</SelectItem>
-              {MOCK_DOCTORS.map((doc) => (
+              {BOOKING_DOCTORS.map((doc) => (
                 <SelectItem key={doc.id} value={doc.id}>
-                  {doc.name} ({doc.specialty})
+                  {isAr ? `${doc.name_ar} (${doc.specialty_ar})` : `${doc.name_en} (${doc.specialty_en})`}
                 </SelectItem>
               ))}
             </SelectContent>
@@ -156,12 +159,13 @@ export const SlotPicker: React.FC<SlotPickerProps> = ({
                           : 'border-[var(--border-default)] bg-[var(--surface-card)] hover:border-teal-500/50 hover:bg-[var(--surface-subtle)]'
                       }`}
                     >
-                      <span className="text-sm font-bold text-[var(--text-primary)]">
+                      {/* ltr: in Arabic the range must still read start – end */}
+                      <span dir="ltr" className="text-sm font-bold text-[var(--text-primary)]">
                         {formatSlotTime(slot.start)} – {formatSlotTime(slot.end)}
                       </span>
                       <span className="flex items-center gap-1 text-[11px] text-[var(--text-secondary)] mt-1 truncate w-full">
                         <User className="h-3 w-3 shrink-0 text-teal-600 dark:text-teal-400" />
-                        <span className="truncate">{slot.doctor_name}</span>
+                        <span className="truncate">{bookingDoctorName(slot.doctor_id, isAr) ?? slot.doctor_name}</span>
                       </span>
                     </button>
                   );

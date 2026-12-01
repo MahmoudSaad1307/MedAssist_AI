@@ -403,7 +403,7 @@ def test_doctor_list_filters(client):
 
 def test_other_or_unknown_doctor_sees_nothing(client):
     checkin_for(client)
-    assert doctor_list(client, doctor_id="doc_001") == []
+    assert doctor_list(client, doctor_id="doc_004") == []
     response = client.post("/followups-doctor-list", json={"doctor_id": "doc_999"})
     assert response.status_code == 200
     assert response.json() == {"items": [], "total": 0}
