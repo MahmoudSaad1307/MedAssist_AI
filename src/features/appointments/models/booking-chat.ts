@@ -161,8 +161,3 @@ export function withAnswer(
 export function isNotUnderstood(error: unknown): boolean {
   return error instanceof ApiError && error.code === 'INTENT_NOT_UNDERSTOOD';
 }
-
-/** Today's date for M1 (YYYY-MM-DD), the same way the booking page has always sent it. */
-export function todayForM1(): string {
-  return new Date().toISOString().split('T')[0]!;
-}

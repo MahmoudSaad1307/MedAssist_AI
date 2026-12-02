@@ -12,12 +12,12 @@ import {
   answerRoom,
   isNotUnderstood,
   nextFollowUp,
-  todayForM1,
   withAnswer,
   type ChatLanguage,
   type FollowUp,
   type QuickReply,
 } from '../models/booking-chat';
+import { clinicToday } from '../models/clinic-dates';
 import type { ParseIntentResponse } from '../models/appointment';
 
 interface BookingChatProps {
@@ -113,7 +113,7 @@ export const BookingChat: React.FC<BookingChatProps> = ({
         patient_id: 'pat_001',
         text: nextRequest,
         language,
-        today: todayForM1(),
+        today: clinicToday(),
       });
       setRequestText(nextRequest);
       setLatest(understood);

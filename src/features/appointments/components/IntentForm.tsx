@@ -12,9 +12,9 @@ import {
   MAX_REQUEST_CHARS,
   isNotUnderstood,
   nextFollowUp,
-  todayForM1,
   type FollowUp,
 } from '../models/booking-chat';
+import { clinicToday } from '../models/clinic-dates';
 import type { ParseIntentResponse } from '../models/appointment';
 
 interface IntentFormProps {
@@ -68,7 +68,7 @@ export const IntentForm: React.FC<IntentFormProps> = ({ onSuccess, initialText =
         patient_id: 'pat_001',
         text: request,
         language,
-        today: todayForM1(),
+        today: clinicToday(),
       });
 
       // A missing day, time or doctor is asked for before step 2; a complete request goes straight on.

@@ -12,9 +12,13 @@ import {
 import { Button } from '@/shared/ui/Button';
 import { SlotPicker } from './SlotPicker';
 import { useSlots, useRescheduleAppointment } from '../api/appointments.queries';
+import { addDays, clinicToday } from '../models/clinic-dates';
 import { useToast } from '@/shared/ui/use-toast';
 import { getErrorMessage } from '@/core/api/error-messages';
 import { AlertCircle, CalendarClock } from 'lucide-react';
+
+/** How far ahead a visit can be moved: M2 searches at most 14 days. */
+const RESCHEDULE_DAYS = 14;
 
 interface RescheduleFlowProps {
   appointment: Appointment | null;
@@ -31,11 +35,13 @@ export const RescheduleFlow: React.FC<RescheduleFlowProps> = ({
   const [selectedSlot, setSelectedSlot] = useState<SlotItem | null>(null);
   const [errorText, setErrorText] = useState<string | null>(null);
 
-  // Search slots for next 14 days
+  // The same doctor's free slots for the next 14 days, counted from today in the clinic's time zone.
+  // M2 only returns slots that haven't started, so today's past times are left out.
+  const searchFrom = clinicToday();
   const { data: slotsData, isLoading: slotsLoading } = useSlots(
     {
-      date_from: '2026-11-09',
-      date_to: '2026-11-22',
+      date_from: searchFrom,
+      date_to: addDays(searchFrom, RESCHEDULE_DAYS - 1),
       time_of_day: 'any',
       doctor_id: appointment?.doctor_id || null,
     },

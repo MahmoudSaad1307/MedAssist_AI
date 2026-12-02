@@ -91,6 +91,27 @@ describe('Step 1 goes on as a conversation when the first message leaves out the
     expect(screen.queryByRole('log')).not.toBeInTheDocument();
   });
 
+  it("sends M1 the clinic's date: at 01:30 in Cairo it is already the next day", async () => {
+    vi.useFakeTimers({ toFake: ['Date'] });
+    vi.setSystemTime(new Date('2026-12-02T23:30:00Z')); // 01:30 on 3 Dec in Cairo, still 2 Dec in UTC
+    try {
+      parse
+        .mockResolvedValueOnce(TIME_ONLY)
+        .mockResolvedValueOnce(understood('Sun 6 Dec, evening, around 22:00', 'evening'));
+      const onSuccess = start('I want to book with a doctor at 10 pm');
+      await answer('Sunday');
+      await waitFor(() => expect(onSuccess).toHaveBeenCalled());
+
+      // Both the first message and the answer, not "2026-12-02" (the UTC date).
+      expect(parse.mock.calls.map(([request]) => request.today)).toEqual([
+        '2026-12-03',
+        '2026-12-03',
+      ]);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
   it('asks which day when only a time was given, and M1 reads the answer with the first message', async () => {
     const final = understood('Sun 6 Dec, evening, around 22:00', 'evening');
     parse.mockResolvedValueOnce(TIME_ONLY).mockResolvedValueOnce(final);
