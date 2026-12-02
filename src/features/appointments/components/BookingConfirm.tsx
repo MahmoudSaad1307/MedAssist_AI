@@ -4,6 +4,8 @@ import { useCreateAppointment } from '../api/appointments.queries';
 import { useDevStore } from '@/dev/dev-store';
 import { Button } from '@/shared/ui/Button';
 import { Textarea } from '@/shared/ui/Textarea';
+import { VoiceInputButton } from '@/shared/ui/VoiceInputButton';
+import { appendSpokenText } from '@/shared/utils/speech-to-text';
 import { getErrorMessage } from '@/core/api/error-messages';
 import { ApiError } from '@/core/api/api-error';
 import { Calendar, Clock, User, Bell, AlertTriangle, ArrowLeft, CheckCircle2 } from 'lucide-react';
@@ -21,7 +23,7 @@ export const BookingConfirm: React.FC<BookingConfirmProps> = ({
 }) => {
   const [reason, setReason] = useState('');
   const [error, setError] = useState<{ message: string; isSlotTaken: boolean } | null>(null);
-  const { role } = useDevStore();
+  const { role, language } = useDevStore();
   const createMutation = useCreateAppointment();
 
   const formatDate = (isoStr: string) => {
@@ -128,15 +130,22 @@ export const BookingConfirm: React.FC<BookingConfirmProps> = ({
         </div>
       </div>
 
-      {/* Visit reason input */}
-      <Textarea
-        label="Reason for visit / symptoms (optional)"
-        placeholder="e.g. Follow-up blood pressure check and prescription renewal"
-        value={reason}
-        onChange={(e) => setReason(e.target.value)}
-        rows={3}
-        helperText="Brief details will help your doctor prepare for your visit."
-      />
+      {/* Visit reason input, typed or spoken */}
+      <div className="space-y-2">
+        <Textarea
+          label="Reason for visit / symptoms (optional)"
+          placeholder="e.g. Follow-up blood pressure check and prescription renewal"
+          value={reason}
+          onChange={(e) => setReason(e.target.value)}
+          rows={3}
+          helperText="Brief details will help your doctor prepare for your visit."
+        />
+        <VoiceInputButton
+          language={language}
+          disabled={createMutation.isPending}
+          onText={(spoken) => setReason((current) => appendSpokenText(current, spoken))}
+        />
+      </div>
 
       {/* Error / Slot Taken state */}
       {error && (

@@ -71,6 +71,13 @@ decided to keep the contract as it is, so it was removed and M1 sends only the c
 this). Instead, the booking page shows a tip in step 2 while the search is still wide open ("Showing all times and
 all doctors. To narrow the times above, pick a time of day or a doctor below.").
 
+**Typed or spoken.** Under the request box, "Speak instead of typing" lets the patient say the request: the browser
+turns the voice into text and adds it to the box (still within 300 characters), where the patient can correct it
+before sending. M1 receives the same `text` either way, so nothing changes here. It needs a browser with speech
+recognition (Google Chrome, Edge, Safari; Chrome sends the voice to Google's speech service to convert it). Firefox
+doesn't show the button, and browsers without the speech service (Vivaldi, Brave) show "Voice input is not available
+here. Try Google Chrome…". Code: `src/shared/ui/VoiceInputButton.tsx`.
+
 ## M2 · `appointments-slots`
 
 ```
@@ -133,6 +140,9 @@ Tested with: pytest (tests/test_appointments.py) + Postman; all cases in 6.2 and
 ```
 
 **Known limits:** Also creates the 24-hour reminder. `reason_text` is never logged. A slot that has already started (M2 never offers one, but a page left open might send it) is refused with 400 `INVALID_INPUT`, details `["slot_id: this slot has already started"]`. Otherwise the visit job would mark it completed and send a check-in for a visit that never happened. The contract has no better code: `SLOT_TAKEN` is only for "someone else booked it first".
+
+**Typed or spoken.** The page's reason box has the same "Speak instead of typing" button as M1. M3 receives the same
+`reason_text` either way.
 
 Sample request:
 

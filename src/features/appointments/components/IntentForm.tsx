@@ -1,11 +1,16 @@
 import React, { useState } from 'react';
 import { Textarea } from '@/shared/ui/Textarea';
 import { Button } from '@/shared/ui/Button';
+import { VoiceInputButton } from '@/shared/ui/VoiceInputButton';
+import { appendSpokenText } from '@/shared/utils/speech-to-text';
 import { useParseIntent } from '../api/appointments.queries';
 import { useDevStore } from '@/dev/dev-store';
 import { getErrorMessage } from '@/core/api/error-messages';
 import { Sparkles, ArrowRight, AlertCircle, Bot } from 'lucide-react';
 import type { ParseIntentResponse } from '../models/appointment';
+
+/** M1 accepts at most 300 characters (api-contract.md, M1 `text`). */
+const MAX_REQUEST_CHARS = 300;
 
 interface IntentFormProps {
   onSuccess: (result: ParseIntentResponse, rawText: string) => void;
@@ -89,23 +94,33 @@ export const IntentForm: React.FC<IntentFormProps> = ({ onSuccess, initialText =
         </div>
       </div>
 
-      {/* Free text input */}
-      <Textarea
-        label={isAr ? 'طلب حجز الموعد' : 'Your appointment request'}
-        placeholder={isAr ? 'مثال: الأسبوع القادم صباحاً أو الخميس عصراً مع د. سارة' : 'e.g. Next week morning or Thursday afternoon with Dr. Sarah'}
-        maxChars={300}
-        value={text}
-        onChange={(e) => {
-          setText(e.target.value);
-          if (errorText) setErrorText(null);
-        }}
-        rows={4}
-        helperText={
-          isAr
-            ? 'الحد الأقصى ٣٠٠ حرف. لن يتم تأكيد الحجز تلقائياً؛ ستختار الموعد بنفسك في الخطوة التالية.'
-            : 'Max 300 characters. The AI never books by itself; you will review and pick an exact slot.'
-        }
-      />
+      {/* Free text input, typed or spoken */}
+      <div className="space-y-2">
+        <Textarea
+          label={isAr ? 'طلب حجز الموعد' : 'Your appointment request'}
+          placeholder={isAr ? 'مثال: الأسبوع القادم صباحاً أو الخميس عصراً مع د. سارة' : 'e.g. Next week morning or Thursday afternoon with Dr. Sarah'}
+          maxChars={MAX_REQUEST_CHARS}
+          value={text}
+          onChange={(e) => {
+            setText(e.target.value);
+            if (errorText) setErrorText(null);
+          }}
+          rows={4}
+          helperText={
+            isAr
+              ? 'الحد الأقصى ٣٠٠ حرف. لن يتم تأكيد الحجز تلقائياً؛ ستختار الموعد بنفسك في الخطوة التالية.'
+              : 'Max 300 characters. The AI never books by itself; you will review and pick an exact slot.'
+          }
+        />
+        <VoiceInputButton
+          language={language}
+          disabled={parseMutation.isPending}
+          onText={(spoken) => {
+            setText((current) => appendSpokenText(current, spoken, MAX_REQUEST_CHARS));
+            setErrorText(null);
+          }}
+        />
+      </div>
 
       {errorText && (
         <div className="flex items-center gap-2 rounded-xl bg-rose-500/10 p-3 text-xs text-rose-700 dark:text-rose-400 border border-rose-500/20" role="alert">
