@@ -27,6 +27,7 @@ Tested with: pytest (tests/test_intent.py) + Postman; all cases in 6.2 and 6.3
 |---|---|---|
 | "next week" / "الأسبوع الجاي" | Monday to Sunday of next week, as in the contract's example (our code picks these dates; the model sometimes counted an Egyptian Saturday-to-Friday week) | "Mon 9 Nov to Sun 15 Nov, any time" |
 | "as soon as possible" / "أقرب موعد" | today to 6 days later (our code picks these dates), `any` | "As soon as possible: Wed 4 Nov to Tue 10 Nov, any time" |
+| "at 10 pm" / "الساعة 10 بالليل" (a time, no day) | the next 7 days starting tomorrow, `evening` | "Any day: Thu 5 Nov to Wed 11 Nov, evening, around 22:00" (the booking page reads "Any day:" / "أي يوم:" and asks which day) |
 | "tomorrow at 4pm" / "بكرا الساعة ٤ العصر" | the day, and the part of the day of that time (`afternoon`) | "Thu 5 Nov, afternoon, around 16:00" |
 | "with Dr. Sarah" / "مع د. سارة" | `doctor_id: "doc_004"` | "…, with Dr. Sarah El-Masry" |
 | "with Dr. Mona" (no such doctor) | `doctor_id: null` | "…. We couldn't find the doctor you named, so all doctors are shown." |
@@ -68,8 +69,21 @@ Sample response (200):
 
 **No `follow_up` field.** An optional question for what the patient left out was tried; on 2026-12-01 Mahmoud
 decided to keep the contract as it is, so it was removed and M1 sends only the contract's fields (a test checks
-this). Instead, the booking page shows a tip in step 2 while the search is still wide open ("Showing all times and
-all doctors. To narrow the times above, pick a time of day or a doctor below.").
+this). Instead, step 1 of the booking page goes on as a short conversation when the first message leaves something
+out. The page writes the question, the patient types, says or taps an answer, and M1 reads the whole request again
+with the answer added after a label ("I want to book at 10 pm. Visit day: Sunday"). It asks:
+
+| M1's answer | The page asks |
+|---|---|
+| 422 `INTENT_NOT_UNDERSTOOD` (no day and no time) | "When would you like to come?", again until the answer has a day or a time |
+| `summary_text` starts with "Any day:" / "أي يوم:" (a time, no day) | "Which day would you like to come?" (Tomorrow / Next week / Any day is fine) |
+| `time_of_day: "any"` (no time, or any time is fine) | "What time of day suits you?" (Morning / Afternoon / Evening / Any time is fine) |
+| `doctor_id` and `specialty` both `null` (no doctor or specialty, or one we don't have) | "Which doctor or specialty would you like?" (the clinic's five specialties / Any doctor is fine), unless the booking link already chose a doctor (`?doctor=`) |
+
+They come in that order, one at a time. The day, the time and the doctor are each asked once, and "Any … is fine"
+keeps M1's last answer without asking it again. Then step 2 shows the result as before. Requests and answers are only
+`text`, so the contract stays the same. Code: `src/features/appointments/models/booking-chat.ts` and
+`components/BookingChat.tsx`.
 
 **Typed or spoken.** Under the request box, "Speak instead of typing" lets the patient say the request: the browser
 turns the voice into text and adds it to the box (still within 300 characters), where the patient can correct it

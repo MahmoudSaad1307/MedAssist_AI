@@ -183,7 +183,11 @@ const BookAppointmentPage: React.FC = () => {
         ) : (
           <>
             {currentStep === 0 && (
-              <IntentForm onSuccess={handleIntentParsed} initialText={rawText} />
+              <IntentForm
+                onSuccess={handleIntentParsed}
+                initialText={rawText}
+                doctorChosen={Boolean(preselectedDoctorId)}
+              />
             )}
 
             {currentStep === 1 && parsedData && confirmedIntent && (

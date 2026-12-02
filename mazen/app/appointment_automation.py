@@ -503,6 +503,16 @@ def clinic_specialty(asked: str | None, doctors: list[dict]) -> tuple[str | None
     return None, True
 
 
+def no_day_given(intent: AiIntent, today: date) -> bool:
+    """The text named no day, date or week, so any of the next 7 days is searched (a time only, or "within a week")."""
+    next_7_days = (today + timedelta(days=1), today + timedelta(days=TIME_ONLY_DAYS))
+    return (
+        not intent.whole_next_week  # on a Sunday, next week is also the next 7 days
+        and not intent.as_soon_as_possible
+        and (intent.date_from, intent.date_to) == next_7_days
+    )
+
+
 def intent_result(text: str, today: date, language: str, doctors: list[dict]) -> dict:
     """The whole M1 answer, with only the contract's fields. Also used by evals/run_evals.py."""
     intent = understand_request(text, today, doctors)
@@ -523,7 +533,9 @@ def intent_result(text: str, today: date, language: str, doctors: list[dict]) ->
             "specialty": specialty,
         },
         # Written by our code, not the AI, so the patient never sees unreviewed AI text.
-        "summary_text": describe_request(intent, doctor, specialty, specialty_not_offered, language),
+        "summary_text": describe_request(
+            intent, doctor, specialty, specialty_not_offered, language, any_day=no_day_given(intent, today)
+        ),
         "confidence": intent.confidence,
     }
 
@@ -546,8 +558,14 @@ TIMES_OF_DAY = {
     "ar": {"morning": "صباحًا", "afternoon": "بعد الظهر", "evening": "مساءً", "any": "أي وقت"},
 }
 WORDS = {
-    "en": {"to": "to", "comma": ",", "around": "around", "with": "with", "specialty": "", "asap": "As soon as possible:"},
-    "ar": {"to": "إلى", "comma": "،", "around": "حوالي الساعة", "with": "مع", "specialty": "تخصص ", "asap": "في أقرب وقت:"},
+    "en": {
+        "to": "to", "comma": ",", "around": "around", "with": "with", "specialty": "",
+        "asap": "As soon as possible:", "any_day": "Any day:",
+    },
+    "ar": {
+        "to": "إلى", "comma": "،", "around": "حوالي الساعة", "with": "مع", "specialty": "تخصص ",
+        "asap": "في أقرب وقت:", "any_day": "أي يوم:",
+    },
 }
 NOTES = {
     "doctor_not_found": {
@@ -583,13 +601,20 @@ def specialty_name(specialty: str, language: str) -> str:
 
 
 def describe_request(
-    intent: AiIntent, doctor: dict | None, specialty: str | None, specialty_not_offered: bool, language: str
+    intent: AiIntent,
+    doctor: dict | None,
+    specialty: str | None,
+    specialty_not_offered: bool,
+    language: str,
+    any_day: bool = False,
 ) -> str:
     """'Tue 1 Dec, afternoon, around 16:00, with Dr. Sarah El-Masry', and a note if a doctor wasn't found.
 
     Only our own wording and names from our lists, never the AI's text.
-    ⚠ The booking page reads the HH:MM back to put the slots nearest that time first, because the contract
-    has no field for an exact time. Keep the time as HH:MM if this wording changes.
+    ⚠ The booking page reads two things back, because the contract has no fields for them. Keep both if this
+    wording changes:
+    - the HH:MM, to put the slots nearest that time first;
+    - the start "Any day:" / "أي يوم:" (the text named no day), to ask the patient which day.
     """
     words = WORDS[language]
     doctor_not_found = intent.doctor_named and doctor is None
@@ -603,6 +628,8 @@ def describe_request(
         text += f"{words['comma']} {words['specialty']}{specialty_name(specialty, language)}"
     if intent.as_soon_as_possible:
         text = f"{words['asap']} {text}"
+    elif any_day:
+        text = f"{words['any_day']} {text}"
 
     note = None
     if doctor_not_found:

@@ -277,6 +277,34 @@ def test_no_date_and_no_time_is_still_not_understood(client, monkeypatch):
     assert parse(client, "I would like to see a doctor").json()["code"] == "INTENT_NOT_UNDERSTOOD"
 
 
+def test_a_time_without_a_day_says_any_day_so_the_page_can_ask_which_day(client, monkeypatch):
+    """The contract has no field for "no day given", so the summary starts with "Any day:" and the page reads it."""
+    answer = ai_answer(date_from=None, date_to=None, time_of_day="evening", clock_time="22:00")
+    monkeypatch.setattr(stub, "ask_fake_ai", answer)
+    body = parse(client, "I want to book with a doctor at 10 pm").json()
+    assert body["summary_text"] == "Any day: Thu 5 Nov to Wed 11 Nov, evening, around 22:00"
+    arabic = parse(client, "عايز أحجز الساعة 10 بالليل", language="ar").json()
+    assert arabic["summary_text"] == "أي يوم: الخميس 5 نوفمبر إلى الأربعاء 11 نوفمبر، مساءً، حوالي الساعة 22:00"
+
+
+def test_the_next_7_days_from_the_ai_itself_also_say_any_day(client, monkeypatch):
+    answer = ai_answer(date_from="2026-11-05", date_to="2026-11-11", time_of_day="morning")
+    monkeypatch.setattr(stub, "ask_fake_ai", answer)
+    assert parse(client, "Can I come in the morning?").json()["summary_text"].startswith("Any day: ")
+
+
+@pytest.mark.parametrize(("answer", "today"), [
+    # next week asked on a Sunday is also the next 7 days, but the patient named the week
+    ({"whole_next_week": True, "date_from": "2026-11-09", "date_to": "2026-11-15"}, "2026-11-08"),
+    ({"as_soon_as_possible": True, "date_from": None, "date_to": None}, "2026-11-04"),
+    ({"date_from": "2026-11-05", "date_to": "2026-11-05"}, "2026-11-04"),  # tomorrow
+])
+def test_a_day_a_week_or_as_soon_as_possible_is_not_any_day(client, monkeypatch, answer, today):
+    monkeypatch.setattr(stub, "ask_fake_ai", ai_answer(time_of_day="morning", **answer))
+    summary = parse(client, "next week in the morning", today=today).json()["summary_text"]
+    assert not summary.startswith("Any day")
+
+
 @pytest.mark.parametrize(("ai_dates", "today"), [
     (("2026-11-07", "2026-11-13"), "2026-11-04"),  # what gpt-oss-120b sometimes says for "الأسبوع الجاي": Sat to Fri
     ((None, None), "2026-11-04"),

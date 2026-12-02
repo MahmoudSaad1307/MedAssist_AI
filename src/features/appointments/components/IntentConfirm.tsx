@@ -3,12 +3,11 @@ import { useTranslation } from 'react-i18next';
 import type { ParsedIntent, ParseIntentResponse, SlotItem, TimeOfDay } from '../models/appointment';
 import { BOOKING_DOCTORS, type BookingDoctor } from '../models/doctor-directory';
 import { BestSlots } from './BestSlots';
-import { narrowingHint } from '../models/narrowing-hint';
 import { Button } from '@/shared/ui/Button';
 import { Input } from '@/shared/ui/Input';
 import { Select, SelectTrigger, SelectValue, SelectContent, SelectItem } from '@/shared/ui/Select';
 import { RadioGroup, RadioGroupItem } from '@/shared/ui/RadioGroup';
-import { Bot, ArrowRight, ArrowLeft, Lightbulb } from 'lucide-react';
+import { Bot, ArrowRight, ArrowLeft } from 'lucide-react';
 
 interface IntentConfirmProps {
   parsedData: ParseIntentResponse;
@@ -39,8 +38,6 @@ export const IntentConfirm: React.FC<IntentConfirmProps> = ({
   const isAr = i18n.language === 'ar';
   const [intent, setIntent] = useState<ParsedIntent>({ ...initialIntent });
   const askedSpecialty = specialtyDoctors[0];
-  // Follows the form: picking a time of day or a doctor below makes it shorter or hides it.
-  const hint = narrowingHint(intent.time_of_day, intent.doctor_id, specialtyDoctors.length > 0, isAr);
 
   const confidencePercent = Math.round(parsedData.confidence * 100);
 
@@ -108,13 +105,6 @@ export const IntentConfirm: React.FC<IntentConfirmProps> = ({
         <h3 className="text-xs font-bold uppercase tracking-wider text-[var(--text-muted)]">
           Adjust Booking Parameters
         </h3>
-
-        {hint && (
-          <p role="note" className="flex items-start gap-2 rounded-lg bg-[var(--surface-subtle)] p-2.5 text-xs text-[var(--text-secondary)]">
-            <Lightbulb className="mt-0.5 h-4 w-4 shrink-0 text-amber-500" />
-            <span>{hint}</span>
-          </p>
-        )}
 
         {/* Date Range inputs */}
         <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">

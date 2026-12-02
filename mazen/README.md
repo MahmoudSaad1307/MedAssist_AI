@@ -18,7 +18,7 @@ app/            the service: main.py (app + key check), errors.py (contract erro
                 code that calls the gateway), db.py, timeutil.py (+02:00), seed.py (demo slots), jobs.py
 gateway_stub/   a local stand-in for Mahmoud's gateway, for development and demos only
 sql/            01_schema.sql (all tables) and 02_seed.sql (synthetic demo data)
-tests/          220 pytest tests: every endpoint, every 6.3 error case, privacy and safety rules
+tests/          225 pytest tests: every endpoint, every 6.3 error case, privacy and safety rules
 evals/          AI evaluation: 30 labelled booking requests, 18 follow-up answers
 postman/        collection for the team's shared Postman workspace
 docs/           endpoints.md: the Part 7 handover notes, with real sample requests and responses
@@ -176,7 +176,7 @@ These are built in a reasonable way, but the contract doesn't decide them. Each 
 | 6 | Which header the gateway expects for `/api/llm`, `/api/tts`, `/api/audit` | Mahmoud | `X-MedAssist-Key` with `GATEWAY_KEY` |
 | 7 | The page doesn't send `doctor_id` to M13 | Mahmoud | The stub fills in `DEMO_DOCTOR_ID` |
 | 8 | Appointment and follow-up events for Mahmoud's briefing and Karim's timeline | Mahmoud, Karim | Nothing extra yet. They could read `appointments` and `followups` (ids only) |
-| 9 | ~~M1's optional `follow_up` field (a question for what the patient left out)~~ **Decided 2026-12-01: no.** | Mahmoud | Removed: M1 sends only the contract's fields, and the booking page shows a tip in step 2 instead |
+| 9 | ~~M1's optional `follow_up` field (a question for what the patient left out)~~ **Decided 2026-12-01: no.** | Mahmoud | Removed: M1 sends only the contract's fields. Step 1 of the booking page asks for a missing day, time or doctor itself, as a short conversation, and M1 reads the answers |
 | 10 | The warning-sign words that always flag a check-in (`WARNING_WORDS` in `app/follow_up_automation.py`). Is the list right? | Karim | 8 signs in English and Arabic. A match flags the check-in and names the sign in `flag_reason`; the AI can add signs the words miss |
 | 11 | The reminders page sorts handled reminders by the status `taken`, which isn't in the contract. The service sends `acknowledged` (contract 2.6 and M10), so in real mode a reminder marked Taken or Confirm shows only under "All", not under "Handled" | Mahmoud | Nothing in the service: sending `taken` would break the contract. The fix belongs in the page (`src/features/reminders/`) |
 | 12 | A slot that has already started gets 400 `INVALID_INPUT`, so the booking page shows its general message "The input provided is invalid or missing required fields." Could `SLOT_TAKEN` also cover "no longer available"? The page's own `SLOT_TAKEN` message already says so | Mahmoud | `INVALID_INPUT` with details `slot_id: this slot has already started` (M3, M6) |
@@ -202,7 +202,7 @@ These are built in a reasonable way, but the contract doesn't decide them. Each 
 - [x] AI output is parsed and checked against its schema; one retry, then a safe fallback
 - [x] Audit records for bookings, cancellations, reschedules and answers; AI calls are audited by the gateway
 - [x] Only synthetic data; no keys committed (`.env` is git-ignored)
-- [x] Tests for every endpoint including error cases (pytest, 220 tests), plus a Postman collection
+- [x] Tests for every endpoint including error cases (pytest, 225 tests), plus a Postman collection
 - [x] AI drafts are labelled `draft` until a doctor approves them
 - [x] Setup and demo steps documented (this file)
 - [x] AI evaluation against a real model (Groq `openai/gpt-oss-120b`): `evals/results.md`

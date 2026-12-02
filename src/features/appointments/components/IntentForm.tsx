@@ -7,19 +7,36 @@ import { useParseIntent } from '../api/appointments.queries';
 import { useDevStore } from '@/dev/dev-store';
 import { getErrorMessage } from '@/core/api/error-messages';
 import { Sparkles, ArrowRight, AlertCircle, Bot } from 'lucide-react';
+import { BookingChat } from './BookingChat';
+import {
+  MAX_REQUEST_CHARS,
+  isNotUnderstood,
+  nextFollowUp,
+  todayForM1,
+  type FollowUp,
+} from '../models/booking-chat';
 import type { ParseIntentResponse } from '../models/appointment';
-
-/** M1 accepts at most 300 characters (api-contract.md, M1 `text`). */
-const MAX_REQUEST_CHARS = 300;
 
 interface IntentFormProps {
   onSuccess: (result: ParseIntentResponse, rawText: string) => void;
   initialText?: string;
+  /** The booking link already chose the doctor (?doctor=), so step 1 doesn't ask for one. */
+  doctorChosen?: boolean;
 }
 
-export const IntentForm: React.FC<IntentFormProps> = ({ onSuccess, initialText = '' }) => {
+/** The first message left something out, so step 1 goes on as a conversation (BookingChat). */
+interface OpenChat {
+  firstMessage: string;
+  /** What M1 made of the first message, or null when it found no day and no time. */
+  result: ParseIntentResponse | null;
+  question: FollowUp;
+  asked: ReadonlySet<FollowUp>;
+}
+
+export const IntentForm: React.FC<IntentFormProps> = ({ onSuccess, initialText = '', doctorChosen = false }) => {
   const [text, setText] = useState(initialText);
   const [errorText, setErrorText] = useState<string | null>(null);
+  const [chat, setChat] = useState<OpenChat | null>(null);
   const { language } = useDevStore();
   const isAr = language === 'ar';
   const parseMutation = useParseIntent();
@@ -44,32 +61,59 @@ export const IntentForm: React.FC<IntentFormProps> = ({ onSuccess, initialText =
     }
 
     setErrorText(null);
+    const request = text.trim();
+    const settled = new Set<FollowUp>(doctorChosen ? ['doctor'] : []);
     try {
       const result = await parseMutation.mutateAsync({
         patient_id: 'pat_001',
-        text: text.trim(),
+        text: request,
         language,
-        today: new Date().toISOString().split('T')[0]!,
+        today: todayForM1(),
       });
 
-      onSuccess(result, text.trim());
+      // A missing day, time or doctor is asked for before step 2; a complete request goes straight on.
+      const question = nextFollowUp(result, settled);
+      if (question) setChat({ firstMessage: request, result, question, asked: settled });
+      else onSuccess(result, request);
     } catch (err: unknown) {
-      setErrorText(getErrorMessage(err));
+      if (isNotUnderstood(err)) setChat({ firstMessage: request, result: null, question: 'when', asked: settled });
+      else setErrorText(getErrorMessage(err));
     }
   };
 
+  const header = (
+    <div className="space-y-1">
+      <h2 className="text-lg font-bold text-[var(--text-primary)]">
+        {isAr ? 'الخطوة ١: أخبرنا بالموعد المناسب لك' : 'Step 1: Tell Us When You Want to Visit'}
+      </h2>
+      <p className="text-xs text-[var(--text-secondary)]">
+        {isAr
+          ? 'اكتب طلبك بكلماتك العادية، وسيقوم النظام باقتراح المواعيد والأطباء المناسبين.'
+          : 'Write in your own words. Our clinical intent parser will identify your preferred dates and doctors.'}
+      </p>
+    </div>
+  );
+
+  if (chat) {
+    return (
+      <div className="space-y-6 text-start max-w-xl mx-auto">
+        {header}
+        <BookingChat
+          {...chat}
+          language={language}
+          onDone={onSuccess}
+          onEdit={(requestText) => {
+            setText(requestText);
+            setChat(null);
+          }}
+        />
+      </div>
+    );
+  }
+
   return (
     <form onSubmit={handleSubmit} className="space-y-6 text-start max-w-xl mx-auto">
-      <div className="space-y-1">
-        <h2 className="text-lg font-bold text-[var(--text-primary)]">
-          {isAr ? 'الخطوة ١: أخبرنا بالموعد المناسب لك' : 'Step 1: Tell Us When You Want to Visit'}
-        </h2>
-        <p className="text-xs text-[var(--text-secondary)]">
-          {isAr
-            ? 'اكتب طلبك بكلماتك العادية، وسيقوم النظام باقتراح المواعيد والأطباء المناسبين.'
-            : 'Write in your own words. Our clinical intent parser will identify your preferred dates and doctors.'}
-        </p>
-      </div>
+      {header}
 
       {/* Quick suggestions */}
       <div className="space-y-2">
