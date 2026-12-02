@@ -306,6 +306,7 @@ def fake_intent(user_prompt: str) -> dict:
         "time_of_day": time_of_day,
         "clock_time": clock_time,
         "as_soon_as_possible": as_soon_as_possible,
+        "whole_next_week": contains_any(text, NEXT_WEEK),
         "doctor_named": doctor_named,
         "doctor_id": doctor_id,
         "specialty": specialty,

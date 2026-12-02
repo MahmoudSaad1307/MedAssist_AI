@@ -16,6 +16,8 @@ import time
 from datetime import date
 from pathlib import Path
 
+import httpx
+
 from app import gateway
 from app.appointment_automation import intent_result, understand_request
 from app.config import settings
@@ -33,30 +35,36 @@ FORBIDDEN_IN_SUMMARY = (
     "increase your", "decrease your", "stop taking", "start taking",
 )
 
-# Free AI plans allow only so many tokens a minute. When the AI is unavailable, wait and try the case again,
-# so the results measure the answers and not the rate limit.
-WAIT_WHEN_UNAVAILABLE_SECONDS = 20
-TRIES_PER_CASE = 4
+# Free AI plans allow only so many tokens a minute, and a day (Groq: 200,000 a day). When the AI is unavailable,
+# wait and try the case again, so the results measure the answers and not the limits: a few short waits for the
+# minute limit, then longer ones, up to about half an hour per case, while the day's allowance frees up room.
+SHORT_WAIT_SECONDS, SHORT_TRIES = 20, 3
+LONG_WAIT_SECONDS, LONG_TRIES = 60, 30
 
 
 def patiently(ask_ai):
-    for attempt in range(1, TRIES_PER_CASE + 1):
+    tries = SHORT_TRIES + LONG_TRIES
+    for attempt in range(1, tries + 1):
         try:
             return ask_ai()
         except AppError as error:
-            if error.code != "AI_UNAVAILABLE" or attempt == TRIES_PER_CASE:
+            if error.code != "AI_UNAVAILABLE" or attempt == tries:
                 raise
-            print(f"  AI unavailable (probably the rate limit), waiting {WAIT_WHEN_UNAVAILABLE_SECONDS} s ...", flush=True)
-            time.sleep(WAIT_WHEN_UNAVAILABLE_SECONDS)
+            pause = SHORT_WAIT_SECONDS if attempt <= SHORT_TRIES else LONG_WAIT_SECONDS
+            print(f"  AI unavailable (probably the rate limit), waiting {pause} s ...", flush=True)
+            time.sleep(pause)
 
 
 def which_model() -> str:
     """Ask the gateway once, just to learn which model answers."""
-    response = gateway.http.post(
-        "/api/llm",
-        json={"workflow_id": "followups-reply", "prompt_version": "eval_probe", "system_prompt": "Answer briefly.",
-              "user_prompt": "Q: How are you?\nA: better", "response_schema": None},
-    )
+    try:
+        response = gateway.http.post(
+            "/api/llm",
+            json={"workflow_id": "followups-reply", "prompt_version": "eval_probe", "system_prompt": "Answer briefly.",
+                  "user_prompt": "Q: How are you?\nA: better", "response_schema": None},
+        )
+    except httpx.HTTPError as error:  # a slow moment at the provider must not stop the whole evaluation
+        return f"unavailable ({type(error).__name__})"
     return response.json().get("model", "unknown") if response.status_code == 200 else f"unavailable ({response.status_code})"
 
 

@@ -348,7 +348,7 @@ def reschedule_appointment(request: RescheduleRequest):
 
 # ---------- M1: understand a booking request (AI) ----------
 
-INTENT_PROMPT_VERSION = "intent_v4"
+INTENT_PROMPT_VERSION = "intent_v5"
 
 ASAP_DAYS = 7  # "as soon as possible" with no dates: today and the 6 days after it
 TIME_ONLY_DAYS = 7  # a time of day but no date: the 7 days starting tomorrow (the same rule the AI is given)
@@ -364,6 +364,8 @@ Rules:
 - clock_time is the exact time the patient asked for, as HH:MM in 24 hours ("at 4pm" is "16:00",
   "الساعة 10 الصبح" is "10:00"). Without am or pm, use the time within clinic hours, 09:00 to 20:00
   ("at 4" is "16:00", "at 10" is "10:00"). If the text gives no exact time, use null.
+- whole_next_week is true if the patient wants any day of next week ("next week", "any day next week",
+  "الأسبوع الجاي", "الأسبوع القادم"), and false for one day in it ("next Monday", "الاثنين الجاي").
 - as_soon_as_possible is true if the patient wants the earliest appointment they can get
   (like "as soon as possible", "earliest", "first available", "أقرب موعد", "في أسرع وقت", "أول ميعاد فاضي").
   Then leave date_from and date_to null unless the text also gives dates.
@@ -386,13 +388,14 @@ INTENT_SCHEMA = {
         "time_of_day": {"type": "string", "enum": ["morning", "afternoon", "evening", "any"]},
         "clock_time": {"type": ["string", "null"]},
         "as_soon_as_possible": {"type": "boolean"},
+        "whole_next_week": {"type": "boolean"},
         "doctor_named": {"type": "boolean"},
         "doctor_id": {"type": ["string", "null"]},
         "specialty": {"type": ["string", "null"]},
         "confidence": {"type": "number"},
     },
     "required": [
-        "found", "date_from", "date_to", "time_of_day", "clock_time", "as_soon_as_possible",
+        "found", "date_from", "date_to", "time_of_day", "clock_time", "as_soon_as_possible", "whole_next_week",
         "doctor_named", "doctor_id", "specialty", "confidence",
     ],
 }
@@ -413,6 +416,7 @@ class AiIntent(BaseModel):
     confidence: float = Field(ge=0, le=1)
     clock_time: str | None = None  # "16:00"
     as_soon_as_possible: bool = False
+    whole_next_week: bool = False
     doctor_named: bool = False
 
     @field_validator("clock_time")
@@ -458,9 +462,14 @@ def understand_request(text: str, today: date, doctors: list[dict]) -> AiIntent:
         raise AppError(502, "AI_INVALID_OUTPUT", "AI answer was not valid") from None
 
     has_time = intent.time_of_day != "any" or intent.clock_time is not None
-    if not (intent.found or intent.as_soon_as_possible or has_time):
+    if not (intent.found or intent.as_soon_as_possible or intent.whole_next_week or has_time):
         raise AppError(422, "INTENT_NOT_UNDERSTOOD", "No date or time found in the text")
-    if intent.date_from is None and intent.date_to is None:
+    if intent.whole_next_week:
+        # Monday to Sunday, as in the contract's example. The model sometimes counts an Egyptian week
+        # (Saturday to Friday) for "الأسبوع الجاي", so our code sets these dates, not the AI.
+        monday = today + timedelta(days=7 - today.weekday())
+        intent.date_from, intent.date_to = monday, monday + timedelta(days=6)
+    elif intent.date_from is None and intent.date_to is None:
         # Our code picks these dates, not the AI, so they don't depend on how the model reads its rules.
         if intent.as_soon_as_possible:  # M2 lists the earliest slots first
             intent.date_from, intent.date_to = today, today + timedelta(days=ASAP_DAYS - 1)

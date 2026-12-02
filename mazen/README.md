@@ -18,7 +18,7 @@ app/            the service: main.py (app + key check), errors.py (contract erro
                 code that calls the gateway), db.py, timeutil.py (+02:00), seed.py (demo slots), jobs.py
 gateway_stub/   a local stand-in for Mahmoud's gateway, for development and demos only
 sql/            01_schema.sql (all tables) and 02_seed.sql (synthetic demo data)
-tests/          215 pytest tests: every endpoint, every 6.3 error case, privacy and safety rules
+tests/          220 pytest tests: every endpoint, every 6.3 error case, privacy and safety rules
 evals/          AI evaluation: 30 labelled booking requests, 18 follow-up answers
 postman/        collection for the team's shared Postman workspace
 docs/           endpoints.md: the Part 7 handover notes, with real sample requests and responses
@@ -202,7 +202,7 @@ These are built in a reasonable way, but the contract doesn't decide them. Each 
 - [x] AI output is parsed and checked against its schema; one retry, then a safe fallback
 - [x] Audit records for bookings, cancellations, reschedules and answers; AI calls are audited by the gateway
 - [x] Only synthetic data; no keys committed (`.env` is git-ignored)
-- [x] Tests for every endpoint including error cases (pytest, 215 tests), plus a Postman collection
+- [x] Tests for every endpoint including error cases (pytest, 220 tests), plus a Postman collection
 - [x] AI drafts are labelled `draft` until a doctor approves them
 - [x] Setup and demo steps documented (this file)
 - [x] AI evaluation against a real model (Groq `openai/gpt-oss-120b`): `evals/results.md`

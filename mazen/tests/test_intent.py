@@ -276,3 +276,24 @@ def test_no_date_and_no_time_is_still_not_understood(client, monkeypatch):
     monkeypatch.setattr(stub, "ask_fake_ai", ai_answer(found=False, date_from=None, date_to=None))
     assert parse(client, "I would like to see a doctor").json()["code"] == "INTENT_NOT_UNDERSTOOD"
 
+
+@pytest.mark.parametrize(("ai_dates", "today"), [
+    (("2026-11-07", "2026-11-13"), "2026-11-04"),  # what gpt-oss-120b sometimes says for "الأسبوع الجاي": Sat to Fri
+    ((None, None), "2026-11-04"),
+    (("2026-11-09", "2026-11-15"), "2026-11-04"),
+    (("2026-11-16", "2026-11-22"), "2026-11-09"),  # asked on a Monday: the Monday after
+])
+def test_next_week_as_a_whole_is_monday_to_sunday_whatever_the_ai_counts(client, monkeypatch, ai_dates, today):
+    answer = ai_answer(whole_next_week=True, date_from=ai_dates[0], date_to=ai_dates[1])
+    monkeypatch.setattr(stub, "ask_fake_ai", answer)
+    intent = parse(client, "أي يوم الأسبوع الجاي", language="ar", today=today).json()["intent"]
+    monday = "2026-11-09" if today == "2026-11-04" else "2026-11-16"
+    sunday = "2026-11-15" if today == "2026-11-04" else "2026-11-22"
+    assert (intent["date_from"], intent["date_to"]) == (monday, sunday)
+
+
+def test_one_day_next_week_keeps_that_day(client, monkeypatch):
+    monkeypatch.setattr(stub, "ask_fake_ai", ai_answer(whole_next_week=False, date_from="2026-11-09", date_to="2026-11-09"))
+    intent = parse(client, "next Monday morning").json()["intent"]
+    assert (intent["date_from"], intent["date_to"]) == ("2026-11-09", "2026-11-09")
+

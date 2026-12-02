@@ -21,10 +21,11 @@ Tested with: pytest (tests/test_intent.py) + Postman; all cases in 6.2 and 6.3
 
 **Known limits:** The AI never books. `summary_text` is written by our code, not by the AI. A `doctor_id` the AI makes up is dropped. The AI only gets the text, today's date, the doctor list (English and Arabic names) and the specialty list.
 
-**What M1 understands, using only the contract's fields** (prompt `intent_v4`):
+**What M1 understands, using only the contract's fields** (prompt `intent_v5`):
 
 | The patient writes | intent | summary_text |
 |---|---|---|
+| "next week" / "الأسبوع الجاي" | Monday to Sunday of next week, as in the contract's example (our code picks these dates; the model sometimes counted an Egyptian Saturday-to-Friday week) | "Mon 9 Nov to Sun 15 Nov, any time" |
 | "as soon as possible" / "أقرب موعد" | today to 6 days later (our code picks these dates), `any` | "As soon as possible: Wed 4 Nov to Tue 10 Nov, any time" |
 | "tomorrow at 4pm" / "بكرا الساعة ٤ العصر" | the day, and the part of the day of that time (`afternoon`) | "Thu 5 Nov, afternoon, around 16:00" |
 | "with Dr. Sarah" / "مع د. سارة" | `doctor_id: "doc_004"` | "…, with Dr. Sarah El-Masry" |
