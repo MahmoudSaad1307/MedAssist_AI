@@ -621,19 +621,36 @@ class StoreRepository:
         return copy.deepcopy(candidates[0])
 
     @staticmethod
-    def has_approval(entity_type: str, entity_id: str) -> bool:
-        """Whether this item already has a decision (approve, edit or reject)."""
+    def get_review_status(entity_type: str, entity_id: str) -> Optional[str]:
+        """This item's recorded decision ('approved' or 'rejected'), or None when it has none."""
         if _use_postgres():
             try:
                 with get_db_cursor() as cur:
                     cur.execute(
-                        "SELECT 1 FROM approvals WHERE entity_type = %s AND entity_id = %s",
+                        "SELECT review_status FROM approvals WHERE entity_type = %s AND entity_id = %s",
                         (entity_type, entity_id),
                     )
-                    return cur.fetchone() is not None
+                    row = cur.fetchone()
+                    return row["review_status"] if row else None
             except Exception as exc:
                 raise AppError(503, "INTERNAL_ERROR", "Database service unavailable") from exc
-        return f"{entity_type}:{entity_id}" in _MEM_STORE["approvals"]
+        record = _MEM_STORE["approvals"].get(f"{entity_type}:{entity_id}")
+        return record["review_status"] if record else None
+
+    @staticmethod
+    def remove_approval(entity_type: str, entity_id: str) -> None:
+        """Remove this item's recorded decision (the audit log keeps every decision)."""
+        if _use_postgres():
+            try:
+                with get_db_cursor() as cur:
+                    cur.execute(
+                        "DELETE FROM approvals WHERE entity_type = %s AND entity_id = %s",
+                        (entity_type, entity_id),
+                    )
+                return
+            except Exception as exc:
+                raise AppError(503, "INTERNAL_ERROR", "Database service unavailable") from exc
+        _MEM_STORE["approvals"].pop(f"{entity_type}:{entity_id}", None)
 
     @staticmethod
     def record_approval(

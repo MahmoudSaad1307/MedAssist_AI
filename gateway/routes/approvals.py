@@ -44,13 +44,16 @@ def process_approval(request: Request, req: ApprovalRequest):
     if req.decision == "edit" and not req.edited_fields:
         raise AppError(400, "INVALID_INPUT", "edited_fields is required when decision is 'edit'")
 
-    # A follow-up summary lives in Mazen's service (M13's approval_status), so the decision is applied there first:
-    # a refusal (unknown check-in, no summary yet, already approved) then leaves no approval record behind. One
-    # decision per item, as for every entity: an earlier one is ALREADY_REVIEWED before the service is asked.
-    if req.entity_type.strip() == "followup_summary" and get_mazen_service_url():
-        if StoreRepository.has_approval(req.entity_type.strip(), req.entity_id.strip()):
+    # A follow-up summary lives in Mazen's service (M13's approval_status). One approval per summary; a rejection
+    # doesn't lock it, because M13 has no "rejected": the summary stays a draft there, so the doctor can still edit or
+    # approve it, and the earlier rejection stays in the audit log.
+    followup_summary = req.entity_type.strip() == "followup_summary" and bool(get_mazen_service_url())
+    if followup_summary:
+        status = StoreRepository.get_review_status(req.entity_type.strip(), req.entity_id.strip())
+        if status == "approved":
             raise AppError(409, "ALREADY_REVIEWED", f"followup_summary '{req.entity_id.strip()}' has already been reviewed")
-        record_followup_review(req.entity_id.strip(), req.decision, reviewer_id, req.edited_fields)
+        if status == "rejected":
+            StoreRepository.remove_approval(req.entity_type.strip(), req.entity_id.strip())
 
     result = StoreRepository.record_approval(
         entity_type=req.entity_type.strip(),
@@ -60,6 +63,16 @@ def process_approval(request: Request, req: ApprovalRequest):
         edited_fields=req.edited_fields,
         reason=req.reason.strip() if req.reason else None,
     )
+
+    if followup_summary:
+        # Recorded first, so a database failure leaves the service untouched. If the service then refuses (unknown
+        # check-in, no summary yet, already approved) or can't be reached, the record is removed again: the two never
+        # disagree.
+        try:
+            record_followup_review(req.entity_id.strip(), req.decision, reviewer_id, req.edited_fields)
+        except AppError:
+            StoreRepository.remove_approval(req.entity_type.strip(), req.entity_id.strip())
+            raise
 
     StoreRepository.write_audit(
         actor=reviewer_id,
