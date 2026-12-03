@@ -4,7 +4,6 @@ import ScrollAnimation from '@/shared/ui/ScrollAnimation';
 import { Link, useNavigate } from 'react-router-dom';
 import { useTranslation } from 'react-i18next';
 import { useAppointments } from '../api/appointments.queries';
-import { useDevStore } from '@/dev/dev-store';
 import { QueryBoundary } from '@/shared/ui/QueryBoundary';
 import { Tabs, TabsList, TabsTrigger } from '@/shared/ui/Tabs';
 import { AppointmentCard } from '../components/AppointmentCard';
@@ -13,6 +12,7 @@ import { RescheduleFlow } from '../components/RescheduleFlow';
 import { EmptyState } from '@/shared/ui/EmptyState';
 import { Button } from '@/shared/ui/Button';
 import type { Appointment } from '../models/appointment';
+import { useCurrentPatientId } from '@/core/auth/current-patient';
 
 type TabKey = 'upcoming' | 'past' | 'cancelled' | 'all';
 
@@ -20,12 +20,11 @@ const MyAppointmentsPage: React.FC = () => {
   const { t, i18n } = useTranslation('common');
   const isAr = i18n.language === 'ar';
   const navigate = useNavigate();
-  const { role } = useDevStore();
   const [activeTab, setActiveTab] = useState<TabKey>('upcoming');
   const [cancellingAppointment, setCancellingAppointment] = useState<Appointment | null>(null);
   const [reschedulingAppointment, setReschedulingAppointment] = useState<Appointment | null>(null);
 
-  const patientId = role === 'patient' ? 'pat_001' : 'pat_001';
+  const patientId = useCurrentPatientId();
 
   const appointmentsQuery = useAppointments({
     patient_id: patientId,

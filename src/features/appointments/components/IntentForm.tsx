@@ -22,6 +22,7 @@ import {
 } from '../models/booking-chat';
 import { clinicToday } from '../models/clinic-dates';
 import type { ParseIntentResponse } from '../models/appointment';
+import { useCurrentPatientId } from '@/core/auth/current-patient';
 
 interface IntentFormProps {
   onSuccess: (result: ParseIntentResponse, rawText: string) => void;
@@ -53,6 +54,7 @@ export const IntentForm: React.FC<IntentFormProps> = ({
   const [errorText, setErrorText] = useState<string | null>(null);
   const [chat, setChat] = useState<OpenChat | null>(null);
   const { language } = useDevStore();
+  const patientId = useCurrentPatientId();
   const isAr = language === 'ar';
   const moving = variant === 'reschedule';
   const parseMutation = useParseIntent();
@@ -94,7 +96,7 @@ export const IntentForm: React.FC<IntentFormProps> = ({
     const settled = new Set<FollowUp>([...(doctorChosen ? ['doctor' as const] : []), ...saidAnyFor(request)]);
     const read = (answers: ChatAnswer[]) =>
       parseMutation.mutateAsync({
-        patient_id: 'pat_001',
+        patient_id: patientId,
         text: answers.length > 0 ? chatRequest(request, answers, language) : request,
         language,
         today: clinicToday(),
