@@ -20,17 +20,24 @@ import {
   CheckCircle,
 } from 'lucide-react';
 import type { DoctorFollowupItem } from '../models/followup';
+import { useAuthStore } from '@/core/auth/auth.store';
+
+/** The demo doctor, when the page is opened without a doctor logged in (the gateway stand-in used to fill it in). */
+const DEMO_DOCTOR_ID = 'doc_003';
 
 const DoctorFollowupsPage: React.FC = () => {
   const { t, i18n } = useTranslation('common');
   const isAr = i18n.language === 'ar';
+  const { user } = useAuthStore();
   const [flaggedOnly, setFlaggedOnly] = useState(false);
   const [searchQuery, setSearchQuery] = useState('');
   const [viewMode, setViewMode] = useState<'cards' | 'table'>('cards');
   const [approvingId, setApprovingId] = useState<string | null>(null);
 
   const { toast } = useToast();
+  // M13 lists one doctor's patients, so it needs the doctor's id (the contract requires it).
   const followupsQuery = useDoctorFollowups({
+    doctor_id: user?.doctor_id ?? DEMO_DOCTOR_ID,
     flagged_only: flaggedOnly,
     limit: 50,
   });
@@ -48,11 +55,11 @@ const DoctorFollowupsPage: React.FC = () => {
       });
 
       toast.success(
-        'AI Summary Approved',
-        `Follow-up ${followupId} summary verified and recorded via approval service (S4).`
+        isAr ? 'تم اعتماد الملخص' : 'AI Summary Approved',
+        isAr ? 'تم اعتماد ملخص هذه المتابعة وحفظه.' : 'The summary of this check-in is approved and saved.'
       );
     } catch (err: unknown) {
-      toast.error('Approval Failed', getErrorMessage(err));
+      toast.error(isAr ? 'تعذر الاعتماد' : 'Approval Failed', getErrorMessage(err));
     } finally {
       setApprovingId(null);
     }
@@ -90,8 +97,8 @@ const DoctorFollowupsPage: React.FC = () => {
           </h1>
           <p className="text-xs text-[var(--text-secondary)]">
             {isAr
-              ? 'فرز المرضى بعد الزيارة، مراجعة مسودات الذكاء الاصطناعي، وتقييم مؤشرات المخاطر (M13, S4)'
-              : 'Post-visit patient triage, AI drafts review, and risk escalation (M13, S4)'}
+              ? 'فرز المرضى بعد الزيارة، مراجعة مسودات الذكاء الاصطناعي، وتقييم مؤشرات المخاطر.'
+              : 'Post-visit patient triage, AI drafts review, and risk escalation.'}
           </p>
         </div>
 
@@ -168,10 +175,12 @@ const DoctorFollowupsPage: React.FC = () => {
       </div>
       </ScrollAnimation>
 
-      <ScrollAnimation variant="fade-up" delay={200}>
+      {/* No follow-ups: the message below, in the page's language (the boundary's own is English only).
+          The list isn't wrapped in a fade-in: a list taller than ten screens would never appear (see each card's). */}
       <QueryBoundary
         query={followupsQuery}
-        errorTitle="Failed to load follow-ups"
+        errorTitle={isAr ? 'تعذر تحميل المتابعات' : 'Failed to load follow-ups'}
+        isEmpty={() => false}
       >
         {(data) => {
           const items = filterItems(data.items);
@@ -180,11 +189,19 @@ const DoctorFollowupsPage: React.FC = () => {
             return (
               <EmptyState
                 icon={ClipboardList}
-                title="No Follow-Up Records Found"
+                title={isAr ? 'لا توجد متابعات' : 'No Follow-Up Records Found'}
                 description={
                   flaggedOnly
-                    ? 'No patients currently have active triage flags.'
-                    : 'There are no answered follow-up check-ins matching your search.'
+                    ? isAr
+                      ? 'لا يوجد مرضى عليهم تنبيهات حاليًا.'
+                      : 'No patients currently have active triage flags.'
+                    : searchQuery.trim()
+                      ? isAr
+                        ? 'لا توجد متابعات تطابق بحثك.'
+                        : 'There are no answered follow-up check-ins matching your search.'
+                      : isAr
+                        ? 'لم يُجب أي مريض على استبيان متابعة بعد.'
+                        : 'No patient has answered a follow-up check-in yet.'
                 }
               />
             );
@@ -219,7 +236,7 @@ const DoctorFollowupsPage: React.FC = () => {
                           </span>
                         </td>
                         <td className="py-3 px-4 text-[var(--text-secondary)] whitespace-nowrap">
-                          {item.answered_at ? formatTime(item.answered_at) : 'Not answered yet'}
+                          {item.answered_at ? formatTime(item.answered_at) : isAr ? 'لم يُجب بعد' : 'Not answered yet'}
                         </td>
                         <td className="py-3 px-4">
                           <TrendBadge trend={item.trend} />
@@ -228,15 +245,15 @@ const DoctorFollowupsPage: React.FC = () => {
                           {item.flagged ? (
                             <span className="inline-flex items-center gap-1 rounded-full bg-rose-500/10 px-2 py-0.5 text-[11px] font-bold text-rose-700 dark:text-rose-300">
                               <AlertTriangle className="h-3 w-3" />
-                              <span>Flagged</span>
+                              <span>{isAr ? 'تنبيه' : 'Flagged'}</span>
                             </span>
                           ) : (
-                            <span className="text-[11px] text-[var(--text-muted)]">Normal</span>
+                            <span className="text-[11px] text-[var(--text-muted)]">{isAr ? 'طبيعي' : 'Normal'}</span>
                           )}
                         </td>
                         <td className="py-3 px-4 text-[var(--text-secondary)]">
                           <div className="flex items-center gap-1 text-[10px] font-semibold text-teal-700 dark:text-teal-400 mb-0.5">
-                            <span>AI draft</span>
+                            <span>{isAr ? 'مسودة' : 'AI draft'}</span>
                             <span>•</span>
                             <span className="uppercase">{item.approval_status}</span>
                           </div>
@@ -251,12 +268,12 @@ const DoctorFollowupsPage: React.FC = () => {
                               onClick={() => handleApprove(item.followup_id)}
                               leftIcon={<CheckCircle className="h-3.5 w-3.5 text-emerald-600" />}
                             >
-                              Approve (S4)
+                              {isAr ? 'اعتماد' : 'Approve'}
                             </Button>
                           ) : (
                             <span className="inline-flex items-center gap-1 text-[11px] font-semibold text-emerald-600 dark:text-emerald-400">
                               <CheckCircle className="h-3.5 w-3.5" />
-                              <span>Approved</span>
+                              <span>{isAr ? 'معتمد' : 'Approved'}</span>
                             </span>
                           )}
                         </td>
@@ -283,7 +300,6 @@ const DoctorFollowupsPage: React.FC = () => {
           );
         }}
       </QueryBoundary>
-      </ScrollAnimation>
     </div>
   );
 };

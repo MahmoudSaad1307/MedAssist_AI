@@ -41,7 +41,6 @@ class StubSettings(BaseSettings):
     medassist_key: str  # the key Mazen's service expects
     public_url: str  # used to build the fake audio URLs
     allowed_origin: str  # the web page's address, for CORS
-    demo_doctor_id: str  # the page doesn't send doctor_id to M13 yet
     # A real model, from any OpenAI-compatible provider. Leave LLM_API_KEY empty to use the fake AI.
     llm_api_key: str = ""
     llm_base_url: str = ""  # e.g. https://api.groq.com/openai/v1
@@ -274,8 +273,8 @@ def fake_intent(user_prompt: str) -> dict:
     if contains_any(text, TOMORROW):
         date_from = date_to = today + timedelta(days=1)
     elif contains_any(text, NEXT_WEEK):
-        date_from = today + timedelta(days=7 - today.weekday())  # next Monday
-        date_to = date_from + timedelta(days=6)  # to Sunday
+        date_from = today + timedelta(days=(5 - today.weekday()) % 7 or 7)  # next Saturday: the week starts on Saturday
+        date_to = date_from + timedelta(days=6)  # to Friday
     elif contains_any(text, TODAY):
         date_from = date_to = today
 
@@ -422,14 +421,18 @@ def page_reschedule(appointment_id: str, body: dict | None = Body(default=None))
     return forward("appointments-reschedule", {**(body or {}), "appointment_id": appointment_id})
 
 
-@app.get("/api/reminders/preferences")  # M7
-def page_get_preferences(request: Request):
-    return forward("preferences-get", query_of(request))
+# M7–M13 use the contract's addresses (api-contract.md, gateway table), like Mahmoud's gateway: an id in the address is
+# added to what the service receives.
 
 
-@app.put("/api/reminders/preferences")  # M8
-def page_save_preferences(body: dict | None = Body(default=None)):
-    return forward("preferences-update", body or {})
+@app.get("/api/patients/{patient_id}/preferences")  # M7
+def page_get_preferences(patient_id: str):
+    return forward("preferences-get", {"patient_id": patient_id})
+
+
+@app.put("/api/patients/{patient_id}/preferences")  # M8
+def page_save_preferences(patient_id: str, body: dict | None = Body(default=None)):
+    return forward("preferences-update", {**(body or {}), "patient_id": patient_id})
 
 
 @app.get("/api/reminders")  # M9
@@ -437,26 +440,24 @@ def page_list_reminders(request: Request):
     return forward("reminders-list", query_of(request))
 
 
-@app.post("/api/reminders/ack")  # M10
-def page_answer_reminder(body: dict | None = Body(default=None)):
-    return forward("reminders-ack", body or {})
+@app.post("/api/reminders/{reminder_id}/ack")  # M10
+def page_answer_reminder(reminder_id: str, body: dict | None = Body(default=None)):
+    return forward("reminders-ack", {**(body or {}), "reminder_id": reminder_id})
 
 
-@app.get("/api/followups")  # M11
-def page_get_checkin(request: Request):
-    return forward("followups-get", query_of(request))
+@app.get("/api/followups/{followup_id}")  # M11
+def page_get_checkin(followup_id: str, request: Request):
+    return forward("followups-get", {**query_of(request), "followup_id": followup_id})
 
 
-@app.post("/api/followups/reply")  # M12
-def page_submit_answers(body: dict | None = Body(default=None)):
-    return forward("followups-reply", body or {})
+@app.post("/api/followups/{followup_id}/reply")  # M12
+def page_submit_answers(followup_id: str, body: dict | None = Body(default=None)):
+    return forward("followups-reply", {**(body or {}), "followup_id": followup_id})
 
 
-@app.get("/api/followups/doctor-list")  # M13
+@app.get("/api/doctor/followups")  # M13: the page sends the doctor's id, as the contract requires
 def page_doctor_list(request: Request):
-    params = query_of(request)
-    params.setdefault("doctor_id", settings.demo_doctor_id)  # ⚠ the page doesn't send doctor_id yet
-    return forward("followups-doctor-list", params)
+    return forward("followups-doctor-list", query_of(request))
 
 
 class ApprovalRequest(BaseModel):

@@ -54,7 +54,9 @@ def test_page_can_book_reschedule_and_cancel(page, client):
     day = tomorrow()
     slots = page.get("/api/appointments/slots", params={"date_from": day, "date_to": day, "time_of_day": "any"})
     assert slots.status_code == 200
-    first, second = slots.json()["items"][:2]
+    items = slots.json()["items"]
+    first = items[0]
+    second = next(slot for slot in items if slot["start"] > first["start"])  # a visit only moves later
 
     booked = page.post("/api/appointments", json={"patient_id": "pat_001", "slot_id": first["slot_id"], "reason_text": None})
     assert booked.status_code == 201
@@ -76,35 +78,33 @@ def test_page_errors_come_back_unchanged(page):
     assert response.json() == {"error": "Slot not found", "code": "SLOT_NOT_FOUND"}
 
 
-def test_page_preferences_and_reminders(page, client):
-    saved = page.put(
-        "/api/reminders/preferences",
-        json={"patient_id": "pat_001", "format": "visual", "times": ["08:00"], "language": "en"},
-    )
+def test_page_preferences_and_reminders_at_the_contracts_addresses(page, client):
+    """The ids in the address (patient, reminder), like Mahmoud's gateway (api-contract.md, gateway table)."""
+    saved = page.put("/api/patients/pat_001/preferences", json={"format": "visual", "times": ["08:00"], "language": "en"})
     assert saved.status_code == 200
-    assert page.get("/api/reminders/preferences", params={"patient_id": "pat_001"}).json()["format"] == "visual"
+    assert page.get("/api/patients/pat_001/preferences").json()["format"] == "visual"
 
     book(client)
-    reminders = page.get("/api/reminders", params={"patient_id": "pat_001", "limit": "20"}).json()
+    reminders = page.get("/api/reminders", params={"patient_id": "pat_001", "limit": "50"}).json()
     assert reminders["total"] == 1
     reminder_id = reminders["items"][0]["reminder_id"]
-    answered = page.post("/api/reminders/ack", json={"reminder_id": reminder_id, "patient_id": "pat_001", "action": "confirm"})
+    answered = page.post(f"/api/reminders/{reminder_id}/ack", json={"patient_id": "pat_001", "action": "confirm"})
     assert answered.json()["status"] == "acknowledged"
 
 
-def test_page_followups_and_doctor_list_without_doctor_id(page, client):
+def test_page_followups_and_doctor_list_at_the_contracts_addresses(page, client):
     followup_id = finish_visit(book(client))
-    checkin = page.get("/api/followups", params={"followup_id": followup_id, "patient_id": "pat_001"})
+    checkin = page.get(f"/api/followups/{followup_id}", params={"patient_id": "pat_001"})
     assert checkin.json()["followup_id"] == followup_id
 
     reply = page.post(
-        "/api/followups/reply",
-        json={"followup_id": followup_id, "patient_id": "pat_001", "language": "en",
+        f"/api/followups/{followup_id}/reply",
+        json={"patient_id": "pat_001", "language": "en",
               "answers": [{"question_id": "q1", "input_method": "choice", "choice": "worse"}]},
     )
     assert reply.status_code == 200
 
-    listed = page.get("/api/followups/doctor-list", params={"flagged_only": "true"}).json()  # the stub adds doc_003
+    listed = page.get("/api/doctor/followups", params={"doctor_id": "doc_003", "flagged_only": "true"}).json()
     assert [item["followup_id"] for item in listed["items"]] == [followup_id]
 
 

@@ -16,6 +16,9 @@ export const VoiceRecorder: React.FC<VoiceRecorderProps> = ({
   const [errorText, setErrorText] = useState<string | null>(null);
 
   const { language } = useDevStore();
+  const isAr = language === 'ar';
+  // mm:ss, so 12 seconds reads 00:12 (it used to read 00:012).
+  const recordedClock = `${String(Math.floor(duration / 60)).padStart(2, '0')}:${String(duration % 60).padStart(2, '0')}`;
   const transcribeMutation = useTranscribeAudio();
 
   useEffect(() => {
@@ -62,7 +65,7 @@ export const VoiceRecorder: React.FC<VoiceRecorderProps> = ({
               type="button"
               onClick={handleStopRecording}
               className="relative flex h-16 w-16 items-center justify-center rounded-full bg-rose-600 text-white shadow-md hover:bg-rose-500 focus-ring cursor-pointer"
-              aria-label="Stop recording voice message"
+              aria-label={isAr ? 'إيقاف التسجيل' : 'Stop recording voice message'}
             >
               <Square className="h-6 w-6" />
             </button>
@@ -73,7 +76,7 @@ export const VoiceRecorder: React.FC<VoiceRecorderProps> = ({
             disabled={transcribeMutation.isPending}
             onClick={handleStartRecording}
             className="flex h-16 w-16 items-center justify-center rounded-full bg-teal-600 text-white shadow-md hover:bg-teal-500 focus-ring cursor-pointer disabled:opacity-50"
-            aria-label="Start recording voice response"
+            aria-label={isAr ? 'بدء التسجيل' : 'Start recording voice response'}
           >
             {transcribeMutation.isPending ? (
               <Loader2 className="h-6 w-6 animate-spin" />
@@ -86,15 +89,25 @@ export const VoiceRecorder: React.FC<VoiceRecorderProps> = ({
         <div className="space-y-0.5">
           <p className="text-xs font-bold text-[var(--text-primary)]">
             {isRecording
-              ? `Recording... (00:0${duration})`
+              ? isAr
+                ? `جارٍ التسجيل… (${recordedClock})`
+                : `Recording... (${recordedClock})`
               : transcribeMutation.isPending
-              ? 'Converting speech to text (S6)...'
-              : 'Tap to record voice answer'}
+                ? isAr
+                  ? 'جارٍ تحويل صوتك إلى نص…'
+                  : 'Turning your voice into text...'
+                : isAr
+                  ? 'اضغط لتسجيل إجابتك صوتيًا'
+                  : 'Tap to record voice answer'}
           </p>
           <p className="text-[11px] text-[var(--text-secondary)]">
             {isRecording
-              ? 'Speak clearly into your microphone, tap stop when finished.'
-              : 'Our clinical STT engine will transcribe your voice into editable text.'}
+              ? isAr
+                ? 'تحدث بوضوح، ثم اضغط إيقاف عند الانتهاء.'
+                : 'Speak clearly into your microphone, tap stop when finished.'
+              : isAr
+                ? 'سيتحول صوتك إلى نص يمكنك تعديله.'
+                : 'Your voice will be turned into text that you can edit.'}
           </p>
         </div>
       </div>

@@ -1,4 +1,6 @@
 import React from 'react';
+import { useTranslation } from 'react-i18next';
+import { reminderStatusLabel, reminderTypeLabel } from '../models/reminder-labels';
 import type { ReminderItem } from '../models/reminder';
 import { StatusBadge } from '@/shared/ui/StatusBadge';
 import { ReminderActions } from './ReminderActions';
@@ -13,6 +15,8 @@ export const ReminderTextCard: React.FC<ReminderTextCardProps> = ({
   reminder,
   patientId,
 }) => {
+  const { i18n } = useTranslation('common');
+  const isAr = i18n.language === 'ar';
   const formatTime = (isoStr: string) => {
     return new Intl.DateTimeFormat('en-GB', {
       hour: '2-digit',
@@ -26,13 +30,13 @@ export const ReminderTextCard: React.FC<ReminderTextCardProps> = ({
     <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 rounded-xl border border-[var(--border-default)] bg-[var(--surface-card)] p-4 shadow-2xs hover:border-teal-500/30 transition text-start">
       <div className="space-y-1.5 flex-1 min-w-0">
         <div className="flex flex-wrap items-center gap-2">
-          <StatusBadge status={reminder.status} />
+          <StatusBadge status={reminder.status} label={reminderStatusLabel(reminder.status, isAr)} />
           <span className="flex items-center gap-1 text-[11px] font-mono text-[var(--text-muted)]">
             <Clock className="h-3 w-3" />
-            <span>{formatTime(reminder.scheduled_at)} (Cairo)</span>
+            <span>{formatTime(reminder.scheduled_at)} {isAr ? '(بتوقيت القاهرة)' : '(Cairo)'}</span>
           </span>
           <span className="rounded-md bg-[var(--surface-subtle)] px-2 py-0.5 text-[10px] font-semibold uppercase text-[var(--text-secondary)]">
-            {reminder.type}
+            {reminderTypeLabel(reminder.type, isAr)}
           </span>
         </div>
 

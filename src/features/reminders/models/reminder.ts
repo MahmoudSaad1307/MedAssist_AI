@@ -1,5 +1,6 @@
 export type ReminderFormat = 'text' | 'visual' | 'audio';
-export type ReminderStatus = 'pending' | 'sent' | 'taken' | 'snoozed' | 'dismissed';
+/** The contract's statuses (M9). "Taken" and "Confirm" answers make a reminder 'acknowledged'. */
+export type ReminderStatus = 'pending' | 'sent' | 'acknowledged' | 'snoozed' | 'dismissed';
 export type ReminderIcon = 'pill' | 'calendar' | 'heart' | 'clipboard';
 export type ReminderType = 'medication' | 'appointment' | 'followup' | 'general';
 export type ReminderAction = 'taken' | 'snooze' | 'dismiss' | 'confirm';

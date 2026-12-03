@@ -15,6 +15,7 @@ from datetime import datetime, time, timedelta
 from typing import Literal
 
 from fastapi import APIRouter
+from psycopg import Connection
 from pydantic import BaseModel, Field, ValidationError, field_validator
 
 from app import db, gateway
@@ -448,6 +449,7 @@ def submit_answers(request: ReplyRequest):
                     answer.audio_url if answer.input_method == "voice" else None,
                 ],
             )
+        close_finished_checkin_reminders(conn)  # its reminder no longer waits for an answer
 
     # 2. Tell the doctor right away when the rule flagged it, before (and without) the AI.
     if flagged:
@@ -569,6 +571,21 @@ def create_followups(current_time: datetime | None = None) -> None:
             "UPDATE followups SET status = 'expired' WHERE status = 'pending' AND expires_at < %s",
             [current_time],
         )
+        close_finished_checkin_reminders(conn)
+
+
+def close_finished_checkin_reminders(conn: Connection) -> None:
+    """A check-in's reminders close once it needs no answer, instead of waiting in the patient's list forever:
+    answered ones as 'acknowledged' (like answering the reminder itself), expired ones as 'dismissed' (the contract's
+    M9 statuses have no 'expired'). It also closes reminders left open before this rule existed.
+    """
+    conn.execute(
+        """UPDATE reminders r
+           SET status = CASE f.status WHEN 'answered' THEN 'acknowledged' ELSE 'dismissed' END, snoozed_until = NULL
+           FROM followups f
+           WHERE r.type = 'followup' AND r.source_id = f.followup_id
+             AND f.status IN ('answered', 'expired') AND r.status IN ('pending', 'sent', 'snoozed')"""
+    )
 
 
 def remind_unanswered_checkins(current_time: datetime | None = None) -> None:

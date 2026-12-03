@@ -93,7 +93,8 @@ class RemindersMockApi implements RemindersApi {
 
     const current = this.reminders[reminderIndex]!;
 
-    if (current.status !== 'pending' && current.status !== 'sent') {
+    // Like the service (contract M10): only an acknowledged or dismissed reminder is already handled.
+    if (current.status === 'acknowledged' || current.status === 'dismissed') {
       throw new ApiError(
         409,
         'REMINDER_ALREADY_HANDLED',
@@ -101,11 +102,11 @@ class RemindersMockApi implements RemindersApi {
       );
     }
 
-    let nextStatus: ReminderItem['status'] = 'taken';
+    let nextStatus: ReminderItem['status'] = 'acknowledged';
     let snoozedUntil: string | null = null;
 
     if (req.action === 'taken') {
-      nextStatus = 'taken';
+      nextStatus = 'acknowledged';
     } else if (req.action === 'snooze') {
       nextStatus = 'snoozed';
       const mins = req.snooze_minutes || 15;
@@ -114,7 +115,7 @@ class RemindersMockApi implements RemindersApi {
     } else if (req.action === 'dismiss') {
       nextStatus = 'dismissed';
     } else if (req.action === 'confirm') {
-      nextStatus = 'taken';
+      nextStatus = 'acknowledged';
     }
 
     const updated: ReminderItem = {

@@ -1,7 +1,7 @@
 import React, { useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { useDevStore } from '@/dev/dev-store';
-import { useReminders } from '../api/reminders.queries';
+import { useReminders, useReminderPreferences } from '../api/reminders.queries';
 import { QueryBoundary } from '@/shared/ui/QueryBoundary';
 import { ReminderTextCard } from '../components/ReminderTextCard';
 import { ReminderVisualCard } from '../components/ReminderVisualCard';
@@ -10,12 +10,34 @@ import { LockScreenSimulator } from '../components/LockScreenSimulator';
 import { Tabs, TabsList, TabsTrigger } from '@/shared/ui/Tabs';
 import { EmptyState } from '@/shared/ui/EmptyState';
 import { Button } from '@/shared/ui/Button';
-import { Bell, Settings, RefreshCw } from 'lucide-react';
+import { Bell, Settings, RefreshCw, SlidersHorizontal } from 'lucide-react';
 import { Link } from 'react-router-dom';
 import ScrollAnimation from '@/shared/ui/ScrollAnimation';
+import { reminderFormatLabel, reminderLanguageLabel } from '../models/reminder-labels';
 import type { ReminderItem } from '../models/reminder';
 
-type FilterTab = 'all' | 'pending' | 'handled';
+type FilterTab = 'all' | 'active' | 'upcoming' | 'history';
+
+/** The most reminders M9 returns at once (contract: 1 to 50, 20 when the page doesn't say). */
+const REMINDERS_LIMIT = 50;
+
+/**
+ * Which reminders a tab shows, by the contract's statuses (M9). Active: sent and waiting for an answer, or snoozed (it
+ * comes back). Upcoming: not sent yet. History: answered ("taken" and "confirm" make it acknowledged) or dismissed.
+ */
+function inTab(reminder: ReminderItem, tab: FilterTab): boolean {
+  switch (tab) {
+    case 'active':
+      return reminder.status === 'sent' || reminder.status === 'snoozed';
+    case 'upcoming':
+      return reminder.status === 'pending';
+    case 'history':
+      return reminder.status === 'acknowledged' || reminder.status === 'dismissed';
+    case 'all':
+    default:
+      return true;
+  }
+}
 
 const RemindersCenterPage: React.FC = () => {
   const { t, i18n } = useTranslation('common');
@@ -28,23 +50,13 @@ const RemindersCenterPage: React.FC = () => {
 
   const remindersQuery = useReminders({
     patient_id: patientId,
+    limit: REMINDERS_LIMIT,
   });
+  const preferences = useReminderPreferences(patientId).data;
 
-  const filterReminders = (items: ReminderItem[], tab: FilterTab): ReminderItem[] => {
-    switch (tab) {
-      case 'pending':
-        return items.filter((r) => r.status === 'pending' || r.status === 'sent');
-      case 'handled':
-        return items.filter(
-          (r) => r.status === 'taken' || r.status === 'snoozed' || r.status === 'dismissed'
-        );
-      case 'all':
-      default:
-        return items;
-    }
-  };
-
-  const renderReminderItem = (reminder: ReminderItem) => {
+  const renderReminderItem = (item: ReminderItem) => {
+    // Not sent yet: nothing to answer until it arrives.
+    const reminder = item.status === 'pending' ? { ...item, actions: [] } : item;
     switch (reminder.format) {
       case 'visual':
         return (
@@ -74,6 +86,20 @@ const RemindersCenterPage: React.FC = () => {
     }
   };
 
+  const emptyText = (tab: FilterTab) => {
+    switch (tab) {
+      case 'active':
+        return isAr ? 'عمل رائع! لقد استجبت لجميع تذكيراتك.' : 'Great job! You have answered all your reminders.';
+      case 'upcoming':
+        return isAr ? 'لا توجد تذكيرات مجدولة حاليًا.' : 'No reminders are scheduled right now.';
+      case 'history':
+        return isAr ? 'لم تُجب على أي تذكير بعد.' : "You haven't answered any reminders yet.";
+      case 'all':
+      default:
+        return isAr ? 'ليس لديك أي تذكيرات حتى الآن.' : "You don't have any reminders yet.";
+    }
+  };
+
   return (
     <div className="space-y-8 max-w-5xl mx-auto">
       {/* Header */}
@@ -81,12 +107,12 @@ const RemindersCenterPage: React.FC = () => {
       <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4 border-b border-[var(--border-default)] pb-4">
         <div>
           <h1 className="text-xl font-bold text-[var(--text-primary)]">
-            {isAr ? 'مركز التذكيرات الدوائية' : 'Reminders Center'}
+            {isAr ? 'مركز التذكيرات' : 'Reminders Center'}
           </h1>
           <p className="text-xs text-[var(--text-secondary)]">
             {isAr
-              ? 'تنبيهات المرضى المخصصة مع دعم التنسيقات المتعددة وحماية خصوصية شاشة القفل (M9, M10)'
-              : 'Patient alerts with format-driven rendering and privacy shielding (M9, M10)'}
+              ? 'تذكيرات أدويتك ومواعيدك واستبيانات المتابعة، مع حماية خصوصيتك على شاشة القفل.'
+              : 'Your medicine, appointment and check-in reminders, kept private on the lock screen.'}
           </p>
         </div>
 
@@ -112,16 +138,49 @@ const RemindersCenterPage: React.FC = () => {
       </div>
       </ScrollAnimation>
 
-      <ScrollAnimation variant="fade-up" delay={150}>
+      {/* What the reminders use now, so a saved preference shows here. */}
+      {preferences && (
+        <ScrollAnimation variant="fade-up" delay={100}>
+          <section
+            aria-labelledby="reminder-settings-title"
+            className="rounded-2xl border border-[var(--border-default)] bg-[var(--surface-card)] p-4 space-y-1"
+          >
+            <h2
+              id="reminder-settings-title"
+              className="flex items-center gap-2 text-xs font-semibold text-[var(--text-muted)]"
+            >
+              <SlidersHorizontal className="h-3.5 w-3.5 text-teal-600 dark:text-teal-400" aria-hidden="true" />
+              {isAr ? 'إعدادات تذكيراتك' : 'Your reminder settings'}
+            </h2>
+            <p className="text-sm font-bold text-[var(--text-primary)]">
+              {reminderFormatLabel(preferences.format, isAr)}
+              {' · '}
+              <span dir="ltr">{preferences.times.join(' · ')}</span>
+              {' · '}
+              {reminderLanguageLabel(preferences.language, isAr)}
+            </p>
+            <p className="text-[11px] text-[var(--text-secondary)]">
+              {isAr
+                ? 'تستخدم التذكيرات الجديدة هذه الإعدادات. تبقى التذكيرات الحالية بالشكل واللغة اللذين أُنشئت بهما، وتصل تذكيرات الأدوية في هذه الأوقات.'
+                : 'New reminders use these settings. Reminders you already have keep the format and language they were made with, and medicine reminders arrive at these times.'}
+            </p>
+          </section>
+        </ScrollAnimation>
+      )}
+
+      {/* No reminders: the tab's own message below, in the page's language (the boundary's is English only).
+          The list isn't wrapped in a fade-in: a list taller than ten screens would never appear. Each card fades in. */}
       <QueryBoundary
         query={remindersQuery}
         errorTitle={isAr ? 'فشل تحميل التذكيرات' : 'Failed to load reminders'}
+        isEmpty={() => false}
       >
         {(data) => {
-          const filtered = filterReminders(data.items, activeTab);
+          const filtered = data.items.filter((reminder) => inTab(reminder, activeTab));
+          // The phone preview opens on the newest reminder that has been sent (M9 lists the newest first).
           const activeSimReminder =
             selectedForSim ||
-            data.items.find((r) => r.status === 'pending') ||
+            data.items.find((r) => r.status === 'sent') ||
             data.items[0] ||
             null;
 
@@ -130,23 +189,29 @@ const RemindersCenterPage: React.FC = () => {
               {/* Reminders List (Left 7 cols) */}
               <div className="lg:col-span-7 space-y-6">
                 {/* Tabs */}
-                <Tabs value={activeTab} onValueChange={(val) => setActiveTab(val as FilterTab)}>
-                  <TabsList className="grid w-full grid-cols-3 max-w-xs">
-                    <TabsTrigger value="all">{isAr ? `الكل (${data.items.length})` : `All (${data.items.length})`}</TabsTrigger>
-                    <TabsTrigger value="pending">{isAr ? 'النشطة' : 'Active'}</TabsTrigger>
-                    <TabsTrigger value="handled">{isAr ? 'السابقة' : 'History'}</TabsTrigger>
-                  </TabsList>
-                </Tabs>
+                <div className="space-y-2">
+                  <Tabs value={activeTab} onValueChange={(val) => setActiveTab(val as FilterTab)}>
+                    <TabsList className="grid w-full grid-cols-4 max-w-md">
+                      <TabsTrigger value="all">{isAr ? `الكل (${data.items.length})` : `All (${data.items.length})`}</TabsTrigger>
+                      <TabsTrigger value="active">{isAr ? 'النشطة' : 'Active'}</TabsTrigger>
+                      <TabsTrigger value="upcoming">{isAr ? 'القادمة' : 'Upcoming'}</TabsTrigger>
+                      <TabsTrigger value="history">{isAr ? 'السابقة' : 'History'}</TabsTrigger>
+                    </TabsList>
+                  </Tabs>
+                  {data.items.length >= REMINDERS_LIMIT && (
+                    <p className="text-[11px] text-[var(--text-muted)]">
+                      {isAr
+                        ? `نعرض آخر ${REMINDERS_LIMIT} تذكيرًا.`
+                        : `Showing your ${REMINDERS_LIMIT} most recent reminders.`}
+                    </p>
+                  )}
+                </div>
 
                 {filtered.length === 0 ? (
                   <EmptyState
                     icon={Bell}
                     title={isAr ? 'لا توجد تذكيرات' : 'No Reminders Found'}
-                    description={
-                      activeTab === 'pending'
-                        ? (isAr ? 'عمل رائع! لقد استجبت لجميع التذكيرات المجدولة.' : 'Great job! You have answered all your scheduled reminders.')
-                        : (isAr ? 'لا توجد تذكيرات تطابق الفلتر المحدد.' : 'No reminders match your selected filter.')
-                    }
+                    description={emptyText(activeTab)}
                   />
                 ) : (
                     <div className="space-y-4">
@@ -202,7 +267,6 @@ const RemindersCenterPage: React.FC = () => {
           );
         }}
       </QueryBoundary>
-      </ScrollAnimation>
     </div>
   );
 };

@@ -97,9 +97,12 @@ const FollowupCheckinPage: React.FC = () => {
       });
 
       setSubmitted({ message: res.confirmation_message, at: new Date().toISOString() });
-      toast.success('Check-in Complete', 'Your health update has been submitted to your doctor.');
+      toast.success(
+        isAr ? 'تم إرسال المتابعة' : 'Check-in Complete',
+        isAr ? 'وصلت إجاباتك إلى طبيبك.' : 'Your health update has been submitted to your doctor.'
+      );
     } catch (err: unknown) {
-      toast.error('Submission Failed', getErrorMessage(err));
+      toast.error(isAr ? 'تعذر الإرسال' : 'Submission Failed', getErrorMessage(err));
     }
   };
 
@@ -117,8 +120,8 @@ const FollowupCheckinPage: React.FC = () => {
           </h1>
           <p className="text-xs text-[var(--text-secondary)]">
             {isAr
-              ? 'استبيان صحي سريع لإطلاع فريق الرعاية على تطورات حالتك ومدى تعافيك (M11, M12)'
-              : 'A quick health check to update your care team on your recovery progress (M11, M12)'}
+              ? 'استبيان صحي سريع لإطلاع فريق الرعاية على تطورات حالتك ومدى تعافيك.'
+              : 'A quick health check to update your care team on your recovery progress.'}
           </p>
         </div>
       </div>

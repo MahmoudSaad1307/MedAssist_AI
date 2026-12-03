@@ -1,4 +1,5 @@
 import React from 'react';
+import { useTranslation } from 'react-i18next';
 import type { ReminderFormat } from '../models/reminder';
 import { Pill, Volume2, CheckCircle2, Clock } from 'lucide-react';
 import { AudioPlayer } from '@/shared/ui/AudioPlayer';
@@ -12,6 +13,14 @@ interface FormatPreviewProps {
 
 export const FormatPreview: React.FC<FormatPreviewProps> = ({ format, language }) => {
   const isArabic = language === 'ar';
+  // The sample reminder follows the chosen reminder language; the page's own words follow the page.
+  const { i18n } = useTranslation('common');
+  const isAr = i18n.language === 'ar';
+  const formatName = {
+    text: isAr ? 'بطاقة نصية' : 'Text card',
+    visual: isAr ? 'بطاقة بصرية' : 'Visual card',
+    audio: isAr ? 'صوتي' : 'Audio',
+  }[format];
 
   const sampleData = {
     title: isArabic ? 'موعد جرعة المساء' : 'Evening Medication Due',
@@ -27,10 +36,11 @@ export const FormatPreview: React.FC<FormatPreviewProps> = ({ format, language }
     <div className="space-y-3 text-start">
       <div className="flex items-center justify-between">
         <h4 className="text-xs font-bold uppercase tracking-wider text-[var(--text-muted)]">
-          Live Format Preview
+          {isAr ? 'معاينة الشكل' : 'Live Format Preview'}
         </h4>
         <span className="rounded-full bg-teal-500/10 px-2 py-0.5 text-[11px] font-semibold text-teal-800 dark:text-teal-300">
-          Format: {format}
+          {isAr ? 'الشكل: ' : 'Format: '}
+          {formatName ?? format}
         </span>
       </div>
 

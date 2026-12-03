@@ -31,6 +31,7 @@ export const FormatCard: React.FC<FormatCardProps> = ({
   return (
     <button
       type="button"
+      aria-pressed={isSelected}
       onClick={() => onSelect(format)}
       className={`relative flex flex-col items-start p-5 rounded-2xl border text-start transition focus-ring cursor-pointer ${
         isSelected

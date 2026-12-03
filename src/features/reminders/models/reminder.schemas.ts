@@ -1,7 +1,7 @@
 import { z } from 'zod';
 
 export const ReminderFormatSchema = z.enum(['text', 'visual', 'audio']);
-export const ReminderStatusSchema = z.enum(['pending', 'sent', 'taken', 'snoozed', 'dismissed']);
+export const ReminderStatusSchema = z.enum(['pending', 'sent', 'acknowledged', 'snoozed', 'dismissed']);
 export const ReminderIconSchema = z.enum(['pill', 'calendar', 'heart', 'clipboard']);
 export const ReminderTypeSchema = z.enum(['medication', 'appointment', 'followup', 'general']);
 export const ReminderActionSchema = z.enum(['taken', 'snooze', 'dismiss', 'confirm']);

@@ -13,7 +13,8 @@ import { Button } from '@/shared/ui/Button';
 import { RadioGroup, RadioGroupItem } from '@/shared/ui/RadioGroup';
 import { useToast } from '@/shared/ui/use-toast';
 import { getErrorMessage } from '@/core/api/error-messages';
-import { Bell, Save, CheckCircle2, Globe } from 'lucide-react';
+import { ArrowLeft, Bell, Save, CheckCircle2, Globe } from 'lucide-react';
+import { Link } from 'react-router-dom';
 import ScrollAnimation from '@/shared/ui/ScrollAnimation';
 import type { ReminderFormat } from '../models/reminder';
 
@@ -32,14 +33,17 @@ const ReminderPreferencesPage: React.FC = () => {
   const [times, setTimes] = useState<string[]>(['08:00', '20:00']);
   const [prefLang, setPrefLang] = useState<'ar' | 'en'>('ar');
 
-  // Sync initial data from query
+  // Fill the form from the saved preferences once. A later background refresh (coming back to the browser tab after a
+  // while) must not wipe choices the patient hasn't saved yet.
+  const [filled, setFilled] = useState(false);
   useEffect(() => {
-    if (preferencesQuery.data) {
+    if (preferencesQuery.data && !filled) {
       setFormat(preferencesQuery.data.format);
       setTimes(preferencesQuery.data.times);
       setPrefLang(preferencesQuery.data.language);
+      setFilled(true);
     }
-  }, [preferencesQuery.data]);
+  }, [preferencesQuery.data, filled]);
 
   const handleSave = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -53,11 +57,13 @@ const ReminderPreferencesPage: React.FC = () => {
       });
 
       toast.success(
-        'Preferences Saved',
-        'Your reminder formats and notification schedule have been updated (M8).'
+        isAr ? 'تم حفظ التفضيلات' : 'Preferences Saved',
+        isAr
+          ? 'ستصلك التذكيرات الجديدة بالشكل والأوقات واللغة التي اخترتها، وتبقى التذكيرات الحالية كما هي.'
+          : 'New reminders will use the format, times and language you chose. Reminders you already have stay as they are.'
       );
     } catch (err: unknown) {
-      toast.error('Save Failed', getErrorMessage(err));
+      toast.error(isAr ? 'تعذر حفظ التفضيلات' : 'Save Failed', getErrorMessage(err));
     }
   };
 
@@ -65,15 +71,22 @@ const ReminderPreferencesPage: React.FC = () => {
     <div className="space-y-8 max-w-4xl mx-auto">
       {/* Header */}
       <ScrollAnimation variant="fade-down" delay={0}>
-      <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4 border-b border-[var(--border-default)] pb-4">
+      <div className="flex items-center gap-3 border-b border-[var(--border-default)] pb-4">
+        <Link
+          to="/reminders"
+          className="rounded-lg p-2 text-[var(--text-secondary)] hover:bg-[var(--surface-subtle)] hover:text-[var(--text-primary)] focus-ring"
+          aria-label={isAr ? 'العودة إلى التذكيرات' : 'Back to reminders'}
+        >
+          <ArrowLeft className="h-5 w-5 rtl:rotate-180" />
+        </Link>
         <div>
           <h1 className="text-xl font-bold text-[var(--text-primary)]">
             {isAr ? 'تفضيلات التذكيرات' : 'Reminder Preferences'}
           </h1>
           <p className="text-xs text-[var(--text-secondary)]">
             {isAr
-              ? 'تخصيص تنسيق ظهور التنبيهات، جدول المواعيد، واللغة المفضلة (M7, M8)'
-              : 'Customize alert presentation format, timing schedule, and preferred language (M7, M8)'}
+              ? 'اختر شكل التذكيرات وأوقاتها ولغتها.'
+              : 'Choose how your reminders look, when they come and in which language.'}
           </p>
         </div>
       </div>
@@ -157,7 +170,7 @@ const ReminderPreferencesPage: React.FC = () => {
                       <span>{isAr ? 'لغة الإشعارات' : 'Notification Language'}</span>
                     </span>
                     <span className="text-[11px] text-[var(--text-muted)]">
-                      {isAr ? 'تستخدم للنصوص وقراءة الصوت الآلي (TTS)' : 'Used for text & audio TTS'}
+                      {isAr ? 'تُستخدم لنص التذكيرات وصوتها' : 'Used for the text and the spoken reminders'}
                     </span>
                   </div>
 
@@ -188,7 +201,7 @@ const ReminderPreferencesPage: React.FC = () => {
                       }`}
                     >
                       <RadioGroupItem value="en" id="pref-lang-en" className="sr-only" />
-                      <span>English</span>
+                      <span>{isAr ? 'الإنجليزية (English)' : 'English'}</span>
                       {prefLang === 'en' && <CheckCircle2 className="h-4 w-4 text-teal-600" />}
                     </label>
                   </RadioGroup>

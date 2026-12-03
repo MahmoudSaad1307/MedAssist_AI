@@ -65,6 +65,8 @@ export interface DoctorFollowupItem {
 }
 
 export interface ListDoctorFollowupsRequest {
+  /** Only this doctor's patients (contract M13: required). */
+  doctor_id: string;
   status?: FollowupStatus | null;
   flagged_only?: boolean;
   limit?: number;

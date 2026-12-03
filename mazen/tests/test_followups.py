@@ -6,7 +6,12 @@ from datetime import datetime, timedelta
 import pytest
 
 from app import db
-from app.follow_up_automation import find_warning_signs, remind_unanswered_checkins, retry_missing_summaries
+from app.follow_up_automation import (
+    create_followups,
+    find_warning_signs,
+    remind_unanswered_checkins,
+    retry_missing_summaries,
+)
 from gateway_stub import main as stub
 from tests.helpers import (
     answer_checkin,
@@ -414,3 +419,31 @@ def test_doctor_list_limit_out_of_range(client, limit):
     response = client.post("/followups-doctor-list", json={"doctor_id": "doc_003", "limit": limit})
     assert response.status_code == 400
     assert response.json()["code"] == "INVALID_INPUT"
+
+
+# ---------- A check-in's reminders close when it needs no answer ----------
+
+
+def followup_reminders(client) -> list[dict]:
+    return [reminder for reminder in reminders_of(client) if reminder["type"] == "followup"]
+
+
+def test_answering_a_checkin_closes_its_reminder(client):
+    followup_id = finish_visit(book(client))
+    [waiting] = followup_reminders(client)
+    assert waiting["status"] in ("pending", "sent")
+
+    answer_checkin(client, followup_id)
+    [closed] = followup_reminders(client)
+    assert closed["status"] == "acknowledged"
+    assert closed["actions"] == []  # no buttons once it needs no answer
+
+
+def test_an_expired_checkins_reminder_closes_as_dismissed(client):
+    """The contract's M9 statuses have no "expired": the reminder is dismissed, so it leaves the patient's Active list."""
+    followup_id = finish_visit(book(client))
+    db.execute("UPDATE followups SET expires_at = now() - interval '1 minute' WHERE followup_id = %s", [followup_id])
+
+    create_followups()  # the job that expires old check-ins
+    [closed] = followup_reminders(client)
+    assert closed["status"] == "dismissed"

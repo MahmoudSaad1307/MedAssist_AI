@@ -59,7 +59,7 @@ export const INITIAL_REMINDERS: ReminderItem[] = [
     type: 'medication',
     format: 'visual',
     scheduled_at: '2026-11-04T08:00:00+02:00',
-    status: 'taken',
+    status: 'acknowledged',
     lock_screen_text: 'تذكير مجدول لجرعة الدواء الصباحية',
     title: 'جرعة ضغط الدم الصباحية',
     body_text: 'تناول قرص Amlodipine بجرعة 5 مليجرام قبل وجبة الإفطار.',

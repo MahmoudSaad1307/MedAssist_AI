@@ -1,4 +1,5 @@
 import React from 'react';
+import { useTranslation } from 'react-i18next';
 import type { DoctorFollowupItem } from '../models/followup';
 import { TrendBadge } from './TrendBadge';
 import { AiSummaryPanel } from './AiSummaryPanel';
@@ -15,8 +16,10 @@ export const DoctorFollowupCard: React.FC<DoctorFollowupCardProps> = ({
   onApprove,
   isApproving = false,
 }) => {
+  const { i18n } = useTranslation('common');
+  const isAr = i18n.language === 'ar';
   const formatTime = (isoStr: string) => {
-    return new Intl.DateTimeFormat('en-GB', {
+    return new Intl.DateTimeFormat(isAr ? 'ar-EG-u-nu-latn' : 'en-GB', {
       day: 'numeric',
       month: 'short',
       hour: '2-digit',
@@ -52,8 +55,12 @@ export const DoctorFollowupCard: React.FC<DoctorFollowupCardProps> = ({
               <Clock className="h-3 w-3" />
               <span>
                 {item.answered_at
-                  ? `Answered: ${formatTime(item.answered_at)} (Cairo)`
-                  : 'Not answered yet'}
+                  ? isAr
+                    ? `أجاب: ${formatTime(item.answered_at)} (بتوقيت القاهرة)`
+                    : `Answered: ${formatTime(item.answered_at)} (Cairo)`
+                  : isAr
+                    ? 'لم يُجب بعد'
+                    : 'Not answered yet'}
               </span>
             </div>
           </div>
@@ -64,7 +71,7 @@ export const DoctorFollowupCard: React.FC<DoctorFollowupCardProps> = ({
           {item.flagged && (
             <span className="inline-flex items-center gap-1 rounded-full bg-rose-500/15 px-2.5 py-0.5 text-xs font-bold text-rose-800 dark:text-rose-300 border border-rose-500/30">
               <AlertTriangle className="h-3.5 w-3.5" />
-              <span>Flagged for Review</span>
+              <span>{isAr ? 'يحتاج مراجعة' : 'Flagged for Review'}</span>
             </span>
           )}
         </div>
@@ -75,7 +82,7 @@ export const DoctorFollowupCard: React.FC<DoctorFollowupCardProps> = ({
         <div className="flex items-start gap-2 rounded-xl bg-rose-500/10 p-3 text-xs text-rose-800 dark:text-rose-300 border border-rose-500/20">
           <AlertTriangle className="h-4 w-4 shrink-0 mt-0.5" />
           <div>
-            <span className="font-bold">Clinical Flag Reason: </span>
+            <span className="font-bold">{isAr ? 'سبب التنبيه: ' : 'Clinical Flag Reason: '}</span>
             <span>{item.flag_reason}</span>
           </div>
         </div>
