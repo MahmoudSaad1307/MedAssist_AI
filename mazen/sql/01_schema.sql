@@ -1,4 +1,6 @@
 -- Mazen's tables: appointments, reminders and follow-ups.
+-- The starting point. Don't edit it for a later change: add a numbered file to migrations/ (see its README),
+-- which the service applies to every database when it starts.
 -- Every allowed value comes from api-contract.md section 2.6.
 -- Ids are text like 'apt_0001' (section 2.5).
 

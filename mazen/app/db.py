@@ -1,5 +1,6 @@
 """Small helpers around a PostgreSQL connection pool. Every row comes back as a dict."""
 
+import logging
 from collections.abc import Iterator
 from contextlib import contextmanager
 from pathlib import Path
@@ -12,6 +13,10 @@ from psycopg_pool import ConnectionPool
 from app.config import settings
 
 SQL_DIR = Path(__file__).resolve().parent.parent / "sql"
+MIGRATIONS_DIR = SQL_DIR / "migrations"
+MIGRATIONS_LOCK = 401_100  # any fixed number: only one start-up applies table changes at a time
+
+log = logging.getLogger(__name__)
 
 
 def schema_options(schema: str) -> dict:
@@ -43,6 +48,37 @@ def ensure_schema(database_url: str, schema: str) -> bool:
             for sql_file in sorted(SQL_DIR.glob("*.sql")):
                 conn.execute(sql_file.read_text())
     return True
+
+
+def migrate(database_url: str, schema: str = "", migrations_dir: Path = MIGRATIONS_DIR) -> list[str]:
+    """Apply the table changes in sql/migrations/ that this database hasn't had yet, in order of their numbers.
+
+    sql/01_schema.sql is the starting point; every later change is a new numbered file there, never an edit of one
+    already applied. Each file runs in one transaction together with its line in schema_migrations, so it is applied
+    exactly once, completely or not at all, and a failing one stops the start-up. Returns the files applied.
+    """
+    applied: list[str] = []
+    with psycopg.connect(database_url, autocommit=True, **schema_options(schema)) as conn:
+        conn.execute("SELECT pg_advisory_lock(%s)", [MIGRATIONS_LOCK])
+        try:
+            conn.execute(
+                """CREATE TABLE IF NOT EXISTS schema_migrations (
+                       version    TEXT PRIMARY KEY,
+                       applied_at TIMESTAMPTZ NOT NULL DEFAULT now()
+                   )"""
+            )
+            done = {row[0] for row in conn.execute("SELECT version FROM schema_migrations")}
+            for sql_file in sorted(migrations_dir.glob("*.sql")):
+                if sql_file.name in done:
+                    continue
+                with conn.transaction():
+                    conn.execute(sql_file.read_text())
+                    conn.execute("INSERT INTO schema_migrations (version) VALUES (%s)", [sql_file.name])
+                applied.append(sql_file.name)
+                log.info("Applied table change %s", sql_file.name)
+        finally:
+            conn.execute("SELECT pg_advisory_unlock(%s)", [MIGRATIONS_LOCK])
+    return applied
 
 
 def open_pool() -> None:
