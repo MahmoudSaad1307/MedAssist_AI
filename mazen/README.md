@@ -156,12 +156,32 @@ All AI goes through the gateway's `/api/llm` (contract 5.2), so the service neve
     evidence.
   - When Groq's rate limit is hit, the script waits and retries that case, so a full run takes a few minutes.
 
-## When the real gateway exists
+## With the team's gateway
 
-1. **Point the service at it:** set `GATEWAY_URL` and `GATEWAY_KEY` in `.env` to Mahmoud's gateway.
-2. **Let the gateway reach the service:** give Mahmoud the service URL and the `MEDASSIST_KEY`, so the gateway
-   can call M1–M13.
-3. **Retire the stub:** stop `gateway-stub`, and point the page's `VITE_API_BASE_URL` at the real gateway.
+The team gateway (`../gateway/`) sends M1–M13 to this service when `MAZEN_SERVICE_URL` is set, and to n8n
+otherwise. Its `/api/approvals` updates M13's `approval_status` here for a `followup_summary`
+(`/followups-approval`), refusing a second decision with `ALREADY_REVIEWED`.
+
+**The team's Docker stack** (`../docker-compose.yml`) already runs it as `mazen-service`: the gateway has
+`MAZEN_SERVICE_URL=http://mazen-service:8100`, and the service shares the team's database with
+`DATABASE_SCHEMA=mazen`, so its tables (appointments, doctors, ...) live in their own schema and never meet the team's
+tables of the same name. It creates and fills that schema on its first start. From the repository root:
+
+```bash
+docker compose up -d --build postgres gateway mazen-service
+```
+
+Ports 5432 and 8100 are the same as this folder's stack, so stop one before starting the other.
+
+**In the cloud** (Render and Neon), one more web service from `mazen/Dockerfile`, with:
+
+- `DATABASE_URL` (the Neon database), `DATABASE_SCHEMA=mazen`
+- `MEDASSIST_KEY` (any long secret), `GATEWAY_URL` (the gateway's address) and `GATEWAY_KEY` (its key)
+
+Then on the gateway set `MAZEN_SERVICE_URL` to the service's address and `MAZEN_SERVICE_KEY` to its
+`MEDASSIST_KEY`, and switch M1–M13 to `real` on the website. Without a real model behind the gateway, its stand-in
+AI can't fill the allowed values of a check-in summary, so answering a check-in returns 502 (the answers and the flag
+are still saved).
 
 ## ⚠ Open questions for the team
 
@@ -169,7 +189,7 @@ These are built in a reasonable way, but the contract doesn't decide them. Each 
 
 | # | Question | Who | What the code does now |
 |---|---|---|---|
-| 1 | How does a doctor's approval (5.4) change M13's `approval_status`? | Mahmoud, Karim | An extra endpoint `/followups-approval`, which the stub's `/api/approvals` calls |
+| 1 | How does a doctor's approval (5.4) change M13's `approval_status`? | Karim | An extra endpoint `/followups-approval`, which both the team gateway's and the stub's `/api/approvals` call (one decision per summary). Karim's real approval gate should do the same |
 | 2 | If the AI is down in M12, should the answer be 503 (contract) or 200? A retry gets `FOLLOWUP_ALREADY_ANSWERED` | Mahmoud | 503, answers and flag saved, summary added later by a job |
 | 3 | The shape of the doctor alert, and whether "same" counts as "symptoms persist" | Karim | "same" is flagged; the flagged M13 item is the alert |
 | 4 | Where patients, medications and visit ids come from | Mahmoud | Local stand-in tables; `visit_0001` made from `apt_0001` |

@@ -60,7 +60,7 @@ Everything works in Arabic and English, right to left and left to right, in ligh
 | `mazen/app/` | The FastAPI service: the four modules above, contract error shapes, the gateway client, time handling (+02:00), demo slots for the next 21 days, the job scheduler |
 | `mazen/gateway_stub/` | Local stand-in for the team gateway (development and demos only) |
 | `mazen/sql/` | Schema and synthetic seed data |
-| `mazen/tests/` | 236 pytest tests |
+| `mazen/tests/` | 238 pytest tests |
 | `mazen/evals/` | AI evaluation: labelled booking requests and check-in answers, with `results.md` |
 | `mazen/postman/` | Collection for the team's shared Postman workspace |
 | `mazen/scripts/end_visit.py` | Demo helper: ends one visit now, so its check-in and reminder appear within a minute |
@@ -76,18 +76,24 @@ Everything works in Arabic and English, right to left and left to right, in ligh
 # The service (needs Docker for PostgreSQL; the tests build their own database and always use the fake AI)
 cd mazen
 docker compose up -d postgres
-uv run pytest            # 236 tests
+uv run pytest            # 238 tests
 uvx ruff check .
 
 # The website
 npm test                 # 192 tests; 153 of them (20 files) cover these pages and the shared parts changed for them
 npx tsc --noEmit -p .
 npm run lint
+npx playwright test      # 8 browser tests: smoke flows and accessibility scans
+
+# The team gateway (22 tests; 7 of them for M1–M13 through this service and the approval sync)
+cd gateway
+python -m pytest tests
 ```
 
 - **Service tests** cover every endpoint's fields and error codes, the contract's error cases (empty body, missing key, wrong value, unknown id, duplicate, AI down), and the safety rules above.
 - **AI evaluation** against a real model (`openai/gpt-oss-120b` on Groq), run on 2 December 2026: booking requests 30/30 right; exact times, doctors and specialties 19/19; check-in trends 18/18 with safe summaries 18/18; warning signs 15/15. That run came before "next week" became Saturday to Friday. The cases are updated, so rerun with `uv run python -m evals.run_evals` (see `mazen/README.md`).
 - **In a real browser:** every page was checked with M1–M13 and S4 set to `real`, in both languages.
+- **With the team's stack:** the team's database, the team gateway and this service, started from `docker-compose.yml`. Booking, the appointment list, reminders, preferences, a check-in, the doctor's list and the approval sync all worked through the team gateway, from curl and from the website. The service's tables stayed in the `mazen` schema, and the team's tables were untouched.
 
 ## 7. Changes in teammates' files
 
@@ -99,12 +105,22 @@ With Mahmoud's go-ahead (30 November 2026), small fixes went into shared files w
 - `src/dev/`: a "Set All To Real" button in the Dev Panel.
 - `api-contract.md`: version 0.3 adds `source_id` to M9 reminders, agreed with Mahmoud on 3 December 2026, so a check-in reminder can open its check-in.
 
+For merging into `main`, with the team's confirmation:
+
+- `gateway/`: M1–M13 go to this service when `MAZEN_SERVICE_URL` is set (n8n otherwise, as before), in a new `clients/mazen_client.py`. `/api/approvals` applies a `followup_summary` decision in the service before recording it, so M13 shows "approved"; one decision per summary. New tests in `tests/test_mazen_service.py`.
+- `docker-compose.yml`: the service runs in the team's stack, with its tables in its own `mazen` schema of the team database.
+- `eslint.config.js`: `npm run lint` skips `beshoy/lib/transcribe.code.js`, which is n8n Code node source and can't be parsed as JavaScript. Lint failed on `main` because of it.
+- The browser tests failed on `main` too:
+  - `e2e/a11y.spec.ts` now waits for pages to finish fading in before scanning, since half-faded text measured as too faint.
+  - Three texts were really too faint and are now darker: the footer's copyright line, the login page's register link, and the doctors directory's fee label.
+  - The login layout's slogan is no longer a second main heading.
+
 ## 8. Integration status and open items
 
-The whole scenario runs end to end locally through the stand-in gateway. Still to do with the team:
+The whole scenario runs end to end, both through the stand-in gateway and through the team gateway in the team's Docker stack. Still to do with the team:
 
 - **Mahmoud:**
-  - Connect the team gateway to the service. It forwards M1–M13 to n8n's `/webhook/<name>`, while the service answers `POST /<name>` on port 8100, with the same `X-MedAssist-Key` header. The steps are under "When the real gateway exists" in `mazen/README.md`.
+  - Deploy the service in the cloud (a Render web service from `mazen/Dockerfile`, on the Neon database with `DATABASE_SCHEMA=mazen`). Then set `MAZEN_SERVICE_URL` on the gateway and switch M1–M13 to `real`. The steps are under "With the team's gateway" in `mazen/README.md`.
   - Check the wording of contract 0.3.
   - Show the patient's visit reason in the Daily Briefing (`agenda_items[].reason`, from `appointments.reason_text`).
   - Decide whether a new preference should change reminders not sent yet.
@@ -126,4 +142,4 @@ cp .env.example .env     # set POSTGRES_PASSWORD and MEDASSIST_KEY; optionally a
 docker compose up --build
 ```
 
-This starts PostgreSQL, the service on port 8100 and the stand-in gateway on port 8200. For the website, follow "Connect the web page" in `mazen/README.md`, open http://localhost:3000, and set M1–M13 and S4 to `real` in the Dev Panel. To try the follow-up part without waiting for a visit to end, run `uv run python -m scripts.end_visit apt_XXXX` with a booked appointment's id.
+This starts PostgreSQL, the service on port 8100 and the stand-in gateway on port 8200. With the team's stack instead, run `docker compose up -d --build postgres gateway mazen-service` from the repository root. For the website, follow "Connect the web page" in `mazen/README.md`, open http://localhost:3000, and set M1–M13 and S4 to `real` in the Dev Panel. To try the follow-up part without waiting for a visit to end, run `uv run python -m scripts.end_visit apt_XXXX` with a booked appointment's id.
