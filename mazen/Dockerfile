@@ -8,6 +8,8 @@ ENV PATH="/service/.venv/bin:$PATH"
 
 COPY app ./app
 COPY gateway_stub ./gateway_stub
+# Loaded into its own schema when the service shares a database (DATABASE_SCHEMA).
+COPY sql ./sql
 
 # ONE worker: the scheduled jobs run inside the service and must not run twice.
 CMD ["uvicorn", "app.main:app", "--host", "0.0.0.0", "--port", "8100", "--workers", "1"]

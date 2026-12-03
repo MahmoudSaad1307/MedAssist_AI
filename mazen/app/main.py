@@ -35,6 +35,7 @@ def check_key(x_medassist_key: str | None = Header(default=None)) -> None:
 
 @asynccontextmanager
 async def lifespan(app: FastAPI):
+    db.ensure_schema(settings.database_url, settings.database_schema)  # shared database: its own schema, once
     db.open_pool()
     sync_demo_doctors()
     add_future_slots()
