@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import { Link, useNavigate, useSearchParams } from 'react-router-dom';
 import { LogIn, Mail, Lock, AlertCircle, UserCheck, Stethoscope, Shield, Eye, EyeOff, Loader2 } from 'lucide-react';
 import { useAuthStore, getPortalHomePath } from '@/core/auth/auth.store';
@@ -8,10 +8,15 @@ import type { UserRole } from '@/core/auth/auth-stub';
 const LoginPage: React.FC = () => {
   const { language } = useDevStore();
   const isAr = language === 'ar';
-  const { login, quickDemoLogin } = useAuthStore();
+  const { login, quickDemoLogin, clearSignedOut } = useAuthStore();
   const navigate = useNavigate();
   const [searchParams] = useSearchParams();
   const redirect = searchParams.get('redirect');
+
+  // From here on, opening a protected page while signed out remembers it again, to return there after signing in.
+  useEffect(() => {
+    clearSignedOut();
+  }, [clearSignedOut]);
 
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');

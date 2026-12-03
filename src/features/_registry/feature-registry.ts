@@ -59,6 +59,8 @@ export const featureRegistry: FeatureConfig[] = [
       {
         path: '',
         index: true,
+        // The patient's own appointments (the admin's sidebar links here too). A doctor is sent to their dashboard.
+        roles: ['patient', 'admin'],
         lazy: () => import('@/features/appointments/pages/MyAppointmentsPage'),
       },
       {

@@ -63,10 +63,10 @@ export const PhoneFrame: React.FC<PhoneFrameProps> = ({
                   </div>
                   <span className="text-[10px] text-neutral-400">{isAr ? 'الآن' : 'now'}</span>
                 </div>
-                <p className="text-xs font-medium text-white leading-snug">
+                <p dir="auto" className="text-xs font-medium text-white leading-snug">
                   {lockScreenText}
                 </p>
-                <div className="flex items-center gap-1 text-[10px] text-teal-400 font-mono">
+                <div className={cn('flex items-center gap-1 text-[10px] text-teal-400', !isAr && 'font-mono')}>
                   <ShieldCheck className="h-3 w-3" />
                   <span>{isAr ? 'وضع الخصوصية: التفاصيل مخفية' : 'Privacy rule active: details hidden'}</span>
                 </div>
@@ -95,7 +95,7 @@ export const PhoneFrame: React.FC<PhoneFrameProps> = ({
                   onClick={() => setIsUnlocked(false)}
                   className="text-[10px] text-neutral-400 hover:text-white underline cursor-pointer"
                 >
-                  Lock again
+                  {isAr ? 'اقفل الشاشة مجددًا' : 'Lock again'}
                 </button>
               </div>
 
@@ -108,10 +108,10 @@ export const PhoneFrame: React.FC<PhoneFrameProps> = ({
                     </div>
                   )}
                   <div>
-                    <h5 className="text-xs sm:text-sm font-bold text-white leading-tight">
+                    <h5 dir="auto" className="text-xs sm:text-sm font-bold text-white leading-tight">
                       {unlockedTitle}
                     </h5>
-                    <p className="text-xs text-teal-200 mt-1 leading-snug">
+                    <p dir="auto" className="text-xs text-teal-200 mt-1 leading-snug">
                       {unlockedBody}
                     </p>
                   </div>
