@@ -19,7 +19,7 @@ app/            the service: main.py (app + key check), errors.py (contract erro
 gateway_stub/   a local stand-in for Mahmoud's gateway, for development and demos only
 sql/            01_schema.sql (the starting tables), 02_seed.sql (synthetic demo data) and migrations/ (later
                 table changes, applied by the service when it starts; see migrations/README.md)
-tests/          236 pytest tests: every endpoint, every 6.3 error case, privacy and safety rules
+tests/          247 pytest tests: every endpoint, every 6.3 error case, privacy and safety rules
 evals/          AI evaluation: 30 labelled booking requests, 18 follow-up answers
 postman/        collection for the team's shared Postman workspace
 docs/           endpoints.md: the Part 7 handover notes, with real sample requests and responses
@@ -167,13 +167,41 @@ All AI goes through the gateway's `/api/llm` (contract 5.2), so the service neve
 ## With the team's gateway
 
 The team gateway (`../gateway/`) sends M1–M13 to this service when `MAZEN_SERVICE_URL` is set, and to n8n
-otherwise. Its `/api/approvals` updates M13's `approval_status` here for a `followup_summary`
-(`/followups-approval`), refusing a second decision with `ALREADY_REVIEWED`.
+otherwise.
+
+**Who may ask for what.** Before forwarding, the gateway checks the signed-in user's token
+(`gateway/core/ownership.py`). Any other id gets 403 `FORBIDDEN`:
+
+- A patient may only send their own `patient_id` (M1, M3–M12), and may not open M13.
+- A doctor may only open M13, with their own `doctor_id`.
+- The admin may use any id. So may calls that carry only the gateway key and no sign-in: those are the team's own
+  services.
+- M2 (free slots) holds no patient data and has no check.
+
+**The doctor's decision.** The gateway's `/api/approvals` updates M13's `approval_status` here for a
+`followup_summary` (`/followups-approval`):
+
+- The decision goes into the gateway's own table first. If this service then refuses it or can't be reached, that
+  record is removed again, so the two never disagree.
+- An approval (or an edit) is final: a second decision gets `ALREADY_REVIEWED`.
+- A rejection is not final, because M13 has no "rejected" status. The summary stays `draft`, so the doctor can
+  still edit or approve it, and the rejection stays in the audit log.
+
+**The team's patients and doctors.** With `TEAM_SCHEMA` set (`public` in the team's database), the service reads
+the team's tables:
+
+- A patient who signed up on the website is added here the first time they book, or open their appointments,
+  reminders or reminder settings. Without it they would get `PATIENT_NOT_FOUND`.
+- The doctors come from the team's `doctors` table, read again every 10 minutes and whenever an unknown `doctor_id`
+  arrives. A doctor the admin adds can be booked as soon as the website asks for their slots. One who stops taking
+  bookings loses their free slots within 10 minutes (booked visits stay), and gets them back the same way.
+- Without `TEAM_SCHEMA`, or if the team's tables can't be read, the demo patients and doctors are used.
 
 **The team's Docker stack** (`../docker-compose.yml`) already runs it as `mazen-service`: the gateway has
 `MAZEN_SERVICE_URL=http://mazen-service:8100`, and the service shares the team's database with
 `DATABASE_SCHEMA=mazen`, so its tables (appointments, doctors, ...) live in their own schema and never meet the team's
-tables of the same name. It creates and fills that schema on its first start. From the repository root:
+tables of the same name. It creates and fills that schema on its first start, and reads the team's patients and
+doctors with `TEAM_SCHEMA=public`. From the repository root:
 
 ```bash
 docker compose up -d --build postgres gateway mazen-service
@@ -183,7 +211,9 @@ Ports 5432 and 8100 are the same as this folder's stack, so stop one before star
 
 **In the cloud** (Render and Neon), one more web service from `mazen/Dockerfile`, with:
 
-- `DATABASE_URL` (the Neon database), `DATABASE_SCHEMA=mazen`
+- `DATABASE_URL`: Neon's **direct** connection string, whose host has no `-pooler`. The pooled one can't keep the
+  schema setting, so the service refuses to start on it and says why.
+- `DATABASE_SCHEMA=mazen` and `TEAM_SCHEMA=public`
 - `MEDASSIST_KEY` (any long secret), `GATEWAY_URL` (the gateway's address) and `GATEWAY_KEY` (its key)
 
 Then on the gateway set `MAZEN_SERVICE_URL` to the service's address and `MAZEN_SERVICE_KEY` to its
@@ -200,7 +230,7 @@ These are built in a reasonable way, but the contract doesn't decide them. Each 
 | 1 | How does a doctor's approval (5.4) change M13's `approval_status`? | Karim | An extra endpoint `/followups-approval`, which both the team gateway's and the stub's `/api/approvals` call (one decision per summary). Karim's real approval gate should do the same |
 | 2 | If the AI is down in M12, should the answer be 503 (contract) or 200? A retry gets `FOLLOWUP_ALREADY_ANSWERED` | Mahmoud | 503, answers and flag saved, summary added later by a job. The check-in page then asks M11: an answered check-in gets the thank-you instead of "Submission Failed" |
 | 3 | The shape of the doctor alert, and whether "same" counts as "symptoms persist" | Karim | "same" is flagged; the flagged M13 item is the alert |
-| 4 | Where patients, medications and visit ids come from | Mahmoud | Local stand-in tables; `visit_0001` made from `apt_0001` |
+| 4 | ~~Where patients and doctors come from~~ **Decided 2026-12-04: the team's tables.** Medications and visit ids are still open | Mahmoud | With `TEAM_SCHEMA`, patients and doctors come from the team's tables (see "With the team's gateway"). Medications use a local stand-in table; `visit_0001` is made from `apt_0001` |
 | 5 | Push or email for reminders | Team | None: `sent` reminders show in M9 and on the page's simulated lock screen |
 | 6 | Which header the gateway expects for `/api/llm`, `/api/tts`, `/api/audit` | Mahmoud | `X-MedAssist-Key` with `GATEWAY_KEY` |
 | 7 | ~~The page doesn't send `doctor_id` to M13~~ **Fixed 2026-12-03.** | Mahmoud | The page sends the logged-in doctor's id, and all its M7–M13 calls use the contract's addresses, like Mahmoud's gateway |
@@ -232,10 +262,11 @@ These are built in a reasonable way, but the contract doesn't decide them. Each 
 - [x] AI output is parsed and checked against its schema; one retry, then a safe fallback
 - [x] Audit records for bookings, cancellations, reschedules and answers; AI calls are audited by the gateway
 - [x] Only synthetic data; no keys committed (`.env` is git-ignored)
-- [x] Tests for every endpoint including error cases (pytest, 236 tests), plus a Postman collection
+- [x] Tests for every endpoint including error cases (pytest, 247 tests), plus a Postman collection
 - [x] AI drafts are labelled `draft` until a doctor approves them
 - [x] Setup and demo steps documented (this file)
 - [x] AI evaluation against a real model (Groq `openai/gpt-oss-120b`): `evals/results.md`
-- [ ] Reviewed by at least one teammate
+- [x] Reviewed by at least one teammate: Mahmoud's `../MAZEN_INTEGRATION_REVIEW.md` (its items for this service are
+  fixed)
 - [ ] Tested together with the other modules (needs their services)
 - [ ] The ⚠ open questions answered by the team
