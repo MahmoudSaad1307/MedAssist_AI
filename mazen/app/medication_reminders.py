@@ -3,8 +3,9 @@
     M9   POST /reminders-list   a patient's reminders (appointment, medication and follow-up)
     M10  POST /reminders-ack    the patient answers: taken, snooze, dismiss or confirm
 
-    generate_medication_reminders()  job: a reminder per medication at each of the patient's chosen times
-    send_due_reminders()             job: due reminders become 'sent', so they show up for the patient
+    reminders_due_now()              job, every minute on the minute: the two below, in this order
+    generate_medication_reminders()  a reminder per medication at each of the patient's chosen times
+    send_due_reminders()             due reminders become 'sent', so they show up for the patient
 """
 
 import logging
@@ -61,6 +62,7 @@ class Audio(BaseModel):
 class Reminder(BaseModel):
     reminder_id: str
     type: ReminderType
+    source_id: str | None  # contract 0.3: the check-in or appointment it is about, None for medication
     format: ReminderFormat
     scheduled_at: str
     status: ReminderStatus
@@ -179,3 +181,14 @@ def send_due_reminders(current_time: datetime | None = None) -> None:
     )
     for reminder in sent:
         log.info("Reminder %s sent", reminder["reminder_id"])  # ids only, never the reminder text
+
+
+def reminders_due_now(current_time: datetime | None = None) -> None:
+    """Every minute on the minute: create the medication reminders whose time has come, then send all that are due.
+
+    One job, in this order, so a dose at 04:01 is created and sent at 04:01. As two separate jobs, a reminder was
+    created at the first run after its time and only sent at the next one: up to 2 minutes late.
+    """
+    current_time = current_time or now()
+    generate_medication_reminders(current_time)
+    send_due_reminders(current_time)

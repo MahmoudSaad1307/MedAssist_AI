@@ -166,3 +166,24 @@ def test_approving_something_unknown_is_entity_not_found(page):
     response = review(page, "fu_9999", "approve")
     assert response.status_code == 404
     assert response.json()["code"] == "ENTITY_NOT_FOUND"
+
+
+def test_only_a_summary_can_be_reviewed(page, client):
+    followup_id = finish_visit(book(client))
+
+    # The patient hasn't answered: there is nothing to review.
+    response = review(page, followup_id, "approve")
+    assert response.status_code == 400
+    assert response.json()["code"] == "INVALID_INPUT"
+
+    # Answered while the AI was down: no summary to approve yet, but the doctor may write one.
+    stub.ai_switch["down"] = True
+    answer_checkin(client, followup_id)
+    stub.ai_switch["down"] = False
+    assert review(page, followup_id, "approve").json()["code"] == "INVALID_INPUT"
+    assert review(page, followup_id, "reject", reason="Nothing to read").json()["code"] == "INVALID_INPUT"
+    assert doctor_list(client)[0]["approval_status"] == "draft"
+
+    written = review(page, followup_id, "edit", edited_fields={"summary": "Patient says the pain continues at night."})
+    assert written.json()["review_status"] == "approved"
+    assert doctor_list(client)[0]["ai_summary"] == "Patient says the pain continues at night."

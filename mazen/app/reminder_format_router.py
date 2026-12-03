@@ -34,15 +34,16 @@ ACTIONS = {"appointment": ["confirm", "dismiss"], "medication": ["taken", "snooz
 TEMPLATES = {
     "appointment": {
         "en": ("Appointment reminder", "You have an appointment with {doctor_name} on {date} at {time}."),
-        "ar": ("تذكير بموعد", "لديك موعد مع {doctor_name} يوم {date} الساعة {time}."),
+        "ar": ("تذكير بموعد", "لديك موعد مع {doctor_name_ar} يوم {date} الساعة {time}."),
     },
     "medication": {
         "en": ("Time for your medication", "Take {medication_name} {dose}."),
         "ar": ("حان وقت دوائك", "تناول {medication_name} {dose}."),
     },
+    # Names the doctor and the visit, so the patient can tell several open check-ins apart.
     "followup": {
-        "en": ("How are you feeling?", "Your doctor would like a short check-in after your visit."),
-        "ar": ("كيف حالك؟", "يود طبيبك متابعة قصيرة بعد زيارتك."),
+        "en": ("How are you feeling?", "{doctor_name} would like a short check-in after your visit on {date}."),
+        "ar": ("كيف حالك؟", "يود {doctor_name_ar} متابعة قصيرة بعد زيارتك يوم {date}."),
     },
     # Still type "followup": the one extra reminder for a check-in nobody has answered yet (follow_up_automation.py).
     "followup_again": {
@@ -170,6 +171,9 @@ def reminder_response(row: dict) -> dict:
     return {
         "reminder_id": row["reminder_id"],
         "type": row["type"],
+        # Contract 0.3: the check-in (fu_...) or appointment (apt_...) it is about, so the page can open the check-in.
+        # Medication ids are this service's stand-ins, so they stay out of the contract.
+        "source_id": None if row["type"] == "medication" else row["source_id"],
         "format": row["format"],
         "scheduled_at": to_text(row["scheduled_at"]),
         "status": row["status"],

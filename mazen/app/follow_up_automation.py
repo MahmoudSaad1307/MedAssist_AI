@@ -514,16 +514,25 @@ def record_doctor_review(request: DoctorReview):
     The local gateway calls this for entity_type "followup_summary". Agree the real way with Mahmoud and Karim.
 
     M13 only knows "draft" and "approved", so a rejected summary stays "draft".
+    Only a summary can be reviewed: none before the patient answers, nor while the AI summary is missing (an "edit"
+    that writes the summary is the exception). That is 400 INVALID_INPUT, one of S4's errors.
     """
-    followup = db.query_one("SELECT approval_status FROM followups WHERE followup_id = %s", [request.followup_id])
+    followup = db.query_one(
+        "SELECT status, ai_summary, approval_status FROM followups WHERE followup_id = %s", [request.followup_id]
+    )
     if followup is None:
         raise AppError(404, "FOLLOWUP_NOT_FOUND", "Follow-up not found")
     if followup["approval_status"] == "approved":
         raise AppError(409, "ALREADY_REVIEWED", "Already reviewed")
 
+    edited = request.edited_fields or {}
+    new_summary = edited.get("summary") or edited.get("ai_summary")  # "edit" may correct the summary
+    if followup["status"] != "answered":
+        raise AppError(400, "INVALID_INPUT", "Invalid input", ["entity_id: the patient hasn't answered this check-in"])
+    if followup["ai_summary"] is None and not (request.decision == "edit" and new_summary):
+        raise AppError(400, "INVALID_INPUT", "Invalid input", ["entity_id: this check-in has no summary to review yet"])
+
     if request.decision != "reject":
-        edited = request.edited_fields or {}
-        new_summary = edited.get("summary") or edited.get("ai_summary")  # "edit" may correct the summary
         db.execute(
             "UPDATE followups SET approval_status = 'approved', ai_summary = COALESCE(%s, ai_summary) WHERE followup_id = %s",
             [new_summary, request.followup_id],
@@ -536,10 +545,15 @@ def record_doctor_review(request: DoctorReview):
 # ---------- Jobs ----------
 
 
-def create_followups(current_time: datetime | None = None) -> None:
+def create_followups(
+    current_time: datetime | None = None, only_appointment: str | None = None, remind_at: datetime | None = None
+) -> None:
     """Every few minutes: when a booked visit has ended, mark it completed and send a check-in.
 
     ⚠ Not in the contract: nothing else creates follow-ups. Old unanswered check-ins become 'expired'.
+    The demo script scripts/end_visit.py runs this at a pretend time just after one visit: only_appointment ends just
+    that visit (others keep their real end time), and remind_at sends its check-in reminder now, not at the pretend
+    time. Expiry never uses a pretend time later than now.
     """
     current_time = (current_time or now()).astimezone(EGYPT)
     closes_at = datetime.combine(current_time.date() + timedelta(days=CHECKIN_OPEN_DAYS), time(23, 59), EGYPT)
@@ -547,10 +561,11 @@ def create_followups(current_time: datetime | None = None) -> None:
     with db.transaction() as conn:
         finished_visits = conn.execute(
             """UPDATE appointments a SET status = 'completed'
-               FROM doctor_slots s
-               WHERE s.slot_id = a.slot_id AND a.status = 'booked' AND s.end_at <= %s
-               RETURNING a.appointment_id, a.patient_id, a.doctor_id""",
-            [current_time],
+               FROM doctor_slots s JOIN doctors d ON d.doctor_id = s.doctor_id
+               WHERE s.slot_id = a.slot_id AND a.status = 'booked' AND s.end_at <= %(time)s
+                 AND (%(only)s::text IS NULL OR a.appointment_id = %(only)s)
+               RETURNING a.appointment_id, a.patient_id, a.doctor_id, s.start_at, d.doctor_name, d.doctor_name_ar""",
+            {"time": current_time, "only": only_appointment},
         ).fetchall()
 
         for visit in finished_visits:
@@ -564,12 +579,19 @@ def create_followups(current_time: datetime | None = None) -> None:
                 [visit["patient_id"], visit["doctor_id"], visit["appointment_id"], visit_id, closes_at],
             ).fetchone()
             if followup:
-                build_reminder(conn, visit["patient_id"], "followup", followup["followup_id"], current_time, {})
+                visit_details = {
+                    "doctor_name": visit["doctor_name"],
+                    "doctor_name_ar": visit["doctor_name_ar"] or visit["doctor_name"],
+                    "date": day_text(visit["start_at"]),
+                }
+                build_reminder(
+                    conn, visit["patient_id"], "followup", followup["followup_id"], remind_at or current_time, visit_details
+                )
                 log.info("Follow-up %s created for visit %s", followup["followup_id"], visit_id)
 
         conn.execute(
             "UPDATE followups SET status = 'expired' WHERE status = 'pending' AND expires_at < %s",
-            [current_time],
+            [min(current_time, now())],
         )
         close_finished_checkin_reminders(conn)
 

@@ -167,7 +167,7 @@ def can_be_changed(appointment: dict) -> bool:
 
 def find_slot(slot_id: str) -> dict:
     slot = db.query_one(
-        """SELECT s.slot_id, s.doctor_id, d.doctor_name, s.start_at, s.end_at
+        """SELECT s.slot_id, s.doctor_id, d.doctor_name, d.doctor_name_ar, s.start_at, s.end_at
            FROM doctor_slots s JOIN doctors d ON d.doctor_id = s.doctor_id
            WHERE s.slot_id = %s""",
         [slot_id],
@@ -197,7 +197,12 @@ def schedule_visit_reminder(conn: Connection, appointment_id: str, patient_id: s
         "appointment",
         appointment_id,
         slot["start_at"] - REMINDER_BEFORE_VISIT,
-        {"doctor_name": slot["doctor_name"], "date": day_text(slot["start_at"]), "time": clock_text(slot["start_at"])},
+        {
+            "doctor_name": slot["doctor_name"],
+            "doctor_name_ar": slot["doctor_name_ar"] or slot["doctor_name"],  # Arabic reminders name the doctor in Arabic
+            "date": day_text(slot["start_at"]),
+            "time": clock_text(slot["start_at"]),
+        },
     )
 
 

@@ -12,6 +12,7 @@ from app.follow_up_automation import (
     remind_unanswered_checkins,
     retry_missing_summaries,
 )
+from app.timeutil import now
 from gateway_stub import main as stub
 from tests.helpers import (
     answer_checkin,
@@ -437,6 +438,33 @@ def test_answering_a_checkin_closes_its_reminder(client):
     [closed] = followup_reminders(client)
     assert closed["status"] == "acknowledged"
     assert closed["actions"] == []  # no buttons once it needs no answer
+
+
+def test_ending_one_visit_early_leaves_the_others_and_reminds_now(client):
+    """scripts/end_visit: only the named visit ends, and its check-in reminder is due now, not at the pretend time."""
+    early = book(client, slot=free_slot(client, index=0))
+    named = book(client, slot=free_slot(client, index=0))  # the next free slot, after the first one
+    pretend = max(datetime.fromisoformat(early["end"]), datetime.fromisoformat(named["end"])) + timedelta(minutes=1)
+
+    create_followups(current_time=pretend, only_appointment=named["appointment_id"], remind_at=now())
+
+    rows = db.query(
+        "SELECT appointment_id, status FROM appointments WHERE appointment_id = ANY(%s)",
+        [[early["appointment_id"], named["appointment_id"]]],
+    )
+    statuses = {row["appointment_id"]: row["status"] for row in rows}
+    assert statuses == {early["appointment_id"]: "booked", named["appointment_id"]: "completed"}
+    [reminder] = followup_reminders(client)
+    assert datetime.fromisoformat(reminder["scheduled_at"]) <= now()
+
+
+def test_a_pretend_time_never_expires_checkins_early(client):
+    followup_id = finish_visit(book(client))
+    db.execute("UPDATE followups SET expires_at = now() + interval '1 hour' WHERE followup_id = %s", [followup_id])
+
+    create_followups(current_time=now() + timedelta(days=2))  # as scripts/end_visit does for a later visit
+
+    assert db.query_one("SELECT status FROM followups WHERE followup_id = %s", [followup_id])["status"] == "pending"
 
 
 def test_an_expired_checkins_reminder_closes_as_dismissed(client):

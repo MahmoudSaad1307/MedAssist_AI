@@ -5,13 +5,13 @@ from datetime import datetime, timedelta
 import pytest
 
 from app import db, gateway
-from app.medication_reminders import generate_medication_reminders, send_due_reminders
+from app.medication_reminders import generate_medication_reminders, reminders_due_now, send_due_reminders
 from app.reminder_format_router import build_reminder, fill_missing_audio
 from app.timeutil import EGYPT, now
 from tests.helpers import book, finish_visit, reminders_of, set_preferences
 
 REMINDER_FIELDS = {
-    "reminder_id", "type", "format", "scheduled_at", "status", "lock_screen_text",
+    "reminder_id", "type", "source_id", "format", "scheduled_at", "status", "lock_screen_text",
     "title", "body_text", "icon", "audio", "actions",
 }
 
@@ -83,6 +83,20 @@ def test_text_reminder_has_no_audio(client):
     assert reminder["lock_screen_text"] == "You have a reminder in MedAssist"
 
 
+def test_each_reminder_says_what_it_is_about(client):
+    """Contract 0.3: source_id is the check-in for a follow-up reminder and the appointment for an appointment one."""
+    set_preferences(client, times=["08:00"])
+    appointment = book(client)
+    followup_id = finish_visit(appointment)
+    medication_reminder_at(8, 0)
+
+    about = {(reminder["type"], reminder["source_id"]) for reminder in reminders_of(client)}
+    assert ("appointment", appointment["appointment_id"]) in about
+    assert ("followup", followup_id) in about
+    # Medication ids are this service's stand-ins, so they stay out of the contract.
+    assert {source for kind, source in about if kind == "medication"} == {None}
+
+
 def test_audio_reminder_always_has_a_transcript(client):
     set_preferences(client, format="audio", language="ar")
     book(client)
@@ -96,11 +110,23 @@ def test_audio_reminder_always_has_a_transcript(client):
 
 def test_transcript_has_no_stray_full_stop_after_a_question(client):
     set_preferences(client, format="audio")
-    finish_visit(book(client))
+    appointment = book(client)
+    finish_visit(appointment)
     [checkin_reminder] = [r for r in reminders_of(client) if r["type"] == "followup"]
+    visit_day = appointment["start"][:10]
     assert checkin_reminder["audio"]["transcript"] == (
-        "How are you feeling? Your doctor would like a short check-in after your visit."
+        f"How are you feeling? Dr. Tarek Mansour would like a short check-in after your visit on {visit_day}."
     )
+
+
+def test_arabic_reminders_name_the_doctor_in_arabic(client):
+    set_preferences(client, language="ar")
+    appointment = book(client)
+    finish_visit(appointment)
+    visit_day = appointment["start"][:10]
+    body = {reminder["type"]: reminder["body_text"] for reminder in reminders_of(client)}
+    assert body["appointment"].startswith("لديك موعد مع د. طارق منصور يوم")
+    assert body["followup"] == f"يود د. طارق منصور متابعة قصيرة بعد زيارتك يوم {visit_day}."
 
 
 def test_format_is_fixed_when_the_reminder_is_created(client):
@@ -235,6 +261,16 @@ def test_medication_reminder_is_created_at_the_patients_time(client):
     assert reminder["icon"] == "pill"
     assert reminder["actions"] == ["taken", "snooze"]
     assert reminder["body_text"] == "Take Demo-Drug 10 mg with water."
+    assert datetime.fromisoformat(reminder["scheduled_at"]) == moment
+
+
+def test_the_minute_job_sends_a_dose_at_its_own_minute(client):
+    """Created and sent in the same run, so a dose at 08:00 is sent at 08:00 (it used to wait for the next run)."""
+    set_preferences(client, times=["08:00"])
+    moment = datetime.combine(now().date(), datetime.min.time(), EGYPT).replace(hour=8)
+    reminders_due_now(current_time=moment)
+    [reminder] = reminders_of(client)
+    assert reminder["status"] == "sent"
     assert datetime.fromisoformat(reminder["scheduled_at"]) == moment
 
 
