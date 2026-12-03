@@ -3,7 +3,7 @@
 from datetime import timedelta
 
 from app import db
-from app.doctors import DEMO_DOCTORS, SPECIALTIES, sync_demo_doctors
+from app.doctors import DEMO_DOCTORS, SPECIALTIES, sync_doctors
 from app.seed import add_future_slots
 from app.timeutil import now
 from tests.helpers import tomorrow
@@ -50,7 +50,7 @@ def test_a_doctor_not_in_the_list_stops_taking_bookings_but_keeps_past_visits(cl
             [soon - timedelta(hours=24)],
         )
 
-        sync_demo_doctors()
+        sync_doctors()
         add_future_slots()
 
         assert db.query_one("SELECT accepting_bookings FROM doctors WHERE doctor_id = 'doc_old'")["accepting_bookings"] is False

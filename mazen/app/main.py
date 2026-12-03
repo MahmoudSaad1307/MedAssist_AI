@@ -18,7 +18,7 @@ from app import (
     reminder_format_router,
 )
 from app.config import settings
-from app.doctors import sync_demo_doctors
+from app.doctors import sync_doctors
 from app.errors import AppError, add_error_handlers
 from app.jobs import start_jobs
 from app.seed import add_future_slots
@@ -35,10 +35,12 @@ def check_key(x_medassist_key: str | None = Header(default=None)) -> None:
 
 @asynccontextmanager
 async def lifespan(app: FastAPI):
+    db.check_database_url(settings.database_url, settings.database_schema)
     db.ensure_schema(settings.database_url, settings.database_schema)  # shared database: its own schema, once
     db.migrate(settings.database_url, settings.database_schema)  # table changes this database hasn't had yet
     db.open_pool()
-    sync_demo_doctors()
+    db.verify_schema(settings.database_schema)
+    sync_doctors()
     add_future_slots()
     scheduler = start_jobs() if settings.run_jobs else None
     yield

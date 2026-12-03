@@ -85,3 +85,22 @@ def test_table_changes_are_applied_once_in_order_and_all_or_nothing(client, tmp_
 def test_the_service_applies_its_table_changes_when_it_starts(client):
     with psycopg.connect(os.environ["DATABASE_URL"]) as conn:
         assert conn.execute("SELECT to_regclass('schema_migrations') IS NOT NULL").fetchone()[0]
+
+
+# ---------- The database address ----------
+
+
+def test_neons_pooled_address_is_refused_with_a_clear_reason():
+    pooled = "postgresql://user:secret@ep-quiet-sky-123456-pooler.eu-central-1.aws.neon.tech/neondb?sslmode=require"
+    direct = "postgresql://user:secret@ep-quiet-sky-123456.eu-central-1.aws.neon.tech/neondb?sslmode=require"
+    with pytest.raises(RuntimeError, match="without -pooler"):
+        db.check_database_url(pooled, "mazen")
+    db.check_database_url(direct, "mazen")  # the direct address is fine
+    db.check_database_url(pooled, "")  # and without a schema the pooled one is too
+
+
+def test_connections_must_really_work_in_the_schema(client):
+    db.verify_schema("")  # nothing to check
+    db.verify_schema("public")  # the test database's connections work in public
+    with pytest.raises(RuntimeError, match="not 'mazen'"):
+        db.verify_schema("mazen")
