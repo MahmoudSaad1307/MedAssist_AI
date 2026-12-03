@@ -21,11 +21,11 @@ Tested with: pytest (tests/test_intent.py) + Postman; all cases in 6.2 and 6.3
 
 **Known limits:** The AI never books. `summary_text` is written by our code, not by the AI. A `doctor_id` the AI makes up is dropped. The AI only gets the text, today's date, the doctor list (English and Arabic names) and the specialty list.
 
-**What M1 understands, using only the contract's fields** (prompt `intent_v5`):
+**What M1 understands, using only the contract's fields** (prompt `intent_v6`):
 
 | The patient writes | intent | summary_text |
 |---|---|---|
-| "next week" / "الأسبوع الجاي" | Monday to Sunday of next week, as in the contract's example (our code picks these dates; the model sometimes counted an Egyptian Saturday-to-Friday week) | "Mon 9 Nov to Sun 15 Nov, any time" |
+| "next week" / "الأسبوع الجاي" | Saturday to Friday of next week: the week starts on Saturday, as in Egypt (our code picks these dates; on a Friday, next week starts tomorrow) | "Sat 7 Nov to Fri 13 Nov, any time" |
 | "as soon as possible" / "أقرب موعد" | today to 6 days later (our code picks these dates), `any` | "As soon as possible: Wed 4 Nov to Tue 10 Nov, any time" |
 | "at 10 pm" / "الساعة 10 بالليل" (a time, no day) | the next 7 days starting tomorrow, `evening` | "Any day: Thu 5 Nov to Wed 11 Nov, evening, around 22:00" (the booking page reads "Any day:" / "أي يوم:" and asks which day) |
 | "tomorrow at 4pm" / "بكرا الساعة ٤ العصر" | the day, and the part of the day of that time (`afternoon`) | "Thu 5 Nov, afternoon, around 16:00" |
@@ -33,6 +33,10 @@ Tested with: pytest (tests/test_intent.py) + Postman; all cases in 6.2 and 6.3
 | "with Dr. Mona" (no such doctor) | `doctor_id: null` | "…. We couldn't find the doctor you named, so all doctors are shown." |
 | "a cardiologist" / "دكتور أطفال" | `specialty: "Cardiology"` (the clinic's name), `doctor_id: null` | "…, Cardiology" |
 | "a dermatologist" (nobody here) | `specialty: null` | "…. We don't have a doctor for the specialty you asked for, so all doctors are shown." |
+
+⚠ The contract's M1 example ("next week in the morning", asked on Wed 4 Nov) shows Mon 9 to Sun 15 Nov. Since
+2026-12-03 M1 answers Sat 7 to Fri 13 Nov for it: the same fields with the same meaning (the dates the patient meant),
+with the week starting on Saturday.
 
 A specialty is never chosen from symptoms ("chest pain" gives no specialty). The contract keeps `doctor_id` for a doctor
 the patient named, so for a specialty the **page** picks the doctor (the booking page uses the clinic's doctor list).
@@ -56,13 +60,13 @@ Sample response (200):
 {
   "intent": {
     "action": "book",
-    "date_from": "2026-11-16",
-    "date_to": "2026-11-22",
+    "date_from": "2026-11-14",
+    "date_to": "2026-11-20",
     "time_of_day": "morning",
     "doctor_id": null,
     "specialty": null
   },
-  "summary_text": "Mon 16 Nov to Sun 22 Nov, morning",
+  "summary_text": "Sat 14 Nov to Fri 20 Nov, morning",
   "confidence": 0.9
 }
 ```
@@ -75,15 +79,26 @@ with the answer added after a label ("I want to book at 10 pm. Visit day: Sunday
 
 | M1's answer | The page asks |
 |---|---|
-| 422 `INTENT_NOT_UNDERSTOOD` (no day and no time) | "When would you like to come?", again until the answer has a day or a time |
+| 422 `INTENT_NOT_UNDERSTOOD` (no day and no time) | "When would you like to come?" (Tomorrow morning / Next week / As soon as possible) |
 | `summary_text` starts with "Any day:" / "أي يوم:" (a time, no day) | "Which day would you like to come?" (Tomorrow / Next week / Any day is fine) |
 | `time_of_day: "any"` (no time, or any time is fine) | "What time of day suits you?" (Morning / Afternoon / Evening / Any time is fine) |
 | `doctor_id` and `specialty` both `null` (no doctor or specialty, or one we don't have) | "Which doctor or specialty would you like?" (the clinic's five specialties / Any doctor is fine), unless the booking link already chose a doctor (`?doctor=`) |
 
-They come in that order, one at a time. The day, the time and the doctor are each asked once, and "Any … is fine"
-keeps M1's last answer without asking it again. Then step 2 shows the result as before. Requests and answers are only
-`text`, so the contract stays the same. Code: `src/features/appointments/models/booking-chat.ts` and
-`components/BookingChat.tsx`.
+They come in that order, one at a time, and each reply first says back what M1 understood ("Got it, Sunday 6
+December."), from the contract's fields and the summary's "As soon as possible:" / "Any day:" starts. Every answer is
+handled the same way, whatever the question:
+
+- **It has what was asked** (M1's new answer fills it): go on to the next question. An answer to another question
+  ("tomorrow" to the time question) is kept too, and the open question is asked again without an apology.
+- **No preference** ("not sure", "whatever", "مش عارف", "Any … is fine"): the question is settled without asking M1
+  again. Before M1 understood anything, it means the earliest free times: M1 reads "When: As soon as possible", and the
+  day and time aren't asked. "Any time", "any doctor" or "whenever" anywhere, even in the first message, settle that
+  question too. These phrases are a word list in English and Arabic, on the page.
+- **Nothing in it for the question** ("potato", or a doctor we don't have): the answer is quoted and the same question
+  asked again, in other words the second time. It isn't added to the request M1 reads.
+
+Then step 2 shows the result as before. Requests and answers are only `text`, so the contract stays the same. Code:
+`src/features/appointments/models/booking-chat.ts` and `components/BookingChat.tsx`.
 
 **Typed or spoken.** Under the request box, "Speak instead of typing" lets the patient say the request: the browser
 turns the voice into text and adds it to the box (still within 300 characters), where the patient can correct it
@@ -271,6 +286,10 @@ Tested with: pytest (tests/test_appointments.py) + Postman; all cases in 6.2 and
 ```
 
 **Known limits:** A cancelled appointment is APPOINTMENT_NOT_EDITABLE (M6 has no ALREADY_CANCELLED). Moving to another doctor's slot changes `doctor_id`. Moving to a slot that has already started is refused like in M3 (400 `INVALID_INPUT`).
+A visit only moves later (decided 2026-12-03): a slot that doesn't start after the visit, its own included, is refused
+the same way, details `["new_slot_id: the new time must be later than the visit"]` (the contract has no other code for
+it). The booking page asks for the new time like booking step 1 (typed or spoken, with the same follow-up questions)
+and offers only the same doctor's free times after the visit, never one when the patient has another booked visit.
 
 Sample request:
 
@@ -389,6 +408,10 @@ Tested with: pytest (tests/test_reminders.py) + Postman; all cases in 6.2 and 6.
 ```
 
 **Known limits:** Newest first; `total` is the number of items returned. Reminders that aren't audio have `audio: {url: null, transcript: null}`. `actions` is empty once the patient answered.
+A check-in's reminder closes when the check-in needs no answer (2026-12-03): answering it (M12) makes the reminder
+`acknowledged`, and when the check-in expires the job makes it `dismissed` (M9 has no "expired" status). The reminders
+page asks for 50 reminders and shows them in tabs by status: Active (`sent`, `snoozed`), Upcoming (`pending`, without
+buttons) and History (`acknowledged`, `dismissed`).
 
 Sample request:
 
