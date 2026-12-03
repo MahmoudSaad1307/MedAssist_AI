@@ -103,3 +103,51 @@ def test_without_team_schema_nothing_is_read_from_the_team(client, team_tables, 
 def test_the_booking_ai_also_hears_of_specialties_only_team_doctors_have():
     doctors = [{"specialty": "Dermatology"}, {"specialty": "Cardiology"}, {"specialty": "Internal Medicine"}]
     assert offered_specialties(doctors) == ["Internal Medicine", "Cardiology", "Dermatology"]
+
+
+def test_team_sql_error_raises_503_instead_of_masking_as_patient_not_found(monkeypatch):
+    from app import team
+    from app.errors import AppError
+
+    monkeypatch.setattr(settings, "team_schema", "public")
+    monkeypatch.setattr(db, "query_one", lambda *_a, **_kw: (_ for _ in ()).throw(psycopg.OperationalError("boom")))
+    with pytest.raises(AppError) as exc:
+        import_patient("pat_900")
+    assert exc.value.status == 503
+    assert exc.value.code == "INTERNAL_ERROR"
+
+
+def test_gateway_fallback_imports_patient_without_team_schema(monkeypatch):
+    import httpx
+    from app import gateway, team
+    from app.errors import AppError
+
+    saved: list[tuple[str, str]] = []
+    monkeypatch.setattr(settings, "team_schema", "")
+    monkeypatch.setattr(settings, "gateway_url", "http://gateway")
+    monkeypatch.setattr(team, "_upsert_local_patient", lambda pid, name: saved.append((pid, name)))
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        if request.url.path == "/api/patients/pat_new":
+            return httpx.Response(200, json={"patient_id": "pat_new", "full_name": "Mazen"})
+        if request.url.path == "/api/patients/pat_missing":
+            return httpx.Response(404, json={"code": "PATIENT_NOT_FOUND", "error": "Patient not found"})
+        return httpx.Response(500, json={"code": "INTERNAL_ERROR", "error": "boom"})
+
+    monkeypatch.setattr(gateway, "http", httpx.Client(transport=httpx.MockTransport(handler), base_url="http://gateway"))
+
+    assert import_patient("pat_new") is True
+    assert saved == [("pat_new", "Mazen")]
+    assert import_patient("pat_missing") is False
+
+    with pytest.raises(AppError) as exc:
+        import_patient("pat_err")
+    assert exc.value.status == 503
+
+    def down(_request: httpx.Request) -> httpx.Response:
+        raise httpx.ConnectError("unreachable")
+
+    monkeypatch.setattr(gateway, "http", httpx.Client(transport=httpx.MockTransport(down), base_url="http://gateway"))
+    with pytest.raises(AppError) as exc2:
+        import_patient("pat_new")
+    assert exc2.value.status == 503

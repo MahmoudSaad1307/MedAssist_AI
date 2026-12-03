@@ -11,8 +11,9 @@ import logging
 import psycopg
 from psycopg import sql
 
-from app import db
+from app import db, gateway
 from app.config import settings
+from app.errors import AppError
 
 log = logging.getLogger(__name__)
 
@@ -21,28 +22,43 @@ def _team(table: str) -> sql.Composed:
     return sql.SQL("{}.{}").format(sql.Identifier(settings.team_schema), sql.Identifier(table))
 
 
+def _upsert_local_patient(patient_id: str, full_name: str) -> None:
+    with db.transaction() as conn:
+        conn.execute(
+            """INSERT INTO patients (patient_id, patient_name) VALUES (%s, %s)
+               ON CONFLICT (patient_id) DO UPDATE SET patient_name = EXCLUDED.patient_name""",
+            [patient_id, full_name],
+        )
+
+
 def import_patient(patient_id: str) -> bool:
-    """Copy one patient from the team's table. Returns whether the team knows them."""
-    if not settings.team_schema:
-        return False
-    try:
-        with db.transaction() as conn:
-            row = conn.execute(
+    """Copy one patient from the team's table or gateway. Returns whether the team knows them.
+
+    Infrastructure errors (SQL or gateway unavailability) raise 503 so they are never masked as
+    404 PATIENT_NOT_FOUND.
+    """
+    if settings.team_schema:
+        try:
+            row = db.query_one(
                 sql.SQL("SELECT patient_id, full_name FROM {} WHERE patient_id = %s").format(_team("patients")),
                 [patient_id],
-            ).fetchone()
-            if row is None:
-                return False
-            conn.execute(
-                """INSERT INTO patients (patient_id, patient_name) VALUES (%s, %s)
-                   ON CONFLICT (patient_id) DO UPDATE SET patient_name = EXCLUDED.patient_name""",
-                [row["patient_id"], row["full_name"]],
             )
-    except psycopg.Error:
-        log.exception("Could not read the team's patients table")
-        return False
-    log.info("Patient %s copied from the team's records", patient_id)  # ids only
-    return True
+        except psycopg.Error:
+            log.exception("Could not read the team's patients table")
+            raise AppError(503, "INTERNAL_ERROR", "Patient directory is unavailable") from None
+        if row is not None:
+            _upsert_local_patient(row["patient_id"], row["full_name"])
+            log.info("Patient %s copied from the team's records", patient_id)  # ids only
+            return True
+
+    if settings.gateway_url:
+        remote = gateway.get_patient(patient_id)
+        if remote is not None:
+            _upsert_local_patient(remote["patient_id"], remote["full_name"])
+            log.info("Patient %s copied from the gateway", patient_id)  # ids only
+            return True
+
+    return False
 
 
 def team_doctors() -> list[dict] | None:

@@ -1,13 +1,15 @@
 """The only code that talks to the gateway (api-contract.md Part 5).
 
-    llm()    POST /api/llm    every AI call. The gateway writes the audit record for these itself.
-    tts()    POST /api/tts    text to speech for audio reminders
-    audit()  POST /api/audit  important actions that are not AI: bookings, cancellations, ...
+    llm()          POST /api/llm              every AI call. The gateway writes the audit record for these itself.
+    tts()          POST /api/tts              text to speech for audio reminders
+    audit()        POST /api/audit            important actions that are not AI: bookings, cancellations, ...
+    get_patient()  GET  /api/patients/{id}    look up a patient when TEAM_SCHEMA is unavailable
 
 Locally GATEWAY_URL points at gateway_stub; later it points at the real gateway. Nothing else changes.
 """
 
 import logging
+from urllib.parse import quote
 
 import httpx
 
@@ -113,3 +115,31 @@ def audit(actor: str, action: str, workflow_id: str, entity_type: str, entity_id
         http.post("/api/audit", json=record).raise_for_status()
     except httpx.HTTPError:
         log.error("Audit record failed: %s on %s %s", action, entity_type, entity_id)
+
+
+def get_patient(patient_id: str) -> dict | None:
+    """Look up a patient in the gateway when the team's table isn't shared directly.
+
+    Returns the gateway's patient dict, or None when the gateway answers 404.
+    Transport errors and non-404 failures raise 503 so an outage is never mistaken for an unknown patient.
+    """
+    try:
+        response = http.get(f"/api/patients/{quote(patient_id, safe='')}")
+    except httpx.TransportError as exc:
+        log.warning("Gateway patient lookup failed to connect (%s)", type(exc).__name__)
+        raise AppError(503, "INTERNAL_ERROR", "Patient directory is unavailable") from None
+    if response.status_code == 200:
+        data = response.json()
+        if isinstance(data, dict) and data.get("patient_id") and data.get("full_name"):
+            return data
+        log.error("Gateway returned unexpected patient payload for %s", patient_id)
+        raise AppError(503, "INTERNAL_ERROR", "Patient directory is unavailable")
+    if response.status_code == 404:
+        return None
+    log.error(
+        "Gateway refused patient lookup for %s with status %s (%s)",
+        patient_id,
+        response.status_code,
+        _gateway_error_detail(response),
+    )
+    raise AppError(503, "INTERNAL_ERROR", "Patient directory is unavailable")

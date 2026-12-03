@@ -99,6 +99,13 @@ def test_neons_pooled_address_is_refused_with_a_clear_reason():
     db.check_database_url(pooled, "")  # and without a schema the pooled one is too
 
 
+def test_shared_schema_requires_team_schema():
+    with pytest.raises(RuntimeError, match="TEAM_SCHEMA"):
+        db.check_team_schema("mazen", "")
+    db.check_team_schema("mazen", "public")
+    db.check_team_schema("", "")
+
+
 def test_connections_must_really_work_in_the_schema(client):
     db.verify_schema("")  # nothing to check
     db.verify_schema("public")  # the test database's connections work in public

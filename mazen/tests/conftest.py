@@ -77,3 +77,4 @@ def fresh_data(client):
         conn.execute("TRUNCATE followup_answers, followups, reminders, appointments, patient_preferences")
     stub.ai_switch["down"] = False
     stub.AUDIT_LOG.clear()
+    stub.PATIENTS.clear()

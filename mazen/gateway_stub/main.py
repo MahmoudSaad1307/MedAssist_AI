@@ -64,6 +64,7 @@ app.add_middleware(
 )
 
 AUDIT_LOG: list[dict] = []
+PATIENTS: dict[str, dict] = {}
 ai_switch = {"down": False}  # POST /stub/ai-down {"down": true} to test what happens when the AI is down
 
 
@@ -423,6 +424,14 @@ def page_reschedule(appointment_id: str, body: dict | None = Body(default=None))
 
 # M7–M13 use the contract's addresses (api-contract.md, gateway table), like Mahmoud's gateway: an id in the address is
 # added to what the service receives.
+
+
+@app.get("/api/patients/{patient_id}")
+def get_patient(patient_id: str):
+    patient = PATIENTS.get(patient_id)
+    if patient is None:
+        raise AppError(404, "PATIENT_NOT_FOUND", "Patient not found")
+    return patient
 
 
 @app.get("/api/patients/{patient_id}/preferences")  # M7

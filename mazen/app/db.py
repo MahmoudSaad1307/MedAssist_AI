@@ -46,6 +46,15 @@ def check_database_url(database_url: str, schema: str) -> None:
         )
 
 
+def check_team_schema(database_schema: str, team_schema: str) -> None:
+    """Refuse a shared-database start-up without TEAM_SCHEMA, so signed-up patients never silently 404."""
+    if database_schema and not team_schema:
+        raise RuntimeError(
+            "DATABASE_SCHEMA is set without TEAM_SCHEMA: when sharing the team's database (for example "
+            "DATABASE_SCHEMA=mazen), set TEAM_SCHEMA=public so signed-up patients and clinic doctors are visible."
+        )
+
+
 def verify_schema(schema: str) -> None:
     """With DATABASE_SCHEMA, make sure the connections really work in it, or a table name could reach the team's."""
     if not schema:
