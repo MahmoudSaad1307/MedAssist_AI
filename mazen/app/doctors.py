@@ -1,11 +1,12 @@
 """The clinic's doctors and their specialties: the same ids, names and specialties as the team database
 (db/migrations/003_clinic_platform.sql) and the website's clinic pages. Synthetic demo data only.
 
-    sync_demo_doctors()   at start-up: writes DEMO_DOCTORS into this service's database, also one created earlier
+    sync_doctors()        at start-up and every 10 minutes: the team's doctors (TEAM_SCHEMA), or DEMO_DOCTORS
     bookable_doctors()    the doctors patients can book now (M1 gives this list to the AI, the slot job uses it)
 """
 
 from app import db
+from app.team import team_doctors
 
 # Every specialty a doctor here has: English name (what M1 sends in intent.specialty) -> Arabic name.
 SPECIALTIES = {
@@ -30,13 +31,15 @@ DEMO_DOCTORS = [
 ]
 
 
-def sync_demo_doctors() -> None:
-    """Make the doctors table match DEMO_DOCTORS.
+def sync_doctors() -> None:
+    """Make the doctors table match the clinic's doctors: the team's (TEAM_SCHEMA) when sharing the team's database,
+    so a doctor the admin adds can be booked, otherwise DEMO_DOCTORS.
 
-    sql/ only runs on a new database, so the new columns are added here too. A doctor who is not in the list
-    (doc_001 and doc_002 of the first demo data) stops taking bookings: their past appointments and follow-ups
-    stay, but their free slots are removed and the slot job adds no new ones.
+    sql/ only runs on a new database, so the new columns are added here too. A doctor who is not in the list, or who
+    the team marks as not accepting bookings, stops taking bookings: their past appointments and follow-ups stay,
+    but their free slots are removed and the slot job adds no new ones.
     """
+    doctors = team_doctors() or [dict(doctor, accepting_bookings=True) for doctor in DEMO_DOCTORS]
     with db.transaction() as conn:
         conn.execute(
             """ALTER TABLE doctors
@@ -46,15 +49,15 @@ def sync_demo_doctors() -> None:
         )
         conn.cursor().executemany(
             """INSERT INTO doctors (doctor_id, doctor_name, doctor_name_ar, specialty, accepting_bookings)
-               VALUES (%(doctor_id)s, %(doctor_name)s, %(doctor_name_ar)s, %(specialty)s, true)
+               VALUES (%(doctor_id)s, %(doctor_name)s, %(doctor_name_ar)s, %(specialty)s, %(accepting_bookings)s)
                ON CONFLICT (doctor_id) DO UPDATE
                SET doctor_name = EXCLUDED.doctor_name, doctor_name_ar = EXCLUDED.doctor_name_ar,
-                   specialty = EXCLUDED.specialty, accepting_bookings = true""",
-            DEMO_DOCTORS,
+                   specialty = EXCLUDED.specialty, accepting_bookings = EXCLUDED.accepting_bookings""",
+            doctors,
         )
         conn.execute(
             "UPDATE doctors SET accepting_bookings = false WHERE NOT (doctor_id = ANY(%s))",
-            [[doctor["doctor_id"] for doctor in DEMO_DOCTORS]],
+            [[doctor["doctor_id"] for doctor in doctors]],
         )
         conn.execute(
             """DELETE FROM doctor_slots s USING doctors d

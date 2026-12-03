@@ -18,6 +18,7 @@ os.environ["MEDASSIST_WEBHOOK_KEY"] = "dev_local_gateway_key_secret_123"
 from main import app  # noqa: E402
 from clients import mazen_client  # noqa: E402
 from repositories.store import reset_memory_store  # noqa: E402
+from core.auth_utils import create_access_token  # noqa: E402
 
 AUTH_HEADERS = {"X-MedAssist-Key": "dev_local_gateway_key_secret_123"}
 SERVICE = "http://mazen-service:8100"
@@ -167,3 +168,78 @@ def test_an_unknown_checkin_is_entity_not_found(monkeypatch):
     res = review(entity_id="fu_9999")
     assert res.status_code == 404
     assert res.json()["code"] == "ENTITY_NOT_FOUND"
+
+
+def test_a_rejection_does_not_lock_the_summary(monkeypatch):
+    """M13 has no "rejected": the summary stays a draft in the service, so the doctor can still approve it later."""
+    received = service_reviews(monkeypatch, 200, {"followup_id": "fu_0007", "approval_status": "draft"})
+    rejected = review("reject", reason="Misses the night pain")
+    assert rejected.status_code == 200
+    assert rejected.json()["review_status"] == "rejected"
+
+    approved = review()
+    assert approved.status_code == 200
+    assert approved.json()["review_status"] == "approved"
+    assert [body["json"]["decision"] for body in received] == ["reject", "approve"]
+    assert review().status_code == 409  # approved once: that is final
+
+
+def test_a_service_that_cannot_be_reached_records_nothing(monkeypatch):
+    def down(url, json=None, headers=None, timeout=None):
+        raise httpx.ConnectError("connection refused", request=httpx.Request("POST", url))
+
+    monkeypatch.setattr(httpx, "post", down)
+    res = review()
+    assert res.status_code == 503
+
+    service_reviews(monkeypatch, 200, {"followup_id": "fu_0007", "approval_status": "approved"})
+    assert review().status_code == 200  # nothing was left behind by the failed attempt
+
+
+# ---------- Whose data a signed-in user may touch ----------
+
+
+def signed_in(role, patient_id=None, doctor_id=None):
+    token = create_access_token({
+        "sub": f"usr_{role}", "email": f"{role}@example.local", "role": role, "full_name": "Test User",
+        "patient_id": patient_id, "doctor_id": doctor_id,
+    })
+    return {"Authorization": f"Bearer {token}"}
+
+
+def test_a_patient_may_only_use_their_own_patient_id(monkeypatch):
+    calls = service_answers(monkeypatch, lambda request: httpx.Response(200, json={"items": [], "total": 0}))
+    patient = signed_in("patient", patient_id="pat_007")
+
+    assert client.get("/api/reminders", params={"patient_id": "pat_007"}, headers=patient).status_code == 200
+    other = client.get("/api/reminders", params={"patient_id": "pat_001"}, headers=patient)
+    assert other.status_code == 403
+    assert other.json()["code"] == "FORBIDDEN"
+    booking = client.post("/api/appointments", json={"patient_id": "pat_001", "slot_id": "s", "reason_text": None},
+                          headers=patient)
+    assert booking.status_code == 403
+    assert client.put("/api/patients/pat_001/preferences", json={"format": "text", "times": ["09:00"],
+                      "language": "en"}, headers=patient).status_code == 403
+    assert client.get("/api/doctor/followups", params={"doctor_id": "doc_003"}, headers=patient).status_code == 403
+    assert len(calls) == 1  # only the allowed call reached the service
+
+
+def test_a_doctor_may_only_list_their_own_checkins(monkeypatch):
+    calls = service_answers(monkeypatch, lambda request: httpx.Response(200, json={"items": [], "total": 0}))
+    doctor = signed_in("doctor", doctor_id="doc_003")
+
+    assert client.get("/api/doctor/followups", params={"doctor_id": "doc_003"}, headers=doctor).status_code == 200
+    assert client.get("/api/doctor/followups", params={"doctor_id": "doc_004"}, headers=doctor).status_code == 403
+    assert client.get("/api/reminders", params={"patient_id": "pat_001"}, headers=doctor).status_code == 403
+    assert len(calls) == 1
+
+
+def test_the_admin_and_internal_service_calls_may_use_any(monkeypatch):
+    calls = service_answers(monkeypatch, lambda request: httpx.Response(200, json={"items": [], "total": 0}))
+    admin = signed_in("admin")
+
+    assert client.get("/api/appointments", params={"patient_id": "pat_001"}, headers=admin).status_code == 200
+    assert client.get("/api/doctor/followups", params={"doctor_id": "doc_004"}, headers=admin).status_code == 200
+    # The key alone, without a login: the website's demo logins and other services.
+    assert client.get("/api/reminders", params={"patient_id": "pat_001"}, headers=AUTH_HEADERS).status_code == 200
+    assert len(calls) == 3

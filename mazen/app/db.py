@@ -4,6 +4,7 @@ import logging
 from collections.abc import Iterator
 from contextlib import contextmanager
 from pathlib import Path
+from urllib.parse import urlparse
 
 import psycopg
 from psycopg import Connection, sql
@@ -29,6 +30,32 @@ pool = ConnectionPool(
     kwargs={"row_factory": dict_row, "autocommit": True, **schema_options(settings.database_schema)},
     open=False,
 )
+
+
+def check_database_url(database_url: str, schema: str) -> None:
+    """Stop at start-up, with a clear reason, when DATABASE_SCHEMA can't work with this address.
+
+    The schema is set when each connection opens (search_path). Neon's pooled address (a host with "-pooler") goes
+    through PgBouncer, which refuses that setting, so the service needs Neon's direct address.
+    """
+    host = urlparse(database_url).hostname or ""
+    if schema and "-pooler" in host:
+        raise RuntimeError(
+            "DATABASE_SCHEMA needs a direct database address: Neon's pooled one (-pooler) refuses the schema "
+            "setting. Use the connection string without -pooler."
+        )
+
+
+def verify_schema(schema: str) -> None:
+    """With DATABASE_SCHEMA, make sure the connections really work in it, or a table name could reach the team's."""
+    if not schema:
+        return
+    current = query_one("SELECT current_schema() AS name")
+    if current is None or current["name"] != schema:
+        raise RuntimeError(
+            f"Connections work in schema {current and current['name']!r}, not {schema!r}: the database address "
+            "must accept the search_path setting (Neon: the direct address, without -pooler)."
+        )
 
 
 def ensure_schema(database_url: str, schema: str) -> bool:

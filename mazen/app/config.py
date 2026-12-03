@@ -12,6 +12,9 @@ class Settings(BaseSettings):
     # database is shared (the team's), so every table lives in that Postgres schema and never meets the team's
     # tables of the same name (appointments, doctors, ...). The service creates and fills it the first time.
     database_schema: str = Field(default="", pattern=r"^([a-z_][a-z0-9_]*)?$")
+    # The schema of the team's own tables (public) when sharing the team's database: its patients and doctors are
+    # copied from there (app/team.py). Empty: only this service's demo patients and doctors.
+    team_schema: str = Field(default="", pattern=r"^([a-z_][a-z0-9_]*)?$")
     medassist_key: str  # callers must send this in the X-MedAssist-Key header
     gateway_url: str  # where /api/llm, /api/tts and /api/audit live
     gateway_key: str = ""  # the key we send to the gateway

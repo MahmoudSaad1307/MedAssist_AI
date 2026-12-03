@@ -450,8 +450,10 @@ class AiIntent(BaseModel):
 
 
 def offered_specialties(doctors: list[dict]) -> list[str]:
-    """The specialties of the doctors patients can book, in the clinic's order."""
-    return [name for name in SPECIALTIES if any(doctor.get("specialty") == name for doctor in doctors)]
+    """The specialties of the doctors patients can book, in the clinic's order, then any other a team doctor has."""
+    known = [name for name in SPECIALTIES if any(doctor.get("specialty") == name for doctor in doctors)]
+    others = sorted({doctor["specialty"] for doctor in doctors if doctor.get("specialty") and doctor["specialty"] not in SPECIALTIES})
+    return known + others
 
 
 def intent_prompt(text: str, today: date, doctors: list[dict]) -> str:

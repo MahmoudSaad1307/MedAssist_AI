@@ -38,7 +38,7 @@ def end_visit(appointment_id: str) -> None:
     print(f"Open it on the website: http://localhost:3000/followups?followup_id={followup['followup_id']}")
     print("Or open Follow-ups in the sidebar, or the check-in's reminder on Reminders (sent within a minute).")
     if followup["patient_id"] != "pat_001":
-        print("Note: the website always acts as pat_001, so it can only open pat_001's check-ins.")
+        print(f"Note: sign in on the website as {followup['patient_id']} to open it (the demo patient is pat_001).")
 
 
 if __name__ == "__main__":

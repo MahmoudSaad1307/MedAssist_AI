@@ -60,7 +60,7 @@ Everything works in Arabic and English, right to left and left to right, in ligh
 | `mazen/app/` | The FastAPI service: the four modules above, contract error shapes, the gateway client, time handling (+02:00), demo slots for the next 21 days, the job scheduler |
 | `mazen/gateway_stub/` | Local stand-in for the team gateway (development and demos only) |
 | `mazen/sql/` | The starting tables, synthetic seed data, and numbered table changes (`migrations/`) that the service applies when it starts |
-| `mazen/tests/` | 240 pytest tests |
+| `mazen/tests/` | 247 pytest tests |
 | `mazen/evals/` | AI evaluation: labelled booking requests and check-in answers, with `results.md` |
 | `mazen/postman/` | Collection for the team's shared Postman workspace |
 | `mazen/scripts/end_visit.py` | Demo helper: ends one visit now, so its check-in and reminder appear within a minute |
@@ -76,7 +76,7 @@ Everything works in Arabic and English, right to left and left to right, in ligh
 # The service (needs Docker for PostgreSQL; the tests build their own database and always use the fake AI)
 cd mazen
 docker compose up -d postgres
-uv run pytest            # 240 tests
+uv run pytest            # 247 tests
 uvx ruff check .
 
 # The website
@@ -85,7 +85,7 @@ npx tsc --noEmit -p .
 npm run lint
 npx playwright test      # 8 browser tests: smoke flows and accessibility scans
 
-# The team gateway (22 tests; 7 of them for M1–M13 through this service and the approval sync)
+# The team gateway (27 tests; 12 of them for M1–M13 through this service, who may ask for what, and the approval sync)
 cd gateway
 python -m pytest tests
 ```
@@ -93,6 +93,7 @@ python -m pytest tests
 - **Service tests** cover every endpoint's fields and error codes, the contract's error cases (empty body, missing key, wrong value, unknown id, duplicate, AI down), and the safety rules above.
 - **AI evaluation** against a real model (`openai/gpt-oss-120b` on Groq), run on 2 December 2026: booking requests 30/30 right; exact times, doctors and specialties 19/19; check-in trends 18/18 with safe summaries 18/18; warning signs 15/15. That run came before "next week" became Saturday to Friday. The cases are updated, so rerun with `uv run python -m evals.run_evals` (see `mazen/README.md`).
 - **In a real browser:** every page was checked with M1–M13 and S4 set to `real`, in both languages.
+- **Mahmoud's review items, on the team's stack (4 December 2026):** 31 checks through the team gateway passed. A new website sign-up booked straight away, and a doctor added to the team's table had slots at once. Every M1–M13 call with another user's id got 403, and the admin's and the team services' calls still worked. Reject then approve left M13 and the gateway's table in agreement. The service refused Neon's pooled address at start-up.
 - **With the team's stack:** the team's database, the team gateway and this service, started from `docker-compose.yml`. Booking, the appointment list, reminders, preferences, a check-in, the doctor's list and the approval sync all worked through the team gateway, from curl and from the website. The service's tables stayed in the `mazen` schema, and the team's tables were untouched.
 
 ## 7. Changes in teammates' files
@@ -107,7 +108,14 @@ With Mahmoud's go-ahead (30 November 2026), small fixes went into shared files w
 
 For merging into `main`, with the team's confirmation:
 
-- `gateway/`: M1–M13 go to this service when `MAZEN_SERVICE_URL` is set (n8n otherwise, as before), in a new `clients/mazen_client.py`. `/api/approvals` applies a `followup_summary` decision in the service before recording it, so M13 shows "approved"; one decision per summary. New tests in `tests/test_mazen_service.py`.
+- `gateway/`: M1–M13 go to this service when `MAZEN_SERVICE_URL` is set (n8n otherwise, as before), in a new `clients/mazen_client.py`. `/api/approvals` passes a `followup_summary` decision to the service, so M13 shows "approved". New tests in `tests/test_mazen_service.py`.
+
+After the merge, four items from Mahmoud's review (`MAZEN_INTEGRATION_REVIEW.md`) were fixed:
+
+1. **Who may ask for what** (`gateway/core/ownership.py`, used by every M1–M13 route in `gateway/main.py`): a signed-in patient may only send their own `patient_id`, a doctor may only open M13 with their own `doctor_id`, and anything else gets 403 `FORBIDDEN`. The admin, and the team's own services calling with the gateway key, may use any id.
+2. **Real patients and doctors:** with `TEAM_SCHEMA=public`, the service reads the team's `patients` and `doctors` tables. A patient who signed up on the website can book straight away, and so can a doctor the admin adds. A doctor who stops taking bookings loses their free slots within 10 minutes.
+3. **Neon:** the service refuses to start on Neon's pooled address, which can't keep its schema setting, and says to use the direct one. It also checks at start-up that its connections really work in its own schema.
+4. **Rejecting a summary:** a rejection no longer locks the summary (M13 has no "rejected", so it stays a draft the doctor can still approve). The gateway now records the decision first and removes the record if the service refuses or can't be reached, so the two can't disagree.
 - `docker-compose.yml`: the service runs in the team's stack, with its tables in its own `mazen` schema of the team database.
 - `eslint.config.js`: `npm run lint` skips `beshoy/lib/transcribe.code.js`, which is n8n Code node source and can't be parsed as JavaScript. Lint failed on `main` because of it.
 - The browser tests failed on `main` too:
@@ -120,9 +128,8 @@ For merging into `main`, with the team's confirmation:
 The whole scenario runs end to end, both through the stand-in gateway and through the team gateway in the team's Docker stack. Still to do with the team:
 
 - **Mahmoud:**
-  - Deploy the service in the cloud (a Render web service from `mazen/Dockerfile`, on the Neon database with `DATABASE_SCHEMA=mazen`). Then set `MAZEN_SERVICE_URL` on the gateway and switch M1–M13 to `real`. The steps are under "With the team's gateway" in `mazen/README.md`.
+  - Deploy the service in the cloud (a Render web service from `mazen/Dockerfile`, on Neon's direct connection string, without `-pooler`, with `DATABASE_SCHEMA=mazen` and `TEAM_SCHEMA=public`). Then set `MAZEN_SERVICE_URL` and `MAZEN_SERVICE_KEY` on the gateway. M1–M13 are already `real` on `main` (commit `67311bd`), so until the service is deployed the live site's appointment, reminder and check-in pages show errors. The steps are under "With the team's gateway" in `mazen/README.md`.
   - Check the wording of contract 0.3.
-  - Decide how the service learns about real patients and doctors. It keeps its own demo lists, so a patient from the real sign-up gets `PATIENT_NOT_FOUND`, and a doctor added by the admin has no slots. Either it adds them on first use, or it reads the team's tables.
   - Show the patient's visit reason in the Daily Briefing (`agenda_items[].reason`, from `appointments.reason_text`).
   - Decide whether a new preference should change reminders not sent yet.
 - **Karim:**
@@ -131,7 +138,7 @@ The whole scenario runs end to end, both through the stand-in gateway and throug
   - Review the warning-sign word list.
 - **Contract:** M13 gives the doctor the AI summary but not the patient's own answers or the visit date.
 - **Beshoy:** voice answers use the browser's speech recognition for now. Once speech to text (S6) can receive an uploaded recording, it could replace it.
-- **Not done yet:** a teammate's review, and testing together with the other modules.
+- **Not done yet:** testing together with the other modules. Mahmoud reviewed the branch in `MAZEN_INTEGRATION_REVIEW.md`; the items on this side are fixed (section 7), and the rest are his (cloud AI model, saving the audio files, deployment).
 
 The full list, with what the code does meanwhile, is under "Open questions for the team" in `mazen/README.md`.
 

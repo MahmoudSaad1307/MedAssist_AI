@@ -81,6 +81,8 @@ services:
     environment:
       - DATABASE_URL=postgresql://medassist:medassist_local@postgres:5432/medassist
       - DATABASE_SCHEMA=mazen
+      # The team's patients and doctors are read from here (new sign-ups, doctors the admin adds).
+      - TEAM_SCHEMA=public
       - MEDASSIST_KEY=dev_local_gateway_key_secret_123
       - GATEWAY_URL=http://gateway:8000
       - GATEWAY_KEY=dev_local_gateway_key_secret_123
