@@ -59,12 +59,35 @@ services:
       - OLLAMA_LLM_MODEL=qwen2.5:7b
       - OLLAMA_EMBED_MODEL=nomic-embed-text
       - GATEWAY_BASE_URL=http://localhost:8000
+      # M1–M13 go to Mazen's Python service (mazen/) instead of n8n webhooks.
+      - MAZEN_SERVICE_URL=http://mazen-service:8100
       - TZ=Africa/Cairo
     depends_on:
       postgres:
         condition: service_healthy
     volumes:
       - ./gateway/audio_store:/app/audio_store
+
+  # Mazen's service for M1–M13 (appointments, reminders, follow-ups). Its tables live in the "mazen" schema of the
+  # same database, so they never meet the team's tables of the same name; it creates them on its first start.
+  mazen-service:
+    build:
+      context: ./mazen
+      dockerfile: Dockerfile
+    container_name: medassist-mazen
+    restart: unless-stopped
+    ports:
+      - "8100:8100"
+    environment:
+      - DATABASE_URL=postgresql://medassist:medassist_local@postgres:5432/medassist
+      - DATABASE_SCHEMA=mazen
+      - MEDASSIST_KEY=dev_local_gateway_key_secret_123
+      - GATEWAY_URL=http://gateway:8000
+      - GATEWAY_KEY=dev_local_gateway_key_secret_123
+      - TZ=Africa/Cairo
+    depends_on:
+      postgres:
+        condition: service_healthy
 
   ollama:
     image: ollama/ollama:latest

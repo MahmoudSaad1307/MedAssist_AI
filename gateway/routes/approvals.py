@@ -1,6 +1,7 @@
 from fastapi import APIRouter, Request
 from pydantic import BaseModel, ConfigDict
 from typing import Optional, Dict, Any
+from clients.mazen_client import get_mazen_service_url, record_followup_review
 from core.errors import AppError
 from core.security import require_roles
 from repositories.store import StoreRepository
@@ -42,6 +43,14 @@ def process_approval(request: Request, req: ApprovalRequest):
         raise AppError(400, "INVALID_INPUT", "reason is required when decision is 'reject'")
     if req.decision == "edit" and not req.edited_fields:
         raise AppError(400, "INVALID_INPUT", "edited_fields is required when decision is 'edit'")
+
+    # A follow-up summary lives in Mazen's service (M13's approval_status), so the decision is applied there first:
+    # a refusal (unknown check-in, no summary yet, already approved) then leaves no approval record behind. One
+    # decision per item, as for every entity: an earlier one is ALREADY_REVIEWED before the service is asked.
+    if req.entity_type.strip() == "followup_summary" and get_mazen_service_url():
+        if StoreRepository.has_approval(req.entity_type.strip(), req.entity_id.strip()):
+            raise AppError(409, "ALREADY_REVIEWED", f"followup_summary '{req.entity_id.strip()}' has already been reviewed")
+        record_followup_review(req.entity_id.strip(), req.decision, reviewer_id, req.edited_fields)
 
     result = StoreRepository.record_approval(
         entity_type=req.entity_type.strip(),
