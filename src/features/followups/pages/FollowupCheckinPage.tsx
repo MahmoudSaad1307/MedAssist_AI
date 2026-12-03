@@ -1,8 +1,11 @@
 import React, { useState } from 'react';
 import { useSearchParams } from 'react-router-dom';
 import { useTranslation } from 'react-i18next';
-import { useAuthStore } from '@/core/auth/auth.store';
+import { useQueryClient } from '@tanstack/react-query';
 import { useFollowupCheckin, useSubmitFollowup } from '../api/followups.queries';
+import { followupsApi } from '../api/followups.service';
+import { followupKeys } from '../api/followups.keys';
+import { ApiError } from '@/core/api/api-error';
 import { QueryBoundary } from '@/shared/ui/QueryBoundary';
 import { ChoiceQuestion } from '../components/ChoiceQuestion';
 import { FreeQuestion } from '../components/FreeQuestion';
@@ -14,12 +17,18 @@ import { useToast } from '@/shared/ui/use-toast';
 import { getErrorMessage } from '@/core/api/error-messages';
 import ScrollAnimation from '@/shared/ui/ScrollAnimation';
 import type { AnswerItem, InputMethod } from '../models/followup';
+import { useCurrentPatientId } from '@/core/auth/current-patient';
+
+/** M12's thank-you in the service's own words, for answers saved while M12 itself answered with an AI error. */
+const THANKS = {
+  en: 'Thank you. Your doctor will review your answers.',
+  ar: 'شكراً لك. سيراجع طبيبك إجاباتك.',
+} as const;
 
 const FollowupCheckinPage: React.FC = () => {
   const { t, i18n } = useTranslation('common');
   const isAr = i18n.language === 'ar';
-  const { user } = useAuthStore();
-  const patientId = user?.patient_id || 'pat_001';
+  const patientId = useCurrentPatientId();
   // The check-in to open comes from its link, e.g. /followups?followup_id=fu_0002 (its reminder's button). Without one
   // (the sidebar, the dashboard) the page lists the check-ins waiting for an answer. There used to be a fallback to
   // the demo check-in fu_0001, which said "already answered" about a check-in the patient never opened.
@@ -32,6 +41,7 @@ const FollowupCheckinPage: React.FC = () => {
   });
 
   const submitMutation = useSubmitFollowup();
+  const queryClient = useQueryClient();
   const { toast } = useToast();
 
   const [currentQuestionIndex, setCurrentQuestionIndex] = useState(0);
@@ -106,6 +116,23 @@ const FollowupCheckinPage: React.FC = () => {
         isAr ? 'وصلت إجاباتك إلى طبيبك.' : 'Your health update has been submitted to your doctor.'
       );
     } catch (err: unknown) {
+      // With the AI down (503) or its summary unusable (502), M12 still saves the answers and the flag (the contract:
+      // "save the answers anyway if you can"). So ask M11 before calling it a failure: an answered check-in means the
+      // doctor has them, and sending again would only say "already answered".
+      if (err instanceof ApiError && (err.code === 'AI_UNAVAILABLE' || err.code === 'AI_INVALID_OUTPUT')) {
+        const saved = await followupsApi
+          .getFollowup({ followup_id: followupId, patient_id: patientId })
+          .catch(() => null);
+        if (saved?.status === 'answered') {
+          void queryClient.invalidateQueries({ queryKey: followupKeys.all });
+          setSubmitted({ message: THANKS[isAr ? 'ar' : 'en'], at: new Date().toISOString() });
+          toast.success(
+            isAr ? 'تم إرسال المتابعة' : 'Check-in Complete',
+            isAr ? 'وصلت إجاباتك إلى طبيبك.' : 'Your health update has been submitted to your doctor.'
+          );
+          return;
+        }
+      }
       toast.error(isAr ? 'تعذر الإرسال' : 'Submission Failed', getErrorMessage(err));
     }
   };
