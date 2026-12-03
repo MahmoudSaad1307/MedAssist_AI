@@ -59,11 +59,12 @@ export const AuthLayout: React.FC = () => {
         </div>
 
         <div className="space-y-6 max-w-md">
-          <h1 className="text-3xl font-extrabold leading-snug">
+          {/* A slogan, not a heading: the page beside it (sign in, register) has the one main heading. */}
+          <p className="text-3xl font-extrabold leading-snug">
             {isAr
               ? 'رعاية طبية دقيقة، متابعة مستمرة، وسجلك الصحي بين يديك بأمان.'
               : 'Precision clinical care, continuous follow-up, and your health record in safe hands.'}
-          </h1>
+          </p>
           <div className="space-y-3 text-sm text-teal-50">
             <div className="flex items-start gap-3 rounded-xl bg-white/10 p-3.5">
               <ShieldCheck className="h-5 w-5 text-emerald-300 shrink-0 mt-0.5" />

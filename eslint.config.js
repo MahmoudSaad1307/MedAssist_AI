@@ -6,7 +6,16 @@ import jsxA11y from 'eslint-plugin-jsx-a11y';
 import tseslint from 'typescript-eslint';
 
 export default tseslint.config(
-  { ignores: ['dist', 'node_modules', '.history', '*.config.js'] },
+  {
+    ignores: [
+      'dist',
+      'node_modules',
+      '.history',
+      '*.config.js',
+      // n8n Code node source (top-level `return`, n8n's `$` and `$env`): not a JavaScript module, so it can't be parsed.
+      'beshoy/lib/*.code.js',
+    ],
+  },
   {
     extends: [
       js.configs.recommended,

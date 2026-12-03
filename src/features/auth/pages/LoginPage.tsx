@@ -133,7 +133,7 @@ const LoginPage: React.FC = () => {
 
       <div className="text-center text-xs text-[var(--text-secondary)]">
         {isAr ? 'ليس لديك حساب؟' : "Don't have an account?"}{' '}
-        <Link to="/register" className="font-bold text-teal-600 hover:underline">
+        <Link to="/register" className="font-bold text-teal-700 dark:text-teal-400 hover:underline">
           {isAr ? 'إنشاء حساب مريض جديد' : 'Create Patient Account'}
         </Link>
       </div>

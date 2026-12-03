@@ -232,7 +232,7 @@ const DoctorsDirectoryPage: React.FC = () => {
 
                 <div className="pt-3 border-t border-[var(--border-subtle)] flex items-center justify-between gap-2">
                   <div className="text-xs">
-                    <span className="text-[var(--text-muted)]">{isAr ? 'الكشف:' : 'Fee:'} </span>
+                    <span className="text-[var(--text-secondary)]">{isAr ? 'الكشف:' : 'Fee:'} </span>
                     <span className="font-extrabold text-[var(--text-primary)]">{doc.consultation_fee} {isAr ? 'ج.م' : 'EGP'}</span>
                   </div>
                   <div className="flex gap-2">

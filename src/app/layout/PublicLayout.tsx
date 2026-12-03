@@ -313,7 +313,7 @@ export const PublicLayout: React.FC = () => {
             </p>
           </div>
         </div>
-        <div className="border-t border-[var(--border-subtle)] py-4 text-center text-[11px] text-[var(--text-muted)]">
+        <div className="border-t border-[var(--border-subtle)] py-4 text-center text-[11px] text-[var(--text-secondary)]">
           © {new Date().getFullYear()} {t('appName')} — {isAr ? 'جميع الحقوق محفوظة' : 'All Rights Reserved'}
         </div>
       </footer>
