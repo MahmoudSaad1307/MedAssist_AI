@@ -621,6 +621,21 @@ class StoreRepository:
         return copy.deepcopy(candidates[0])
 
     @staticmethod
+    def has_approval(entity_type: str, entity_id: str) -> bool:
+        """Whether this item already has a decision (approve, edit or reject)."""
+        if _use_postgres():
+            try:
+                with get_db_cursor() as cur:
+                    cur.execute(
+                        "SELECT 1 FROM approvals WHERE entity_type = %s AND entity_id = %s",
+                        (entity_type, entity_id),
+                    )
+                    return cur.fetchone() is not None
+            except Exception as exc:
+                raise AppError(503, "INTERNAL_ERROR", "Database service unavailable") from exc
+        return f"{entity_type}:{entity_id}" in _MEM_STORE["approvals"]
+
+    @staticmethod
     def record_approval(
         entity_type: str,
         entity_id: str,

@@ -1,13 +1,8 @@
 -- Synthetic demo data only: no real patients, ever (api-contract.md 2.7).
 -- Time slots are not here: the service adds slots for the coming days when it starts (app/seed.py).
 
--- doc_003 to doc_005 match the doctors the web page lists on the booking form.
-INSERT INTO doctors (doctor_id, doctor_name) VALUES
-    ('doc_001', 'Dr. Demo One'),
-    ('doc_002', 'Dr. Demo Two'),
-    ('doc_003', 'Dr. Demo Sample'),
-    ('doc_004', 'Dr. Sarah Smith'),
-    ('doc_005', 'Dr. Ahmed Hassan');
+-- Doctors are not here either: the service writes them when it starts (app/doctors.py), the same doctors
+-- as the team database and the website's clinic pages.
 
 INSERT INTO patients (patient_id, patient_name) VALUES
     ('pat_001', 'Demo Patient One'),

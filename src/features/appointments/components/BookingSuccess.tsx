@@ -1,4 +1,5 @@
 import React from 'react';
+import { useTranslation } from 'react-i18next';
 import type { Appointment } from '../models/appointment';
 import { AppointmentCard } from './AppointmentCard';
 import { Button } from '@/shared/ui/Button';
@@ -14,6 +15,8 @@ export const BookingSuccess: React.FC<BookingSuccessProps> = ({
   appointment,
   onBookAnother,
 }) => {
+  const { i18n } = useTranslation('common');
+  const isAr = i18n.language === 'ar';
   return (
     <div className="space-y-6 text-start max-w-xl mx-auto">
       {/* Success banner */}
@@ -22,17 +25,19 @@ export const BookingSuccess: React.FC<BookingSuccessProps> = ({
           <CheckCircle2 className="h-6 w-6" />
         </div>
         <h2 className="text-xl font-bold text-[var(--text-primary)]">
-          Appointment Confirmed!
+          {isAr ? 'تم تأكيد الموعد!' : 'Appointment Confirmed!'}
         </h2>
         <p className="text-xs text-[var(--text-secondary)] max-w-sm mx-auto">
-          Your visit has been successfully scheduled in our clinic system. Confirmation details have been logged.
+          {isAr
+            ? 'تم حجز زيارتك. سنذكّرك بها قبل موعدها بـ 24 ساعة.'
+            : "Your visit is booked. We'll remind you 24 hours before it."}
         </p>
       </div>
 
       {/* Appointment card display */}
       <div className="space-y-2">
         <span className="text-xs font-bold uppercase tracking-wider text-[var(--text-muted)]">
-          Appointment Details
+          {isAr ? 'تفاصيل الموعد' : 'Appointment Details'}
         </span>
         <AppointmentCard appointment={appointment} />
       </div>
@@ -46,7 +51,7 @@ export const BookingSuccess: React.FC<BookingSuccessProps> = ({
           leftIcon={<CalendarPlus className="h-4 w-4" />}
           className="w-full sm:w-auto"
         >
-          Book Another Appointment
+          {isAr ? 'حجز موعد آخر' : 'Book Another Appointment'}
         </Button>
         <Link to="/appointments" className="w-full sm:w-auto">
           <Button
@@ -55,7 +60,7 @@ export const BookingSuccess: React.FC<BookingSuccessProps> = ({
             rightIcon={<ArrowRight className="h-4 w-4 rtl:rotate-180" />}
             className="w-full"
           >
-            Go to My Appointments
+            {isAr ? 'الذهاب إلى مواعيدي' : 'Go to My Appointments'}
           </Button>
         </Link>
       </div>

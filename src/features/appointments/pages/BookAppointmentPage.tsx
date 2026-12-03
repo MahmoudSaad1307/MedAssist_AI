@@ -12,6 +12,8 @@ import { SlotPicker } from '../components/SlotPicker';
 import { BookingConfirm } from '../components/BookingConfirm';
 import { BookingSuccess } from '../components/BookingSuccess';
 import { useSlots } from '../api/appointments.queries';
+import { doctorsForSpecialty, type BookingDoctor } from '../models/doctor-directory';
+import { requestedMinutes } from '../models/best-slots';
 import type {
   ParseIntentResponse,
   ParsedIntent,
@@ -29,13 +31,13 @@ const BookAppointmentPage: React.FC = () => {
 
   const bookingSteps: StepItem[] = isAr
     ? [
-        { id: 'when', title: 'الموعد المطلوب', description: 'نية الحجز' },
+        { id: 'when', title: 'الموعد المطلوب', description: 'طلبك' },
         { id: 'confirm-intent', title: 'تأكيد الطلب', description: 'مراجعة المواعيد' },
         { id: 'slots', title: 'اختيار الموعد', description: 'تحديد الوقت' },
         { id: 'finalize', title: 'تأكيد الحجز', description: 'الملخص النهائي' },
       ]
     : [
-        { id: 'when', title: 'Tell us when', description: 'AI Intent' },
+        { id: 'when', title: 'Tell us when', description: 'Your request' },
         { id: 'confirm-intent', title: 'Confirm', description: 'Review Dates' },
         { id: 'slots', title: 'Pick a slot', description: 'Choose Time' },
         { id: 'finalize', title: 'Complete', description: 'Summary' },
@@ -47,6 +49,8 @@ const BookAppointmentPage: React.FC = () => {
   const [confirmedIntent, setConfirmedIntent] = useState<ParsedIntent | null>(null);
   const [selectedSlot, setSelectedSlot] = useState<SlotItem | null>(null);
   const [createdAppointment, setCreatedAppointment] = useState<Appointment | null>(null);
+  // The doctors with the specialty the patient asked for (M1 intent.specialty), if any.
+  const [specialtyDoctors, setSpecialtyDoctors] = useState<BookingDoctor[]>([]);
 
   // Filter overrides for SlotPicker
   const [slotFilters, setSlotFilters] = useState<{
@@ -72,9 +76,14 @@ const BookAppointmentPage: React.FC = () => {
   const handleIntentParsed = (result: ParseIntentResponse, input: string) => {
     setParsedData(result);
     setRawText(input);
+    // The contract keeps doctor_id for a doctor the patient named, so the page picks the doctor for a specialty
+    // itself. A doctor named in the text comes first, then the specialty's only doctor, then the doctor in the link.
+    const doctorsWithSpecialty = doctorsForSpecialty(result.intent.specialty);
+    setSpecialtyDoctors(doctorsWithSpecialty);
+    const onlySpecialtyDoctor = doctorsWithSpecialty.length === 1 ? doctorsWithSpecialty[0]?.id : undefined;
     const mergedIntent = {
       ...result.intent,
-      doctor_id: result.intent.doctor_id ?? preselectedDoctorId,
+      doctor_id: result.intent.doctor_id ?? onlySpecialtyDoctor ?? preselectedDoctorId,
     };
     setConfirmedIntent(mergedIntent);
     setSlotFilters({
@@ -93,6 +102,17 @@ const BookAppointmentPage: React.FC = () => {
     });
     setSelectedSlot(null);
     setCurrentStep(2);
+  };
+
+  // Step 2 shortcut: one of the best slots was picked, so go straight to confirming it
+  const handleBestSlotPicked = (slot: SlotItem, intent: ParsedIntent) => {
+    setConfirmedIntent(intent);
+    setSlotFilters({
+      doctor_id: intent.doctor_id,
+      time_of_day: intent.time_of_day,
+    });
+    setSelectedSlot(slot);
+    setCurrentStep(3);
   };
 
   // Step 3: Slot selected
@@ -118,6 +138,7 @@ const BookAppointmentPage: React.FC = () => {
     setConfirmedIntent(null);
     setSelectedSlot(null);
     setCreatedAppointment(null);
+    setSpecialtyDoctors([]);
   };
 
   return (
@@ -128,7 +149,7 @@ const BookAppointmentPage: React.FC = () => {
         <Link
           to="/appointments"
           className="rounded-lg p-2 text-[var(--text-secondary)] hover:bg-[var(--surface-subtle)] hover:text-[var(--text-primary)] focus-ring"
-          aria-label="Back to appointments"
+          aria-label={isAr ? 'العودة إلى المواعيد' : 'Back to appointments'}
         >
           <ArrowLeft className="h-5 w-5 rtl:rotate-180" />
         </Link>
@@ -138,8 +159,8 @@ const BookAppointmentPage: React.FC = () => {
           </h1>
           <p className="text-xs text-[var(--text-secondary)]">
             {isAr
-              ? 'جدولة سريرية مدعومة بالذكاء الاصطناعي مع إشراف ومراجعة كاملة للمريض (M1, M2, M3)'
-              : 'AI-assisted clinical scheduling with full patient oversight (M1, M2, M3)'}
+              ? 'حجز بمساعدة الذكاء الاصطناعي. تراجع كل شيء قبل تأكيد الحجز.'
+              : 'AI-assisted booking. You review everything before it is booked.'}
           </p>
         </div>
       </div>
@@ -162,15 +183,23 @@ const BookAppointmentPage: React.FC = () => {
         ) : (
           <>
             {currentStep === 0 && (
-              <IntentForm onSuccess={handleIntentParsed} initialText={rawText} />
+              <IntentForm
+                onSuccess={handleIntentParsed}
+                initialText={rawText}
+                doctorChosen={Boolean(preselectedDoctorId)}
+              />
             )}
 
-            {currentStep === 1 && parsedData && (
+            {currentStep === 1 && parsedData && confirmedIntent && (
               <IntentConfirm
                 parsedData={parsedData}
+                initialIntent={confirmedIntent}
                 rawText={rawText}
+                preferredMinutes={requestedMinutes(parsedData.summary_text)}
+                specialtyDoctors={specialtyDoctors}
                 onConfirm={handleIntentConfirmed}
                 onBack={() => setCurrentStep(0)}
+                onPickSlot={handleBestSlotPicked}
               />
             )}
 
@@ -195,9 +224,12 @@ const BookAppointmentPage: React.FC = () => {
                   </Button>
                 </div>
 
+                {/* No free times: SlotPicker says so in the page's language and keeps its filters, so the patient
+                    can widen the search here (the boundary's own empty text is English only). */}
                 <QueryBoundary
                   query={slotsQuery}
                   errorTitle={isAr ? 'تعذر تحميل المواعيد المتاحة' : 'Unable to load appointments'}
+                  isEmpty={() => false}
                 >
                   {(data) => (
                     <SlotPicker

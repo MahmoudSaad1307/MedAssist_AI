@@ -17,6 +17,77 @@ describe('Appointments Mock API (M1–M6)', () => {
     expect(res.intent.time_of_day).toBe('morning');
   });
 
+  it('gives a specialty, not a doctor, when the patient asks for a kind of doctor (M1)', async () => {
+    const res = await appointmentsMockApi.parseIntent({
+      patient_id: 'pat_001',
+      text: 'I need a cardiologist next week',
+      language: 'en',
+      today: '2026-11-04',
+    });
+
+    expect(res.intent.specialty).toBe('Cardiology');
+    expect(res.intent.doctor_id).toBeNull();
+  });
+
+  it("understands the clinic's Arabic specialty names that step 1's quick answers send (M1)", async () => {
+    const res = await appointmentsMockApi.parseIntent({
+      patient_id: 'pat_001',
+      text: 'الأسبوع القادم صباحاً. الطبيب أو التخصص: طب الأطفال وحديثي الولادة',
+      language: 'ar',
+      today: '2026-11-04',
+    });
+
+    expect(res.intent.specialty).toBe('Pediatrics');
+  });
+
+  it('says the understood part of the day in the summary (M1)', async () => {
+    const res = await appointmentsMockApi.parseIntent({
+      patient_id: 'pat_001',
+      text: 'Any time next week, any doctor',
+      language: 'en',
+      today: '2026-11-04',
+    });
+
+    expect(res.intent.time_of_day).toBe('any');
+    expect(res.summary_text).toBe('Sat 7 Nov to Fri 13 Nov, any time');
+    // Next week from Wednesday 4 November, Saturday to Friday like the real M1.
+    expect([res.intent.date_from, res.intent.date_to]).toEqual(['2026-11-07', '2026-11-13']);
+  });
+
+  it('gives "any" when the text says no time, like the real M1, so step 1 asks for it', async () => {
+    const res = await appointmentsMockApi.parseIntent({
+      patient_id: 'pat_001',
+      text: 'I want to visit a doctor next week',
+      language: 'en',
+      today: '2026-11-04',
+    });
+
+    expect(res.intent.time_of_day).toBe('any');
+  });
+
+  it('starts the summary with "Any day:" for a time without a day, like the real M1 (M1)', async () => {
+    const res = await appointmentsMockApi.parseIntent({
+      patient_id: 'pat_001',
+      text: 'I want to book with a doctor at 10 pm',
+      language: 'en',
+      today: '2026-11-04',
+    });
+
+    expect(res.intent.time_of_day).toBe('evening');
+    expect(res.summary_text).toBe('Any day: Sat 7 Nov to Fri 13 Nov, evening, around 22:00');
+  });
+
+  it('throws INTENT_NOT_UNDERSTOOD when the text has no day and no time (M1)', async () => {
+    await expect(
+      appointmentsMockApi.parseIntent({
+        patient_id: 'pat_001',
+        text: 'I would like to see a doctor',
+        language: 'en',
+        today: '2026-11-04',
+      })
+    ).rejects.toMatchObject({ code: 'INTENT_NOT_UNDERSTOOD', status: 422 });
+  });
+
   it('throws INVALID_INPUT if intent text is empty (M1)', async () => {
     await expect(
       appointmentsMockApi.parseIntent({

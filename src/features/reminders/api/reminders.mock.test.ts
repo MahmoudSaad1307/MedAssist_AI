@@ -51,7 +51,7 @@ describe('Reminders Mock API (M7–M10)', () => {
     expect(first).toHaveProperty('actions');
   });
 
-  it('executes reminder actions: taken, snooze, dismiss (M10)', async () => {
+  it('executes reminder actions: "taken" makes it acknowledged, like the service (M10)', async () => {
     const res = await remindersMockApi.listReminders({
       patient_id: 'pat_001',
       status: null,
@@ -68,7 +68,7 @@ describe('Reminders Mock API (M7–M10)', () => {
       action: 'taken',
     });
 
-    expect(actionRes.status).toBe('taken');
+    expect(actionRes.status).toBe('acknowledged');
 
     // Executing action again on completed reminder throws REMINDER_ALREADY_HANDLED
     await expect(

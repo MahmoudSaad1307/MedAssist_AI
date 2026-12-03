@@ -1,4 +1,6 @@
 import React from 'react';
+import { useTranslation } from 'react-i18next';
+import { reminderStatusLabel } from '../models/reminder-labels';
 import type { ReminderItem, ReminderIcon } from '../models/reminder';
 import { StatusBadge } from '@/shared/ui/StatusBadge';
 import { ReminderActions } from './ReminderActions';
@@ -13,6 +15,8 @@ export const ReminderVisualCard: React.FC<ReminderVisualCardProps> = ({
   reminder,
   patientId,
 }) => {
+  const { i18n } = useTranslation('common');
+  const isAr = i18n.language === 'ar';
   const renderIcon = (icon: ReminderIcon) => {
     switch (icon) {
       case 'pill':
@@ -41,10 +45,10 @@ export const ReminderVisualCard: React.FC<ReminderVisualCardProps> = ({
     <div className="flex flex-col rounded-2xl border-2 border-[var(--border-default)] bg-[var(--surface-card)] p-6 shadow-sm hover:border-teal-500/50 transition text-start space-y-5">
       {/* Top Header */}
       <div className="flex items-center justify-between">
-        <StatusBadge status={reminder.status} />
-        <span className="flex items-center gap-1.5 text-xs font-mono font-medium text-[var(--text-muted)]">
+        <StatusBadge status={reminder.status} label={reminderStatusLabel(reminder.status, isAr)} />
+        <span className="flex items-center gap-1.5 text-xs font-medium text-[var(--text-muted)]">
           <Clock className="h-3.5 w-3.5" />
-          <span>{formatTime(reminder.scheduled_at)} (Cairo)</span>
+          <span><span className="font-mono">{formatTime(reminder.scheduled_at)}</span> {isAr ? '(بتوقيت القاهرة)' : '(Cairo)'}</span>
         </span>
       </div>
 
@@ -54,10 +58,10 @@ export const ReminderVisualCard: React.FC<ReminderVisualCardProps> = ({
           {renderIcon(reminder.icon)}
         </div>
         <div className="space-y-1 min-w-0">
-          <h3 className="text-base sm:text-lg font-bold text-[var(--text-primary)] leading-snug">
+          <h3 dir="auto" className="text-base sm:text-lg font-bold text-[var(--text-primary)] leading-snug">
             {reminder.title}
           </h3>
-          <p className="text-sm text-[var(--text-secondary)] font-medium">
+          <p dir="auto" className="text-sm text-[var(--text-secondary)] font-medium">
             {reminder.body_text}
           </p>
         </div>
@@ -70,6 +74,7 @@ export const ReminderVisualCard: React.FC<ReminderVisualCardProps> = ({
             reminderId={reminder.reminder_id}
             patientId={patientId}
             actions={reminder.actions}
+            checkinId={reminder.type === 'followup' ? reminder.source_id : null}
             size="lg"
             isFullWidth
           />

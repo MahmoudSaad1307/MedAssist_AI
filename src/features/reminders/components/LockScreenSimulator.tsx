@@ -1,4 +1,5 @@
 import React from 'react';
+import { useTranslation } from 'react-i18next';
 import type { ReminderItem } from '../models/reminder';
 import { PhoneFrame } from '@/shared/ui/PhoneFrame';
 import { Pill, Calendar, HeartPulse, ClipboardList, Smartphone } from 'lucide-react';
@@ -8,6 +9,8 @@ interface LockScreenSimulatorProps {
 }
 
 export const LockScreenSimulator: React.FC<LockScreenSimulatorProps> = ({ reminder }) => {
+  const { i18n } = useTranslation('common');
+  const isAr = i18n.language === 'ar';
   const getIcon = () => {
     switch (reminder.icon) {
       case 'pill':
@@ -29,11 +32,13 @@ export const LockScreenSimulator: React.FC<LockScreenSimulatorProps> = ({ remind
         <div className="flex items-center gap-2">
           <Smartphone className="h-4 w-4 text-teal-600 dark:text-teal-400" />
           <h3 className="text-sm font-bold text-[var(--text-primary)]">
-            Privacy Simulator (Rule 2.7)
+            {isAr ? 'معاينة شاشة القفل' : 'Lock-screen preview'}
           </h3>
         </div>
         <p className="text-[11px] text-[var(--text-secondary)]">
-          Demonstrates lock-screen privacy masking vs. authenticated in-app view
+          {isAr
+            ? 'كيف يظهر هذا التذكير على هاتف مقفل، وبعد فتحه.'
+            : 'How this reminder looks on a locked phone, and after unlocking it.'}
         </p>
       </div>
 
@@ -47,8 +52,12 @@ export const LockScreenSimulator: React.FC<LockScreenSimulatorProps> = ({ remind
       </div>
 
       <div className="rounded-xl bg-[var(--surface-subtle)] p-2.5 text-[10px] text-[var(--text-secondary)] border border-[var(--border-subtle)] text-center">
-        <span className="font-bold text-[var(--text-primary)]">Rule 2.7 Privacy Rule: </span>
-        Lock-screen notifications never reveal medications, diagnoses, or clinical results.
+        <span className="font-bold text-[var(--text-primary)]">
+          {isAr ? 'الخصوصية: ' : 'Privacy: '}
+        </span>
+        {isAr
+          ? 'إشعارات شاشة القفل لا تعرض الأدوية أو التشخيصات أو النتائج أبدًا.'
+          : 'Lock-screen notifications never show medicines, diagnoses or results.'}
       </div>
     </div>
   );

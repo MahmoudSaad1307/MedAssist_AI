@@ -24,6 +24,8 @@ interface DevStoreState {
   setLatencyMs: (ms: number) => void;
   setForcedErrorCode: (code: string | null) => void;
   setEndpointMode: (endpointId: string, mode: EndpointMode) => void;
+  /** Every endpoint in the routing table to the same mode, e.g. all real. */
+  setAllEndpointModes: (mode: EndpointMode) => void;
   resetEndpointsToDefault: () => void;
 }
 
@@ -136,6 +138,13 @@ export const useDevStore = create<DevStoreState>((set, get) => ({
 
   setEndpointMode: (endpointId, mode) => {
     const newModes = { ...get().endpointModes, [endpointId]: mode };
+    set({ endpointModes: newModes });
+    persistSettings({ ...get(), endpointModes: newModes });
+  },
+
+  setAllEndpointModes: (mode) => {
+    const ids = Object.keys({ ...defaultEndpointModes, ...get().endpointModes });
+    const newModes: Record<string, EndpointMode> = Object.fromEntries(ids.map((id) => [id, mode]));
     set({ endpointModes: newModes });
     persistSettings({ ...get(), endpointModes: newModes });
   },

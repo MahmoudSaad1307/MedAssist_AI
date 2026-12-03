@@ -1,4 +1,5 @@
 import React from 'react';
+import { useTranslation } from 'react-i18next';
 import type { UseQueryResult } from '@tanstack/react-query';
 import { CardSkeleton } from './Skeleton';
 import { ErrorState } from './ErrorState';
@@ -41,11 +42,19 @@ export function QueryBoundary<TData>({
   skeletonCount = 3,
   isEmpty,
   emptyFallback,
-  emptyTitle = 'No Records Found',
-  emptyDescription = 'There is currently no data available for this section.',
+  emptyTitle: customEmptyTitle,
+  emptyDescription: customEmptyDescription,
   emptyAction,
   errorTitle,
 }: QueryBoundaryProps<TData>): React.ReactElement {
+  const { t } = useTranslation('common');
+  // In the page's language, unless the page gives its own text.
+  const emptyTitle = customEmptyTitle ?? t('status.noRecords', { defaultValue: 'No Records Found' });
+  const emptyDescription =
+    customEmptyDescription ??
+    t('status.noRecordsDescription', {
+      defaultValue: 'There is currently no data available for this section.',
+    });
   const { data, isLoading, isError, error, refetch } = query;
 
   // 1. Loading State

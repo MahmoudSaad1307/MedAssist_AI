@@ -1,7 +1,9 @@
 import React, { useState } from 'react';
+import { Link } from 'react-router-dom';
+import { useTranslation } from 'react-i18next';
 import type { ReminderAction, SnoozeMinutes } from '../models/reminder';
 import { Button } from '@/shared/ui/Button';
-import { Check, Clock, X, CheckCheck } from 'lucide-react';
+import { Check, Clock, X, CheckCheck, ClipboardCheck } from 'lucide-react';
 import { useAckReminder } from '../api/reminders.queries';
 import { useToast } from '@/shared/ui/use-toast';
 import { getErrorMessage } from '@/core/api/error-messages';
@@ -12,7 +14,17 @@ interface ReminderActionsProps {
   actions: ReminderAction[];
   size?: 'sm' | 'md' | 'lg';
   isFullWidth?: boolean;
+  /** A follow-up reminder's check-in (M9 source_id): adds a link that opens it. */
+  checkinId?: string | null;
 }
+
+// The look of the shared Button (primary), for a link: a button inside a link isn't valid HTML.
+const LINK_BUTTON =
+  'inline-flex items-center justify-center font-semibold rounded-lg transition-colors focus-ring bg-teal-600 text-white shadow-xs hover:bg-teal-500 active:bg-teal-700';
+const LINK_SIZES = {
+  sm: 'text-xs px-3 py-1.5 h-8 gap-1.5',
+  md: 'text-xs sm:text-sm px-4 py-2.5 min-h-[44px] gap-2',
+};
 
 export const ReminderActions: React.FC<ReminderActionsProps> = ({
   reminderId,
@@ -20,7 +32,10 @@ export const ReminderActions: React.FC<ReminderActionsProps> = ({
   actions,
   size = 'md',
   isFullWidth = false,
+  checkinId = null,
 }) => {
+  const { i18n } = useTranslation('common');
+  const isAr = i18n.language === 'ar';
   const [showSnoozePicker, setShowSnoozePicker] = useState(false);
   const ackMutation = useAckReminder();
   const { toast } = useToast();
@@ -40,16 +55,30 @@ export const ReminderActions: React.FC<ReminderActionsProps> = ({
       });
 
       if (action === 'taken') {
-        toast.success('Recorded', 'Medication marked as taken.');
+        toast.success(
+          isAr ? 'تم التسجيل' : 'Recorded',
+          isAr ? 'تم تسجيل تناول الدواء.' : 'Medication marked as taken.'
+        );
       } else if (action === 'snooze') {
-        toast.info('Snoozed', `Reminder snoozed for ${snoozeMins || 15} minutes.`);
+        toast.info(
+          isAr ? 'تم التأجيل' : 'Snoozed',
+          isAr
+            ? `تم تأجيل التذكير ${snoozeMins || 15} دقيقة.`
+            : `Reminder snoozed for ${snoozeMins || 15} minutes.`
+        );
       } else if (action === 'dismiss') {
-        toast.info('Dismissed', 'Reminder has been dismissed.');
+        toast.info(
+          isAr ? 'تم التجاهل' : 'Dismissed',
+          isAr ? 'تم تجاهل التذكير.' : 'Reminder has been dismissed.'
+        );
       } else if (action === 'confirm') {
-        toast.success('Confirmed', 'Appointment reminder confirmed.');
+        toast.success(
+          isAr ? 'تم التأكيد' : 'Confirmed',
+          isAr ? 'تم تأكيد تذكير الموعد.' : 'Appointment reminder confirmed.'
+        );
       }
     } catch (err: unknown) {
-      toast.error('Action Failed', getErrorMessage(err));
+      toast.error(isAr ? 'تعذر تنفيذ الإجراء' : 'Action Failed', getErrorMessage(err));
     }
   };
 
@@ -58,6 +87,16 @@ export const ReminderActions: React.FC<ReminderActionsProps> = ({
   return (
     <div className="space-y-2">
       <div className={`flex flex-wrap items-center gap-2 ${isFullWidth ? 'w-full' : ''}`}>
+        {checkinId && (
+          <Link
+            to={`/followups?followup_id=${encodeURIComponent(checkinId)}`}
+            className={`${LINK_BUTTON} ${LINK_SIZES[buttonSize]} ${isFullWidth ? 'flex-1' : ''}`}
+          >
+            <ClipboardCheck className="h-4 w-4" aria-hidden="true" />
+            {isAr ? 'أجب عن الاستبيان' : 'Answer the check-in'}
+          </Link>
+        )}
+
         {actions.includes('taken') && (
           <Button
             type="button"
@@ -68,7 +107,7 @@ export const ReminderActions: React.FC<ReminderActionsProps> = ({
             leftIcon={<Check className="h-4 w-4" />}
             className={`bg-emerald-600 hover:bg-emerald-500 active:bg-emerald-700 dark:bg-emerald-600 dark:hover:bg-emerald-500 ${isFullWidth ? 'flex-1' : ''}`}
           >
-            Taken
+            {isAr ? 'تم تناوله' : 'Taken'}
           </Button>
         )}
 
@@ -82,7 +121,7 @@ export const ReminderActions: React.FC<ReminderActionsProps> = ({
             leftIcon={<CheckCheck className="h-4 w-4" />}
             className={isFullWidth ? 'flex-1' : ''}
           >
-            Confirm
+            {isAr ? 'تأكيد' : 'Confirm'}
           </Button>
         )}
 
@@ -96,7 +135,7 @@ export const ReminderActions: React.FC<ReminderActionsProps> = ({
               onClick={() => setShowSnoozePicker((prev) => !prev)}
               leftIcon={<Clock className="h-4 w-4" />}
             >
-              Snooze
+              {isAr ? 'تأجيل' : 'Snooze'}
             </Button>
 
             {/* Snooze Minutes Dropdown */}
@@ -109,7 +148,7 @@ export const ReminderActions: React.FC<ReminderActionsProps> = ({
                     onClick={() => handleAction('snooze', mins)}
                     className="rounded-lg px-2.5 py-1 text-xs font-semibold text-[var(--text-primary)] hover:bg-teal-500/10 hover:text-teal-700 dark:hover:text-teal-300 focus-ring cursor-pointer"
                   >
-                    {mins}m
+                    {isAr ? `${mins} د` : `${mins}m`}
                   </button>
                 ))}
               </div>
@@ -126,7 +165,7 @@ export const ReminderActions: React.FC<ReminderActionsProps> = ({
             onClick={() => handleAction('dismiss')}
             leftIcon={<X className="h-4 w-4" />}
           >
-            Dismiss
+            {isAr ? 'تجاهل' : 'Dismiss'}
           </Button>
         )}
       </div>

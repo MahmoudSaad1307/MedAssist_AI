@@ -7,6 +7,7 @@ import { TrendBadge } from '../components/TrendBadge';
 import { Button } from '@/shared/ui/Button';
 import { Input } from '@/shared/ui/Input';
 import { EmptyState } from '@/shared/ui/EmptyState';
+import { Tabs, TabsList, TabsTrigger } from '@/shared/ui/Tabs';
 import { useToast } from '@/shared/ui/use-toast';
 import { getErrorMessage } from '@/core/api/error-messages';
 import ScrollAnimation from '@/shared/ui/ScrollAnimation';
@@ -19,19 +20,38 @@ import {
   Search,
   CheckCircle,
 } from 'lucide-react';
-import type { DoctorFollowupItem } from '../models/followup';
+import type { DoctorFollowupItem, FollowupStatus } from '../models/followup';
+import {
+  approvalStatusLabel,
+  formatAnsweredAt,
+  summaryPreparingText,
+  unansweredLabel,
+} from '../models/followup-labels';
+import { useAuthStore } from '@/core/auth/auth.store';
+
+/** The demo doctor, when the page is opened without a doctor logged in (the gateway stand-in used to fill it in). */
+const DEMO_DOCTOR_ID = 'doc_003';
 
 const DoctorFollowupsPage: React.FC = () => {
   const { t, i18n } = useTranslation('common');
   const isAr = i18n.language === 'ar';
+  const { user } = useAuthStore();
+  const doctorId = user?.doctor_id ?? DEMO_DOCTOR_ID;
+  // Answered check-ins are the ones to review. M13 items carry no status, so each status is its own list.
+  const [statusView, setStatusView] = useState<FollowupStatus>('answered');
   const [flaggedOnly, setFlaggedOnly] = useState(false);
+  // Only answered check-ins can have warning signs.
+  const showFlaggedOnly = flaggedOnly && statusView === 'answered';
   const [searchQuery, setSearchQuery] = useState('');
   const [viewMode, setViewMode] = useState<'cards' | 'table'>('cards');
   const [approvingId, setApprovingId] = useState<string | null>(null);
 
   const { toast } = useToast();
+  // M13 lists one doctor's patients, so it needs the doctor's id (the contract requires it).
   const followupsQuery = useDoctorFollowups({
-    flagged_only: flaggedOnly,
+    doctor_id: doctorId,
+    status: statusView,
+    flagged_only: showFlaggedOnly,
     limit: 50,
   });
 
@@ -44,15 +64,15 @@ const DoctorFollowupsPage: React.FC = () => {
         entity_type: 'followup_summary',
         entity_id: followupId,
         decision: 'approve',
-        reviewer_id: 'doc_003',
+        reviewer_id: doctorId,
       });
 
       toast.success(
-        'AI Summary Approved',
-        `Follow-up ${followupId} summary verified and recorded via approval service (S4).`
+        isAr ? 'تم اعتماد الملخص' : 'AI Summary Approved',
+        isAr ? 'تم اعتماد ملخص هذه المتابعة وحفظه.' : 'The summary of this check-in is approved and saved.'
       );
     } catch (err: unknown) {
-      toast.error('Approval Failed', getErrorMessage(err));
+      toast.error(isAr ? 'تعذر الاعتماد' : 'Approval Failed', getErrorMessage(err));
     } finally {
       setApprovingId(null);
     }
@@ -69,14 +89,15 @@ const DoctorFollowupsPage: React.FC = () => {
     );
   };
 
-  const formatTime = (isoStr: string) => {
-    return new Intl.DateTimeFormat('en-GB', {
-      day: 'numeric',
-      month: 'short',
-      hour: '2-digit',
-      minute: '2-digit',
-      timeZone: 'Africa/Cairo',
-    }).format(new Date(isoStr));
+  const emptyText = () => {
+    if (searchQuery.trim()) return isAr ? 'لا توجد متابعات تطابق بحثك.' : 'No check-ins match your search.';
+    if (statusView === 'pending')
+      return isAr ? 'لا توجد استبيانات بانتظار إجابة المرضى.' : 'No check-in is waiting for a patient’s answer.';
+    if (statusView === 'expired')
+      return isAr ? 'لا توجد استبيانات انتهت مهلتها دون إجابة.' : 'No check-in has expired without an answer.';
+    if (showFlaggedOnly)
+      return isAr ? 'لا يوجد مرضى عليهم تنبيهات حاليًا.' : 'No patients currently have active triage flags.';
+    return isAr ? 'لم يُجب أي مريض على استبيان متابعة بعد.' : 'No patient has answered a follow-up check-in yet.';
   };
 
   return (
@@ -86,12 +107,12 @@ const DoctorFollowupsPage: React.FC = () => {
       <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4 border-b border-[var(--border-default)] pb-4">
         <div>
           <h1 className="text-xl font-bold text-[var(--text-primary)]">
-            {isAr ? 'لوحة متابعة استبيانات المرضى للأطباء' : 'Doctor Follow-Ups Dashboard'}
+            {isAr ? 'فرز المتابعات' : 'Follow-up Triage'}
           </h1>
           <p className="text-xs text-[var(--text-secondary)]">
             {isAr
-              ? 'فرز المرضى بعد الزيارة، مراجعة مسودات الذكاء الاصطناعي، وتقييم مؤشرات المخاطر (M13, S4)'
-              : 'Post-visit patient triage, AI drafts review, and risk escalation (M13, S4)'}
+              ? 'استبيانات المتابعة بعد زيارات مرضاك: من لديه علامات خطر أولًا، مع ملخص لإجاباته بالذكاء الاصطناعي تراجعه وتعتمده.'
+              : 'Your patients’ check-ins after their visits: warning signs first, each with an AI summary of the answers for you to review.'}
           </p>
         </div>
 
@@ -101,6 +122,7 @@ const DoctorFollowupsPage: React.FC = () => {
             <button
               type="button"
               onClick={() => setViewMode('cards')}
+              aria-pressed={viewMode === 'cards'}
               className={`rounded-md p-1.5 transition focus-ring ${
                 viewMode === 'cards'
                   ? 'bg-[var(--surface-card)] text-teal-600 shadow-2xs font-semibold'
@@ -113,6 +135,7 @@ const DoctorFollowupsPage: React.FC = () => {
             <button
               type="button"
               onClick={() => setViewMode('table')}
+              aria-pressed={viewMode === 'table'}
               className={`rounded-md p-1.5 transition focus-ring ${
                 viewMode === 'table'
                   ? 'bg-[var(--surface-card)] text-teal-600 shadow-2xs font-semibold'
@@ -142,7 +165,15 @@ const DoctorFollowupsPage: React.FC = () => {
 
       {/* Filter and Search Bar */}
       <ScrollAnimation variant="fade-up" delay={100}>
-      <div className="flex flex-col sm:flex-row items-stretch sm:items-center justify-between gap-3 rounded-2xl border border-[var(--border-default)] bg-[var(--surface-card)] p-4">
+      <div className="space-y-3 rounded-2xl border border-[var(--border-default)] bg-[var(--surface-card)] p-4">
+        <Tabs value={statusView} onValueChange={(value) => setStatusView(value as FollowupStatus)}>
+          <TabsList className="grid w-full grid-cols-3 max-w-lg">
+            <TabsTrigger value="answered">{isAr ? 'تمت الإجابة' : 'Answered'}</TabsTrigger>
+            <TabsTrigger value="pending">{isAr ? 'بانتظار الإجابة' : 'Waiting for answer'}</TabsTrigger>
+            <TabsTrigger value="expired">{isAr ? 'انتهت دون إجابة' : 'Expired'}</TabsTrigger>
+          </TabsList>
+        </Tabs>
+      <div className="flex flex-col sm:flex-row items-stretch sm:items-center justify-between gap-3">
         <div className="relative flex-1 max-w-md">
           <Input
             placeholder={isAr ? 'بحث باسم المريض، الرقم التعريفي، أو الأعراض...' : 'Search by patient name, ID, or symptoms...'}
@@ -153,9 +184,11 @@ const DoctorFollowupsPage: React.FC = () => {
         </div>
 
         {/* Flagged Only Toggle */}
+        {statusView === 'answered' && (
         <button
           type="button"
           onClick={() => setFlaggedOnly((prev) => !prev)}
+          aria-pressed={flaggedOnly}
           className={`flex items-center gap-2 rounded-xl border px-3.5 py-2 text-xs font-semibold transition focus-ring cursor-pointer ${
             flaggedOnly
               ? 'border-rose-500 bg-rose-500/10 text-rose-700 dark:text-rose-300'
@@ -165,13 +198,17 @@ const DoctorFollowupsPage: React.FC = () => {
           <AlertTriangle className="h-4 w-4 text-rose-500" />
           <span>{isAr ? `الحالات الحرجة فقط (${flaggedOnly ? 'مفعل' : 'معطل'})` : `Flagged Only (${flaggedOnly ? 'Active' : 'Off'})`}</span>
         </button>
+        )}
+      </div>
       </div>
       </ScrollAnimation>
 
-      <ScrollAnimation variant="fade-up" delay={200}>
+      {/* No follow-ups: the message below, in the page's language (the boundary's own is English only).
+          The list isn't wrapped in a fade-in: a list taller than ten screens would never appear (see each card's). */}
       <QueryBoundary
         query={followupsQuery}
-        errorTitle="Failed to load follow-ups"
+        errorTitle={isAr ? 'تعذر تحميل المتابعات' : 'Failed to load follow-ups'}
+        isEmpty={() => false}
       >
         {(data) => {
           const items = filterItems(data.items);
@@ -180,12 +217,8 @@ const DoctorFollowupsPage: React.FC = () => {
             return (
               <EmptyState
                 icon={ClipboardList}
-                title="No Follow-Up Records Found"
-                description={
-                  flaggedOnly
-                    ? 'No patients currently have active triage flags.'
-                    : 'There are no answered follow-up check-ins matching your search.'
-                }
+                title={isAr ? 'لا توجد متابعات' : 'No Follow-Up Records Found'}
+                description={emptyText()}
               />
             );
           }
@@ -199,8 +232,8 @@ const DoctorFollowupsPage: React.FC = () => {
                       <th className="py-3 px-4 text-start">{isAr ? 'المريض' : 'Patient'}</th>
                       <th className="py-3 px-4 text-start">{isAr ? 'وقت الإجابة' : 'Answered At'}</th>
                       <th className="py-3 px-4 text-start">{isAr ? 'الاتجاه' : 'Trend'}</th>
-                      <th className="py-3 px-4 text-start">{isAr ? 'الحالة / التنبيه' : 'Status / Flag'}</th>
-                      <th className="py-3 px-4 text-start min-w-[280px]">{isAr ? 'مسودة ملخص الذكاء الاصطناعي' : 'AI Draft Summary'}</th>
+                      <th className="py-3 px-4 text-start min-w-[180px]">{isAr ? 'الحالة / التنبيه' : 'Status / Flag'}</th>
+                      <th className="py-3 px-4 text-start min-w-[280px]">{isAr ? 'ملخص الإجابات (ذكاء اصطناعي)' : 'AI Summary'}</th>
                       <th className="py-3 px-4 text-end">{isAr ? 'الإجراء' : 'Action'}</th>
                     </tr>
                   </thead>
@@ -209,17 +242,17 @@ const DoctorFollowupsPage: React.FC = () => {
                       <tr
                         key={item.followup_id}
                         className={`hover:bg-[var(--surface-subtle)] transition ${
-                          item.flagged ? 'bg-rose-500/[0.02]' : ''
+                          item.flagged ? 'bg-rose-500/[0.07]' : ''
                         }`}
                       >
                         <td className="py-3 px-4 font-bold text-[var(--text-primary)]">
-                          <div>{item.patient_name}</div>
+                          <div className="whitespace-nowrap">{item.patient_name}</div>
                           <span className="font-mono text-[10px] text-[var(--text-muted)]">
                             {item.patient_id}
                           </span>
                         </td>
                         <td className="py-3 px-4 text-[var(--text-secondary)] whitespace-nowrap">
-                          {item.answered_at ? formatTime(item.answered_at) : 'Not answered yet'}
+                          {item.answered_at ? formatAnsweredAt(item.answered_at, isAr) : unansweredLabel(statusView, isAr)}
                         </td>
                         <td className="py-3 px-4">
                           <TrendBadge trend={item.trend} />
@@ -228,22 +261,36 @@ const DoctorFollowupsPage: React.FC = () => {
                           {item.flagged ? (
                             <span className="inline-flex items-center gap-1 rounded-full bg-rose-500/10 px-2 py-0.5 text-[11px] font-bold text-rose-700 dark:text-rose-300">
                               <AlertTriangle className="h-3 w-3" />
-                              <span>Flagged</span>
+                              <span>{isAr ? 'تنبيه' : 'Flagged'}</span>
                             </span>
+                          ) : item.answered_at ? (
+                            <span className="text-[11px] text-[var(--text-muted)]">{isAr ? 'طبيعي' : 'Normal'}</span>
                           ) : (
-                            <span className="text-[11px] text-[var(--text-muted)]">Normal</span>
+                            <span className="text-[11px] text-[var(--text-muted)]">—</span>
+                          )}
+                          {item.flagged && item.flag_reason && (
+                            <p dir="auto" className="mt-1 max-w-[220px] text-[11px] text-rose-700 dark:text-rose-300">
+                              {item.flag_reason}
+                            </p>
                           )}
                         </td>
                         <td className="py-3 px-4 text-[var(--text-secondary)]">
-                          <div className="flex items-center gap-1 text-[10px] font-semibold text-teal-700 dark:text-teal-400 mb-0.5">
-                            <span>AI draft</span>
-                            <span>•</span>
-                            <span className="uppercase">{item.approval_status}</span>
-                          </div>
-                          <p className="line-clamp-2">{item.ai_summary ?? '—'}</p>
+                          {item.ai_summary ? (
+                            <>
+                              <div className="text-[10px] font-semibold text-teal-700 dark:text-teal-400 mb-0.5">
+                                {approvalStatusLabel(item.approval_status, isAr)}
+                              </div>
+                              <p dir="auto" className="line-clamp-2">{item.ai_summary}</p>
+                            </>
+                          ) : item.answered_at ? (
+                            <p className="text-[11px] italic text-[var(--text-muted)]">{summaryPreparingText(isAr)}</p>
+                          ) : (
+                            '—'
+                          )}
                         </td>
                         <td className="py-3 px-4 text-end whitespace-nowrap">
-                          {item.approval_status === 'draft' ? (
+                          {/* Only a summary can be approved: none before the patient answers and the AI summarises. */}
+                          {item.ai_summary && item.approval_status === 'draft' ? (
                             <Button
                               variant="outline"
                               size="sm"
@@ -251,13 +298,15 @@ const DoctorFollowupsPage: React.FC = () => {
                               onClick={() => handleApprove(item.followup_id)}
                               leftIcon={<CheckCircle className="h-3.5 w-3.5 text-emerald-600" />}
                             >
-                              Approve (S4)
+                              {isAr ? 'اعتماد' : 'Approve'}
                             </Button>
-                          ) : (
+                          ) : item.approval_status === 'approved' ? (
                             <span className="inline-flex items-center gap-1 text-[11px] font-semibold text-emerald-600 dark:text-emerald-400">
                               <CheckCircle className="h-3.5 w-3.5" />
-                              <span>Approved</span>
+                              <span>{isAr ? 'معتمد' : 'Approved'}</span>
                             </span>
+                          ) : (
+                            <span className="text-[11px] text-[var(--text-muted)]">—</span>
                           )}
                         </td>
                       </tr>
@@ -274,6 +323,7 @@ const DoctorFollowupsPage: React.FC = () => {
                 <ScrollAnimation key={item.followup_id} variant="fade-up" delay={index * 70}>
                   <DoctorFollowupCard
                     item={item}
+                    listStatus={statusView}
                     onApprove={handleApprove}
                     isApproving={approvingId === item.followup_id}
                   />
@@ -283,7 +333,6 @@ const DoctorFollowupsPage: React.FC = () => {
           );
         }}
       </QueryBoundary>
-      </ScrollAnimation>
     </div>
   );
 };

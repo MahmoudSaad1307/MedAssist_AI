@@ -29,7 +29,6 @@ os.environ.update(
         "MAZEN_SERVICE_URL": "http://mazen-service",
         "PUBLIC_URL": "http://gateway-stub",
         "ALLOWED_ORIGIN": "http://localhost:3000",
-        "DEMO_DOCTOR_ID": "doc_003",
         "LLM_API_KEY": "",  # tests always use the fake AI, never the real model in .env
         "LLM_BASE_URL": "",
         "MODEL_NAME": "",

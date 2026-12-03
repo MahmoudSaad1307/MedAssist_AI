@@ -1,4 +1,5 @@
 import React, { useRef, useState, useEffect } from 'react';
+import { useTranslation } from 'react-i18next';
 import { Play, Pause, Volume2, RotateCcw } from 'lucide-react';
 import { cn } from '@/shared/utils/cn';
 import { speakNaturally } from '@/shared/utils/bilingual-medicine';
@@ -64,6 +65,8 @@ export const AudioPlayer: React.FC<AudioPlayerProps> = ({
   transcript,
   className,
 }) => {
+  const { i18n } = useTranslation('common');
+  const isAr = i18n.language === 'ar';
   const audioRef = useRef<HTMLAudioElement | null>(null);
   const [resolvedSrc, setResolvedSrc] = useState<string>(src);
   const [isPlaying, setIsPlaying] = useState(false);
@@ -168,7 +171,11 @@ export const AudioPlayer: React.FC<AudioPlayerProps> = ({
   return (
     <div
       role="region"
-      aria-label={title ? `Audio player: ${title}` : 'Audio narration player'}
+      aria-label={
+        isAr
+          ? title ? `مشغل الصوت: ${title}` : 'مشغل الصوت'
+          : title ? `Audio player: ${title}` : 'Audio narration player'
+      }
       className={cn(
         'rounded-xl border border-[var(--border-default)] bg-[var(--surface-card)] p-4 shadow-xs space-y-3',
         className
@@ -203,7 +210,9 @@ export const AudioPlayer: React.FC<AudioPlayerProps> = ({
           type="button"
           onClick={togglePlay}
           className="touch-target flex h-11 w-11 shrink-0 items-center justify-center rounded-full bg-teal-600 text-white shadow-xs hover:bg-teal-500 focus-ring transition"
-          aria-label={isPlaying ? 'Pause narration' : 'Play narration'}
+          aria-label={
+            isPlaying ? (isAr ? 'إيقاف مؤقت' : 'Pause narration') : isAr ? 'تشغيل' : 'Play narration'
+          }
         >
           {isPlaying ? <Pause className="h-5 w-5" /> : <Play className="h-5 w-5 ps-0.5" />}
         </button>
@@ -217,11 +226,11 @@ export const AudioPlayer: React.FC<AudioPlayerProps> = ({
             step={0.1}
             value={currentTime}
             onChange={handleSeek}
-            aria-label="Audio progress slider"
+            aria-label={isAr ? 'تقدم الصوت' : 'Audio progress slider'}
             aria-valuemin={0}
             aria-valuemax={Math.round(duration)}
             aria-valuenow={Math.round(currentTime)}
-            aria-valuetext={`${formatTime(currentTime)} of ${formatTime(duration)}`}
+            aria-valuetext={`${formatTime(currentTime)} ${isAr ? 'من' : 'of'} ${formatTime(duration)}`}
             className="w-full accent-teal-600 cursor-pointer h-2 bg-[var(--surface-subtle)] rounded-lg"
           />
           <div className="flex justify-between text-[11px] font-mono text-[var(--text-muted)]">
@@ -235,8 +244,12 @@ export const AudioPlayer: React.FC<AudioPlayerProps> = ({
           type="button"
           onClick={cycleSpeed}
           className="touch-target flex h-9 items-center justify-center rounded-lg border border-[var(--border-default)] bg-[var(--surface-subtle)] px-2.5 text-xs font-mono font-semibold text-[var(--text-primary)] hover:bg-[var(--border-default)] focus-ring"
-          aria-label={`Playback speed: ${playbackRate}x. Click to change.`}
-          title="Playback speed (0.75x to 2.0x)"
+          aria-label={
+            isAr
+              ? `سرعة التشغيل: ${playbackRate}x. اضغط للتغيير.`
+              : `Playback speed: ${playbackRate}x. Click to change.`
+          }
+          title={isAr ? 'سرعة التشغيل (من 0.75x إلى 2.0x)' : 'Playback speed (0.75x to 2.0x)'}
         >
           {playbackRate}x
         </button>
@@ -252,8 +265,8 @@ export const AudioPlayer: React.FC<AudioPlayerProps> = ({
           }}
           disabled={currentTime === 0}
           className="touch-target flex h-9 w-9 items-center justify-center rounded-lg text-[var(--text-muted)] hover:bg-[var(--surface-subtle)] hover:text-[var(--text-primary)] focus-ring disabled:opacity-30"
-          aria-label="Restart audio to beginning"
-          title="Restart audio"
+          aria-label={isAr ? 'إعادة الصوت إلى البداية' : 'Restart audio to beginning'}
+          title={isAr ? 'إعادة من البداية' : 'Restart audio'}
         >
           <RotateCcw className="h-4 w-4" />
         </button>

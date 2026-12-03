@@ -1,4 +1,5 @@
 import React, { useState } from 'react';
+import { useTranslation } from 'react-i18next';
 import { Plus, X, Clock, AlertCircle } from 'lucide-react';
 import { Button } from '@/shared/ui/Button';
 
@@ -13,6 +14,8 @@ export const TimeChipPicker: React.FC<TimeChipPickerProps> = ({
   onChange,
   maxTimes = 6,
 }) => {
+  const { i18n } = useTranslation('common');
+  const isAr = i18n.language === 'ar';
   const [newTime, setNewTime] = useState('08:00');
   const [error, setError] = useState<string | null>(null);
 
@@ -21,11 +24,11 @@ export const TimeChipPicker: React.FC<TimeChipPickerProps> = ({
   const handleAddTime = (timeToAdd: string) => {
     setError(null);
     if (times.includes(timeToAdd)) {
-      setError(`Time ${timeToAdd} is already added.`);
+      setError(isAr ? `الوقت ${timeToAdd} مضاف بالفعل.` : `Time ${timeToAdd} is already added.`);
       return;
     }
     if (times.length >= maxTimes) {
-      setError(`Maximum limit of ${maxTimes} times reached.`);
+      setError(isAr ? `وصلت إلى الحد الأقصى: ${maxTimes} أوقات.` : `Maximum limit of ${maxTimes} times reached.`);
       return;
     }
 
@@ -36,7 +39,7 @@ export const TimeChipPicker: React.FC<TimeChipPickerProps> = ({
   const handleRemoveTime = (timeToRemove: string) => {
     setError(null);
     if (times.length <= 1) {
-      setError('You must keep at least 1 reminder time.');
+      setError(isAr ? 'يجب الإبقاء على وقت تذكير واحد على الأقل.' : 'You must keep at least 1 reminder time.');
       return;
     }
     const updated = times.filter((t) => t !== timeToRemove);
@@ -47,10 +50,10 @@ export const TimeChipPicker: React.FC<TimeChipPickerProps> = ({
     <div className="space-y-3 text-start">
       <div className="flex items-center justify-between">
         <label htmlFor="custom-time-input" className="text-xs font-semibold text-[var(--text-primary)]">
-          Scheduled Alert Times ({times.length}/{maxTimes})
+          {isAr ? `أوقات التذكير (${times.length}/${maxTimes})` : `Scheduled Alert Times (${times.length}/${maxTimes})`}
         </label>
         <span className="text-[11px] text-[var(--text-muted)]">
-          1 to 6 alert times per day
+          {isAr ? `من 1 إلى ${maxTimes} أوقات في اليوم` : `1 to ${maxTimes} alert times per day`}
         </span>
       </div>
 
@@ -58,7 +61,7 @@ export const TimeChipPicker: React.FC<TimeChipPickerProps> = ({
       <div className="flex flex-wrap gap-2 min-h-10 items-center p-2 rounded-xl border border-[var(--border-default)] bg-[var(--surface-subtle)]">
         {times.length === 0 ? (
           <span className="text-xs text-[var(--text-muted)] italic px-2">
-            No times selected yet
+            {isAr ? 'لم تختر أي وقت بعد' : 'No times selected yet'}
           </span>
         ) : (
           times.map((t) => (
@@ -72,7 +75,7 @@ export const TimeChipPicker: React.FC<TimeChipPickerProps> = ({
                 type="button"
                 onClick={() => handleRemoveTime(t)}
                 className="ms-1 rounded-sm p-0.5 text-teal-600 hover:bg-teal-500/20 focus-ring"
-                aria-label={`Remove alert time ${t}`}
+                aria-label={isAr ? `حذف وقت التذكير ${t}` : `Remove alert time ${t}`}
               >
                 <X className="h-3 w-3" />
               </button>
@@ -88,7 +91,7 @@ export const TimeChipPicker: React.FC<TimeChipPickerProps> = ({
           type="time"
           value={newTime}
           onChange={(e) => setNewTime(e.target.value)}
-          aria-label="Select custom alert time"
+          aria-label={isAr ? 'اختر وقت تذكير' : 'Select custom alert time'}
           className="rounded-lg border border-[var(--border-default)] bg-[var(--surface-card)] px-3 py-1.5 text-xs text-[var(--text-primary)] focus-ring"
         />
         <Button
@@ -99,7 +102,7 @@ export const TimeChipPicker: React.FC<TimeChipPickerProps> = ({
           disabled={times.length >= maxTimes}
           leftIcon={<Plus className="h-3.5 w-3.5" />}
         >
-          Add Time
+          {isAr ? 'إضافة وقت' : 'Add Time'}
         </Button>
 
         {/* Quick presets */}

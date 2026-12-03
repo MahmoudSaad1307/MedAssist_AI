@@ -1,5 +1,6 @@
 export type ReminderFormat = 'text' | 'visual' | 'audio';
-export type ReminderStatus = 'pending' | 'sent' | 'taken' | 'snoozed' | 'dismissed';
+/** The contract's statuses (M9). "Taken" and "Confirm" answers make a reminder 'acknowledged'. */
+export type ReminderStatus = 'pending' | 'sent' | 'acknowledged' | 'snoozed' | 'dismissed';
 export type ReminderIcon = 'pill' | 'calendar' | 'heart' | 'clipboard';
 export type ReminderType = 'medication' | 'appointment' | 'followup' | 'general';
 export type ReminderAction = 'taken' | 'snooze' | 'dismiss' | 'confirm';
@@ -23,6 +24,11 @@ export interface UpdatePreferencesRequest {
 export interface ReminderItem {
   reminder_id: string;
   type: ReminderType;
+  /**
+   * What the reminder is about (contract 0.3): the check-in (fu_…) for a follow-up reminder, the appointment (apt_…)
+   * for an appointment reminder, null for medication.
+   */
+  source_id: string | null;
   format: ReminderFormat;
   scheduled_at: string;
   status: ReminderStatus;

@@ -1,0 +1,69 @@
+import { describe, it, expect, afterEach } from 'vitest';
+import { render, screen } from '@testing-library/react';
+import { MemoryRouter, Routes, Route, useLocation } from 'react-router-dom';
+import { ProtectedRoute } from './ProtectedRoute';
+import { useAuthStore } from './auth.store';
+import LoginPage from '@/features/auth/pages/LoginPage';
+import { featureRegistry } from '@/features/_registry';
+
+/** Shows where the router ended up. */
+function Where() {
+  const location = useLocation();
+  return <p data-testid="where">{`${location.pathname}${location.search}`}</p>;
+}
+
+function renderAt(path: string, login: React.ReactElement = <Where />) {
+  render(
+    <MemoryRouter initialEntries={[path]}>
+      <Routes>
+        <Route
+          path="/appointments"
+          element={
+            <ProtectedRoute allowedRoles={['patient', 'admin']}>
+              <p>My appointments</p>
+            </ProtectedRoute>
+          }
+        />
+        <Route path="/login" element={login} />
+        <Route path="/portal/doctor" element={<Where />} />
+      </Routes>
+    </MemoryRouter>
+  );
+}
+
+afterEach(() => {
+  useAuthStore.getState().logout();
+  useAuthStore.getState().clearSignedOut();
+});
+
+describe('Who may open a page', () => {
+  it('a visitor who is not signed in goes to the login page, which brings them back afterwards', () => {
+    renderAt('/appointments');
+    expect(screen.getByTestId('where')).toHaveTextContent('/login?redirect=%2Fappointments');
+  });
+
+  it("right after Sign Out the login page doesn't bring the next person back to this page", () => {
+    useAuthStore.getState().quickDemoLogin('patient');
+    useAuthStore.getState().logout();
+    renderAt('/appointments');
+    expect(screen.getByTestId('where')).toHaveTextContent(/^\/login$/);
+  });
+
+  it('opening the login page ends that, so later links are remembered again', () => {
+    useAuthStore.getState().quickDemoLogin('patient');
+    useAuthStore.getState().logout();
+    renderAt('/login', <LoginPage />);
+    expect(useAuthStore.getState().justSignedOut).toBe(false);
+  });
+
+  it("the patient's appointments list is for patients (and the admin's sidebar link), not doctors", () => {
+    const appointments = featureRegistry.find((feature) => feature.id === 'appointments');
+    expect(appointments?.routes.find((route) => route.index)?.roles).toEqual(['patient', 'admin']);
+  });
+
+  it("a doctor opening the patient's appointments goes to the doctor's dashboard", () => {
+    useAuthStore.getState().quickDemoLogin('doctor');
+    renderAt('/appointments');
+    expect(screen.getByTestId('where')).toHaveTextContent('/portal/doctor');
+  });
+});

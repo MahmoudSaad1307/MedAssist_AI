@@ -1,6 +1,7 @@
 import React, { useState } from 'react';
+import { useTranslation } from 'react-i18next';
 import type { SlotItem, TimeOfDay } from '../models/appointment';
-import { MOCK_DOCTORS } from '../mocks/appointments.data';
+import { BOOKING_DOCTORS, bookingDoctorName } from '../models/doctor-directory';
 import { Select, SelectTrigger, SelectValue, SelectContent, SelectItem } from '@/shared/ui/Select';
 import { RadioGroup, RadioGroupItem } from '@/shared/ui/RadioGroup';
 import { EmptyState } from '@/shared/ui/EmptyState';
@@ -23,6 +24,8 @@ export const SlotPicker: React.FC<SlotPickerProps> = ({
   selectedTimeOfDay = 'any',
   onFilterChange,
 }) => {
+  const { i18n } = useTranslation('common');
+  const isAr = i18n.language === 'ar';
   const [doctorId, setDoctorId] = useState<string | null>(selectedDoctorId);
   const [timeOfDay, setTimeOfDay] = useState<TimeOfDay>(selectedTimeOfDay);
 
@@ -50,7 +53,7 @@ export const SlotPicker: React.FC<SlotPickerProps> = ({
 
   const formatDateHeader = (dateStr: string) => {
     const date = new Date(`${dateStr}T12:00:00+02:00`);
-    return new Intl.DateTimeFormat('en-GB', {
+    return new Intl.DateTimeFormat(isAr ? 'ar-EG-u-nu-latn' : 'en-GB', {
       weekday: 'long',
       day: 'numeric',
       month: 'long',
@@ -78,17 +81,17 @@ export const SlotPicker: React.FC<SlotPickerProps> = ({
         {/* Doctor Filter */}
         <div className="space-y-1.5">
           <label htmlFor="slot-doctor-filter" className="block text-xs font-semibold text-[var(--text-primary)]">
-            Filter by Doctor
+            {isAr ? 'تصفية حسب الطبيب' : 'Filter by Doctor'}
           </label>
           <Select value={doctorId || 'all'} onValueChange={handleDoctorChange}>
             <SelectTrigger id="slot-doctor-filter">
-              <SelectValue placeholder="All Available Doctors" />
+              <SelectValue placeholder={isAr ? 'كل الأطباء المتاحين' : 'All Available Doctors'} />
             </SelectTrigger>
             <SelectContent>
-              <SelectItem value="all">All Available Doctors</SelectItem>
-              {MOCK_DOCTORS.map((doc) => (
+              <SelectItem value="all">{isAr ? 'كل الأطباء المتاحين' : 'All Available Doctors'}</SelectItem>
+              {BOOKING_DOCTORS.map((doc) => (
                 <SelectItem key={doc.id} value={doc.id}>
-                  {doc.name} ({doc.specialty})
+                  {isAr ? `${doc.name_ar} (${doc.specialty_ar})` : `${doc.name_en} (${doc.specialty_en})`}
                 </SelectItem>
               ))}
             </SelectContent>
@@ -98,7 +101,7 @@ export const SlotPicker: React.FC<SlotPickerProps> = ({
         {/* Time of Day Filter */}
         <div className="space-y-1.5">
           <span className="block text-xs font-semibold text-[var(--text-primary)]">
-            Filter by Time of Day
+            {isAr ? 'تصفية حسب وقت اليوم' : 'Filter by Time of Day'}
           </span>
           <RadioGroup
             value={timeOfDay}
@@ -106,10 +109,10 @@ export const SlotPicker: React.FC<SlotPickerProps> = ({
             className="grid grid-cols-4 gap-1.5"
           >
             {[
-              { id: 'time-any', value: 'any', label: 'Any' },
-              { id: 'time-morning', value: 'morning', label: 'Morning' },
-              { id: 'time-afternoon', value: 'afternoon', label: 'Afternoon' },
-              { id: 'time-evening', value: 'evening', label: 'Evening' },
+              { id: 'time-any', value: 'any', label: isAr ? 'أي وقت' : 'Any' },
+              { id: 'time-morning', value: 'morning', label: isAr ? 'الصباح' : 'Morning' },
+              { id: 'time-afternoon', value: 'afternoon', label: isAr ? 'بعد الظهر' : 'Afternoon' },
+              { id: 'time-evening', value: 'evening', label: isAr ? 'المساء' : 'Evening' },
             ].map((t) => (
               <label
                 key={t.value}
@@ -137,7 +140,7 @@ export const SlotPicker: React.FC<SlotPickerProps> = ({
                 <Clock className="h-4 w-4 text-teal-600 dark:text-teal-400" />
                 <span>{formatDateHeader(dateKey)}</span>
                 <span className="ms-auto text-[11px] font-normal text-[var(--text-muted)]">
-                  {daySlots.length} available
+                  {isAr ? `${daySlots.length} متاح` : `${daySlots.length} available`}
                 </span>
               </div>
 
@@ -156,12 +159,13 @@ export const SlotPicker: React.FC<SlotPickerProps> = ({
                           : 'border-[var(--border-default)] bg-[var(--surface-card)] hover:border-teal-500/50 hover:bg-[var(--surface-subtle)]'
                       }`}
                     >
-                      <span className="text-sm font-bold text-[var(--text-primary)]">
+                      {/* ltr: in Arabic the range must still read start – end */}
+                      <span dir="ltr" className="text-sm font-bold text-[var(--text-primary)]">
                         {formatSlotTime(slot.start)} – {formatSlotTime(slot.end)}
                       </span>
                       <span className="flex items-center gap-1 text-[11px] text-[var(--text-secondary)] mt-1 truncate w-full">
                         <User className="h-3 w-3 shrink-0 text-teal-600 dark:text-teal-400" />
-                        <span className="truncate">{slot.doctor_name}</span>
+                        <span className="truncate">{bookingDoctorName(slot.doctor_id, isAr) ?? slot.doctor_name}</span>
                       </span>
                     </button>
                   );
@@ -173,8 +177,12 @@ export const SlotPicker: React.FC<SlotPickerProps> = ({
       ) : (
         <EmptyState
           icon={CalendarX}
-          title="No Available Slots"
-          description="There are no free clinical slots matching your selected dates, doctor, or time of day. Try selecting another date range."
+          title={isAr ? 'لا توجد مواعيد متاحة' : 'No Available Slots'}
+          description={
+            isAr
+              ? 'لا توجد مواعيد متاحة بالتواريخ أو الطبيب أو الوقت المختار. جرّب تواريخ أخرى.'
+              : 'There are no free clinical slots matching your selected dates, doctor, or time of day. Try selecting another date range.'
+          }
         />
       )}
     </div>

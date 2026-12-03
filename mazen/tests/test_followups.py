@@ -1,9 +1,18 @@
 """follow-up-automation: the job, M11, M12 (safety rule + AI), M13."""
 
+import logging
+from datetime import datetime, timedelta
+
 import pytest
 
 from app import db
-from app.follow_up_automation import retry_missing_summaries
+from app.follow_up_automation import (
+    create_followups,
+    find_warning_signs,
+    remind_unanswered_checkins,
+    retry_missing_summaries,
+)
+from app.timeutil import now
 from gateway_stub import main as stub
 from tests.helpers import (
     answer_checkin,
@@ -51,6 +60,58 @@ def test_job_does_not_create_the_same_checkin_twice(client):
     finish_visit(appointment)
     finish_visit(appointment)
     assert db.query_one("SELECT count(*) AS n FROM followups")["n"] == 1
+
+
+# ---------- The second reminder for a check-in nobody answered ----------
+
+
+def checkin_reminders(followup_id: str) -> list[dict]:
+    return db.query(
+        "SELECT title, body_text, scheduled_at FROM reminders WHERE type = 'followup' AND source_id = %s ORDER BY scheduled_at",
+        [followup_id],
+    )
+
+
+def test_an_unanswered_checkin_gets_one_more_reminder_after_3_days(client):
+    followup_id = checkin_for(client)
+    [first] = checkin_reminders(followup_id)
+
+    remind_unanswered_checkins(first["scheduled_at"] + timedelta(days=2, hours=23))
+    assert len(checkin_reminders(followup_id)) == 1  # not yet
+
+    remind_unanswered_checkins(first["scheduled_at"] + timedelta(days=3))
+    remind_unanswered_checkins(first["scheduled_at"] + timedelta(days=4))  # only once
+    _, second = checkin_reminders(followup_id)
+    closes = get_checkin(client, followup_id).json()["expires_at"][:10]
+    assert second["title"] == "Your check-in is still open"
+    assert second["body_text"] == f"Your doctor would still like to hear how you are. Please answer by {closes}."
+    assert second["scheduled_at"] == first["scheduled_at"] + timedelta(days=3)
+
+    shown = [reminder for reminder in reminders_of(client) if reminder["type"] == "followup"]
+    assert [reminder["title"] for reminder in shown] == ["Your check-in is still open", "How are you feeling?"]
+    assert {reminder["icon"] for reminder in shown} == {"clipboard"}
+
+
+def test_the_second_reminder_is_in_the_patients_language(client):
+    set_preferences(client, language="ar")
+    followup_id = checkin_for(client)
+    [first] = checkin_reminders(followup_id)
+    remind_unanswered_checkins(first["scheduled_at"] + timedelta(days=3))
+    _, second = checkin_reminders(followup_id)
+    closes = get_checkin(client, followup_id).json()["expires_at"][:10]
+    assert second["title"] == "المتابعة ما زالت مفتوحة"
+    assert second["body_text"] == f"ما زال طبيبك يود معرفة حالك. من فضلك أجب حتى يوم {closes}."
+
+
+def test_no_second_reminder_once_answered_or_closed(client):
+    answered = finish_visit(book(client, slot=free_slot(client, index=0)))
+    closed = finish_visit(book(client, slot=free_slot(client, index=1)))
+    answer_checkin(client, answered)
+
+    expires_at = datetime.fromisoformat(get_checkin(client, closed).json()["expires_at"])
+    remind_unanswered_checkins(expires_at + timedelta(minutes=1))  # also more than 3 days after both reminders
+    assert len(checkin_reminders(answered)) == 1
+    assert len(checkin_reminders(closed)) == 1
 
 
 # ---------- M11 ----------
@@ -149,6 +210,91 @@ def test_the_ai_can_never_remove_the_rules_flag(client, monkeypatch):
     [item] = doctor_list(client)
     assert item["flagged"] is True
     assert item["trend"] == "worsening"
+
+
+# ---------- M12: warning signs in the patient's own words ----------
+
+
+@pytest.mark.parametrize(
+    ("text", "signs"),
+    [
+        ("Much better, but I had chest pain last night", ["chest_pain"]),
+        ("Sometimes I can’t breathe at night", ["breathing"]),  # a curly apostrophe, as phones type it
+        ("There was blood when I cough", ["bleeding"]),
+        ("I was feeling faint and passed out", ["fainting"]),
+        ("My lips and tongue swelled after the new tablets; swollen lips all day", ["allergic_reaction"]),
+        ("أحسن الحمد لله بس صدري بيوجعني بالليل", ["chest_pain"]),
+        ("أُغمي عليّ امبارح", ["fainting"]),  # vowel marks and shadda are ignored
+        ("مش قادرة اتنفس كويس", ["breathing"]),  # أ or ا, written either way
+        ("chest pain and shortness of breath", ["chest_pain", "breathing"]),
+        ("I feel fine, the rash is gone", []),
+        ("الحمد لله تمام", []),
+    ],
+)
+def test_warning_words(text, signs):
+    assert find_warning_signs([text]) == signs
+
+
+def test_a_warning_sign_flags_even_when_the_patient_feels_better(client, caplog):
+    caplog.set_level(logging.WARNING)
+    answer_checkin(client, checkin_for(client), choice="better", text="Much better, but I had chest pain last night")
+    [item] = doctor_list(client)
+    assert item["flagged"] is True
+    assert item["trend"] == "improving"  # the patient's own choice stays the trend
+    assert item["flag_reason"] == "Patient mentions: chest pain"
+    assert "Doctor alert" in caplog.text
+    assert "chest" not in caplog.text  # ids only in the log
+
+
+def test_a_warning_sign_in_arabic(client):
+    answer_checkin(client, checkin_for(client), choice="better", language="ar", text="أحسن الحمد لله بس أُغمي عليّ امبارح")
+    [item] = doctor_list(client)
+    assert item["flagged"] is True
+    assert item["flag_reason"] == "Patient mentions: fainting"
+
+
+def test_warning_signs_and_worse_are_both_named(client):
+    answer_checkin(client, checkin_for(client), choice="worse", text="Chest pain and I can't breathe well")
+    [item] = doctor_list(client)
+    assert item["flag_reason"] == "Patient mentions: chest pain, trouble breathing; Patient reports symptoms are worse"
+
+
+def test_warning_signs_flag_while_the_ai_is_down(client):
+    stub.ai_switch["down"] = True
+    response = answer_checkin(client, checkin_for(client), choice="better", text="I passed out at work")
+    assert response.status_code == 503
+    [item] = doctor_list(client)
+    assert item["flagged"] is True
+    assert item["flag_reason"] == "Patient mentions: fainting"
+
+
+def test_the_ai_can_add_a_warning_sign_the_word_list_missed(client, monkeypatch, caplog):
+    caplog.set_level(logging.WARNING)
+    # "headache" isn't a warning sign the service knows, so it is dropped instead of failing the summary.
+    ai_answer = {"trend": "improving", "summary": "Patient says they fell down.", "warning_signs": ["fainting", "headache"]}
+    monkeypatch.setattr(stub, "fake_summary", lambda prompt: ai_answer)
+    answer_checkin(client, checkin_for(client), choice="better", text="Everything went dark and I fell down")
+    [item] = doctor_list(client)
+    assert item["flagged"] is True
+    assert item["trend"] == "improving"
+    assert item["flag_reason"] == "AI notes a possible warning sign: fainting"
+    assert "Doctor alert" in caplog.text
+
+
+def test_the_ai_does_not_repeat_a_sign_the_word_list_found(client, monkeypatch):
+    ai_answer = {"trend": "improving", "summary": "Patient says chest pain.", "warning_signs": ["chest_pain", "breathing"]}
+    monkeypatch.setattr(stub, "fake_summary", lambda prompt: ai_answer)
+    answer_checkin(client, checkin_for(client), choice="better", text="chest pain at night")
+    [item] = doctor_list(client)
+    assert item["flag_reason"] == "Patient mentions: chest pain; AI notes a possible warning sign: trouble breathing"
+
+
+def test_an_ai_answer_without_warning_signs_still_works(client, monkeypatch):
+    monkeypatch.setattr(stub, "fake_summary", lambda prompt: {"trend": "improving", "summary": "Patient says they are fine."})
+    answer_checkin(client, checkin_for(client), choice="better", text="All good")
+    [item] = doctor_list(client)
+    assert item["flagged"] is False
+    assert item["ai_summary"] == "Patient says they are fine."
 
 
 def test_arabic_confirmation(client):
@@ -263,7 +409,7 @@ def test_doctor_list_filters(client):
 
 def test_other_or_unknown_doctor_sees_nothing(client):
     checkin_for(client)
-    assert doctor_list(client, doctor_id="doc_001") == []
+    assert doctor_list(client, doctor_id="doc_004") == []
     response = client.post("/followups-doctor-list", json={"doctor_id": "doc_999"})
     assert response.status_code == 200
     assert response.json() == {"items": [], "total": 0}
@@ -274,3 +420,58 @@ def test_doctor_list_limit_out_of_range(client, limit):
     response = client.post("/followups-doctor-list", json={"doctor_id": "doc_003", "limit": limit})
     assert response.status_code == 400
     assert response.json()["code"] == "INVALID_INPUT"
+
+
+# ---------- A check-in's reminders close when it needs no answer ----------
+
+
+def followup_reminders(client) -> list[dict]:
+    return [reminder for reminder in reminders_of(client) if reminder["type"] == "followup"]
+
+
+def test_answering_a_checkin_closes_its_reminder(client):
+    followup_id = finish_visit(book(client))
+    [waiting] = followup_reminders(client)
+    assert waiting["status"] in ("pending", "sent")
+
+    answer_checkin(client, followup_id)
+    [closed] = followup_reminders(client)
+    assert closed["status"] == "acknowledged"
+    assert closed["actions"] == []  # no buttons once it needs no answer
+
+
+def test_ending_one_visit_early_leaves_the_others_and_reminds_now(client):
+    """scripts/end_visit: only the named visit ends, and its check-in reminder is due now, not at the pretend time."""
+    early = book(client, slot=free_slot(client, index=0))
+    named = book(client, slot=free_slot(client, index=0))  # the next free slot, after the first one
+    pretend = max(datetime.fromisoformat(early["end"]), datetime.fromisoformat(named["end"])) + timedelta(minutes=1)
+
+    create_followups(current_time=pretend, only_appointment=named["appointment_id"], remind_at=now())
+
+    rows = db.query(
+        "SELECT appointment_id, status FROM appointments WHERE appointment_id = ANY(%s)",
+        [[early["appointment_id"], named["appointment_id"]]],
+    )
+    statuses = {row["appointment_id"]: row["status"] for row in rows}
+    assert statuses == {early["appointment_id"]: "booked", named["appointment_id"]: "completed"}
+    [reminder] = followup_reminders(client)
+    assert datetime.fromisoformat(reminder["scheduled_at"]) <= now()
+
+
+def test_a_pretend_time_never_expires_checkins_early(client):
+    followup_id = finish_visit(book(client))
+    db.execute("UPDATE followups SET expires_at = now() + interval '1 hour' WHERE followup_id = %s", [followup_id])
+
+    create_followups(current_time=now() + timedelta(days=2))  # as scripts/end_visit does for a later visit
+
+    assert db.query_one("SELECT status FROM followups WHERE followup_id = %s", [followup_id])["status"] == "pending"
+
+
+def test_an_expired_checkins_reminder_closes_as_dismissed(client):
+    """The contract's M9 statuses have no "expired": the reminder is dismissed, so it leaves the patient's Active list."""
+    followup_id = finish_visit(book(client))
+    db.execute("UPDATE followups SET expires_at = now() - interval '1 minute' WHERE followup_id = %s", [followup_id])
+
+    create_followups()  # the job that expires old check-ins
+    [closed] = followup_reminders(client)
+    assert closed["status"] == "dismissed"

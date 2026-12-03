@@ -7,6 +7,7 @@ import { QueryBoundary } from '@/shared/ui/QueryBoundary';
 import { ChoiceQuestion } from '../components/ChoiceQuestion';
 import { FreeQuestion } from '../components/FreeQuestion';
 import { FollowupConfirmation } from '../components/FollowupConfirmation';
+import { YourCheckins } from '../components/YourCheckins';
 import { Button } from '@/shared/ui/Button';
 import { ArrowLeft, ArrowRight, CheckCircle2, ClipboardCheck } from 'lucide-react';
 import { useToast } from '@/shared/ui/use-toast';
@@ -19,12 +20,14 @@ const FollowupCheckinPage: React.FC = () => {
   const isAr = i18n.language === 'ar';
   const { user } = useAuthStore();
   const patientId = user?.patient_id || 'pat_001';
-  // The check-in to open comes from the link, e.g. /followups?followup_id=fu_0002
+  // The check-in to open comes from its link, e.g. /followups?followup_id=fu_0002 (its reminder's button). Without one
+  // (the sidebar, the dashboard) the page lists the check-ins waiting for an answer. There used to be a fallback to
+  // the demo check-in fu_0001, which said "already answered" about a check-in the patient never opened.
   const [searchParams] = useSearchParams();
-  const followupId = searchParams.get('followup_id') || 'fu_0001';
+  const followupId = searchParams.get('followup_id');
 
   const checkinQuery = useFollowupCheckin({
-    followup_id: followupId,
+    followup_id: followupId ?? '',
     patient_id: patientId,
   });
 
@@ -83,6 +86,7 @@ const FollowupCheckinPage: React.FC = () => {
   };
 
   const handleSubmit = async () => {
+    if (!followupId) return;
     try {
       // Only send questions the patient actually answered.
       const payloadAnswers: AnswerItem[] = Object.values(answers).filter(
@@ -97,9 +101,12 @@ const FollowupCheckinPage: React.FC = () => {
       });
 
       setSubmitted({ message: res.confirmation_message, at: new Date().toISOString() });
-      toast.success('Check-in Complete', 'Your health update has been submitted to your doctor.');
+      toast.success(
+        isAr ? 'تم إرسال المتابعة' : 'Check-in Complete',
+        isAr ? 'وصلت إجاباتك إلى طبيبك.' : 'Your health update has been submitted to your doctor.'
+      );
     } catch (err: unknown) {
-      toast.error('Submission Failed', getErrorMessage(err));
+      toast.error(isAr ? 'تعذر الإرسال' : 'Submission Failed', getErrorMessage(err));
     }
   };
 
@@ -117,8 +124,8 @@ const FollowupCheckinPage: React.FC = () => {
           </h1>
           <p className="text-xs text-[var(--text-secondary)]">
             {isAr
-              ? 'استبيان صحي سريع لإطلاع فريق الرعاية على تطورات حالتك ومدى تعافيك (M11, M12)'
-              : 'A quick health check to update your care team on your recovery progress (M11, M12)'}
+              ? 'استبيان صحي سريع لإطلاع فريق الرعاية على تطورات حالتك ومدى تعافيك.'
+              : 'A quick health check to update your care team on your recovery progress.'}
           </p>
         </div>
       </div>
@@ -127,6 +134,8 @@ const FollowupCheckinPage: React.FC = () => {
       <ScrollAnimation variant="fade-up" delay={150}>
       {submitted ? (
         <FollowupConfirmation message={submitted.message} receivedAt={submitted.at} />
+      ) : !followupId ? (
+        <YourCheckins patientId={patientId} />
       ) : (
         <QueryBoundary
           query={checkinQuery}

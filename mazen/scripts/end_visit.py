@@ -4,8 +4,9 @@ Normally the follow-up job waits for the visit's real end time. For a demo or a 
 
     uv run python -m scripts.end_visit apt_0001
 
-It runs the follow-up job as if the time were just after that visit's end. Any other booked visit that
-ends before then is finished too. Uses the database in .env, and the gateway too if the patient prefers audio.
+It runs the follow-up job as if the time were just after that visit's end, for that visit only: other booked
+visits keep their real end time. The check-in's reminder is due at once, so it is sent within a minute. Uses the
+database in .env, and the gateway too if the patient prefers audio.
 """
 
 import sys
@@ -13,6 +14,7 @@ from datetime import timedelta
 
 from app import db
 from app.follow_up_automation import create_followups
+from app.timeutil import now
 
 
 def end_visit(appointment_id: str) -> None:
@@ -27,13 +29,14 @@ def end_visit(appointment_id: str) -> None:
     if visit["status"] not in ("booked", "completed"):
         sys.exit(f"Appointment {appointment_id} is {visit['status']}, so it gets no follow-up")
 
-    create_followups(current_time=visit["end_at"] + timedelta(minutes=1))
+    create_followups(current_time=visit["end_at"] + timedelta(minutes=1), only_appointment=appointment_id, remind_at=now())
     followup = db.query_one(
         "SELECT followup_id, patient_id FROM followups WHERE appointment_id = %s",
         [appointment_id],
     )
     print(f"Visit {appointment_id} is completed. Follow-up {followup['followup_id']} for {followup['patient_id']}.")
     print(f"Open it on the website: http://localhost:3000/followups?followup_id={followup['followup_id']}")
+    print("Or open Follow-ups in the sidebar, or the check-in's reminder on Reminders (sent within a minute).")
     if followup["patient_id"] != "pat_001":
         print("Note: the website always acts as pat_001, so it can only open pat_001's check-ins.")
 

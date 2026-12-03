@@ -21,6 +21,7 @@ from fastapi import FastAPI, Request
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.staticfiles import StaticFiles
 
+from clients.mazen_client import forward_to_mazen
 from clients.n8n_client import forward_to_n8n
 from core.errors import register_exception_handlers
 from core.security import api_key_middleware
@@ -107,14 +108,15 @@ app.include_router(documents.router)
 
 
 # ── Mazen's Endpoints Proxy (M1–M13) ──
+# His Python service when MAZEN_SERVICE_URL is set, n8n otherwise (clients/mazen_client.py).
 @app.post("/api/appointments/parse-intent")
 async def m1_parse_intent(request: Request):
-    return await forward_to_n8n("appointments-parse-intent", await request.json())
+    return await forward_to_mazen("appointments-parse-intent", await request.json())
 
 
 @app.get("/api/appointments/slots")
 async def m2_slots(date_from: str, date_to: str, time_of_day: str = "any", doctor_id: str | None = None):
-    return await forward_to_n8n(
+    return await forward_to_mazen(
         "appointments-slots",
         {"date_from": date_from, "date_to": date_to, "time_of_day": time_of_day, "doctor_id": doctor_id},
     )
@@ -122,69 +124,69 @@ async def m2_slots(date_from: str, date_to: str, time_of_day: str = "any", docto
 
 @app.post("/api/appointments")
 async def m3_create_appointment(request: Request):
-    return await forward_to_n8n("appointments-create", await request.json())
+    return await forward_to_mazen("appointments-create", await request.json())
 
 
 @app.get("/api/appointments")
 async def m4_list_appointments(patient_id: str, status: str | None = None):
-    return await forward_to_n8n("appointments-list", {"patient_id": patient_id, "status": status})
+    return await forward_to_mazen("appointments-list", {"patient_id": patient_id, "status": status})
 
 
 @app.delete("/api/appointments/{appointment_id}")
 async def m5_cancel_appointment(appointment_id: str, request: Request):
     body = await request.json() if await request.body() else {}
     body["appointment_id"] = appointment_id
-    return await forward_to_n8n("appointments-cancel", body)
+    return await forward_to_mazen("appointments-cancel", body)
 
 
 @app.put("/api/appointments/{appointment_id}")
 async def m6_reschedule_appointment(appointment_id: str, request: Request):
     body = await request.json()
     body["appointment_id"] = appointment_id
-    return await forward_to_n8n("appointments-reschedule", body)
+    return await forward_to_mazen("appointments-reschedule", body)
 
 
 @app.get("/api/patients/{patient_id}/preferences")
 async def m7_get_preferences(patient_id: str):
-    return await forward_to_n8n("preferences-get", {"patient_id": patient_id})
+    return await forward_to_mazen("preferences-get", {"patient_id": patient_id})
 
 
 @app.put("/api/patients/{patient_id}/preferences")
 async def m8_update_preferences(patient_id: str, request: Request):
     body = await request.json()
     body["patient_id"] = patient_id
-    return await forward_to_n8n("preferences-update", body)
+    return await forward_to_mazen("preferences-update", body)
 
 
 @app.get("/api/reminders")
 async def m9_list_reminders(patient_id: str, status: str | None = None, limit: int = 20):
-    return await forward_to_n8n("reminders-list", {"patient_id": patient_id, "status": status, "limit": limit})
+    return await forward_to_mazen("reminders-list", {"patient_id": patient_id, "status": status, "limit": limit})
 
 
 @app.post("/api/reminders/{reminder_id}/ack")
 async def m10_ack_reminder(reminder_id: str, request: Request):
     body = await request.json()
     body["reminder_id"] = reminder_id
-    return await forward_to_n8n("reminders-ack", body)
+    return await forward_to_mazen("reminders-ack", body)
 
 
 @app.get("/api/followups/{followup_id}")
 async def m11_get_followup(followup_id: str, patient_id: str):
-    return await forward_to_n8n("followups-get", {"followup_id": followup_id, "patient_id": patient_id})
+    return await forward_to_mazen("followups-get", {"followup_id": followup_id, "patient_id": patient_id})
 
 
 @app.post("/api/followups/{followup_id}/reply")
 async def m12_reply_followup(followup_id: str, request: Request):
     body = await request.json()
     body["followup_id"] = followup_id
-    return await forward_to_n8n("followups-reply", body)
+    return await forward_to_mazen("followups-reply", body)
 
 
 @app.get("/api/doctor/followups")
 async def m13_doctor_followups(
     doctor_id: str, status: str | None = None, flagged_only: bool = False, limit: int = 50
 ):
-    return await forward_to_n8n(
+    return await forward_to_mazen(
         "followups-doctor-list",
         {"doctor_id": doctor_id, "status": status, "flagged_only": flagged_only, "limit": limit},
     )

@@ -81,7 +81,10 @@
     "restricted": "Role Restricted",
     "switchToTest": "Switch role to preview",
     "draft": "AI Draft, Needs Review",
-    "approved": "Doctor Approved"
+    "approved": "Doctor Approved",
+    "errorOccurred": "Unable to Load Data",
+    "noRecords": "No Records Found",
+    "noRecordsDescription": "There is currently no data available for this section."
   },
   "actions": {
     "save": "Save Changes",
@@ -110,6 +113,7 @@
     "noError": "Normal (No Forced Error)",
     "endpoints": "Endpoint Routing Table",
     "reset": "Reset All To Mocks",
+    "allReal": "Set All To Real",
     "activeRole": "Simulated Role",
     "activeLang": "Active Language"
   },

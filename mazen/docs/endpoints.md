@@ -19,7 +19,29 @@ Errors: INVALID_INPUT 400, INTENT_NOT_UNDERSTOOD 422, AI_INVALID_OUTPUT 502, AI_
 Tested with: pytest (tests/test_intent.py) + Postman; all cases in 6.2 and 6.3
 ```
 
-**Known limits:** The AI never books. `summary_text` is written by our code from the dates, not by the AI. A `doctor_id` the AI makes up is dropped. The AI only gets the text, today's date and the doctor list.
+**Known limits:** The AI never books. `summary_text` is written by our code, not by the AI. A `doctor_id` the AI makes up is dropped. The AI only gets the text, today's date, the doctor list (English and Arabic names) and the specialty list.
+
+**What M1 understands, using only the contract's fields** (prompt `intent_v6`):
+
+| The patient writes | intent | summary_text |
+|---|---|---|
+| "next week" / "الأسبوع الجاي" | Saturday to Friday of next week: the week starts on Saturday, as in Egypt (our code picks these dates; on a Friday, next week starts tomorrow) | "Sat 7 Nov to Fri 13 Nov, any time" |
+| "as soon as possible" / "أقرب موعد" | today to 6 days later (our code picks these dates), `any` | "As soon as possible: Wed 4 Nov to Tue 10 Nov, any time" |
+| "at 10 pm" / "الساعة 10 بالليل" (a time, no day) | the next 7 days starting tomorrow, `evening` | "Any day: Thu 5 Nov to Wed 11 Nov, evening, around 22:00" (the booking page reads "Any day:" / "أي يوم:" and asks which day) |
+| "tomorrow at 4pm" / "بكرا الساعة ٤ العصر" | the day, and the part of the day of that time (`afternoon`) | "Thu 5 Nov, afternoon, around 16:00" |
+| "with Dr. Sarah" / "مع د. سارة" | `doctor_id: "doc_004"` | "…, with Dr. Sarah El-Masry" |
+| "with Dr. Mona" (no such doctor) | `doctor_id: null` | "…. We couldn't find the doctor you named, so all doctors are shown." |
+| "a cardiologist" / "دكتور أطفال" | `specialty: "Cardiology"` (the clinic's name), `doctor_id: null` | "…, Cardiology" |
+| "a dermatologist" (nobody here) | `specialty: null` | "…. We don't have a doctor for the specialty you asked for, so all doctors are shown." |
+
+⚠ The contract's M1 example ("next week in the morning", asked on Wed 4 Nov) shows Mon 9 to Sun 15 Nov. Since
+2026-12-03 M1 answers Sat 7 to Fri 13 Nov for it: the same fields with the same meaning (the dates the patient meant),
+with the week starting on Saturday.
+
+A specialty is never chosen from symptoms ("chest pain" gives no specialty). The contract keeps `doctor_id` for a doctor
+the patient named, so for a specialty the **page** picks the doctor (the booking page uses the clinic's doctor list).
+⚠ The contract has no field for an exact time, so the time is only in `summary_text` as `HH:MM`; the booking page reads
+it back to put the slots nearest that time first. Keep the `HH:MM` if the wording changes.
 
 Sample request:
 
@@ -38,16 +60,52 @@ Sample response (200):
 {
   "intent": {
     "action": "book",
-    "date_from": "2026-11-16",
-    "date_to": "2026-11-22",
+    "date_from": "2026-11-14",
+    "date_to": "2026-11-20",
     "time_of_day": "morning",
     "doctor_id": null,
     "specialty": null
   },
-  "summary_text": "Mon 16 Nov to Sun 22 Nov, morning",
+  "summary_text": "Sat 14 Nov to Fri 20 Nov, morning",
   "confidence": 0.9
 }
 ```
+
+**No `follow_up` field.** An optional question for what the patient left out was tried; on 2026-12-01 Mahmoud
+decided to keep the contract as it is, so it was removed and M1 sends only the contract's fields (a test checks
+this). Instead, step 1 of the booking page goes on as a short conversation when the first message leaves something
+out. The page writes the question, the patient types, says or taps an answer, and M1 reads the whole request again
+with the answer added after a label ("I want to book at 10 pm. Visit day: Sunday"). It asks:
+
+| M1's answer | The page asks |
+|---|---|
+| 422 `INTENT_NOT_UNDERSTOOD` (no day and no time) | "When would you like to come?" (Tomorrow morning / Next week / As soon as possible) |
+| `summary_text` starts with "Any day:" / "أي يوم:" (a time, no day) | "Which day would you like to come?" (Tomorrow / Next week / Any day is fine) |
+| `time_of_day: "any"` (no time, or any time is fine) | "What time of day suits you?" (Morning / Afternoon / Evening / Any time is fine) |
+| `doctor_id` and `specialty` both `null` (no doctor or specialty, or one we don't have) | "Which doctor or specialty would you like?" (the clinic's five specialties / Any doctor is fine), unless the booking link already chose a doctor (`?doctor=`) |
+
+They come in that order, one at a time, and each reply first says back what M1 understood ("Got it, Sunday 6
+December."), from the contract's fields and the summary's "As soon as possible:" / "Any day:" starts. Every answer is
+handled the same way, whatever the question:
+
+- **It has what was asked** (M1's new answer fills it): go on to the next question. An answer to another question
+  ("tomorrow" to the time question) is kept too, and the open question is asked again without an apology.
+- **No preference** ("not sure", "whatever", "مش عارف", "Any … is fine"): the question is settled without asking M1
+  again. Before M1 understood anything, it means the earliest free times: M1 reads "When: As soon as possible", and the
+  day and time aren't asked. "Any time", "any doctor" or "whenever" anywhere, even in the first message, settle that
+  question too. These phrases are a word list in English and Arabic, on the page.
+- **Nothing in it for the question** ("potato", or a doctor we don't have): the answer is quoted and the same question
+  asked again, in other words the second time. It isn't added to the request M1 reads.
+
+Then step 2 shows the result as before. Requests and answers are only `text`, so the contract stays the same. Code:
+`src/features/appointments/models/booking-chat.ts` and `components/BookingChat.tsx`.
+
+**Typed or spoken.** Under the request box, "Speak instead of typing" lets the patient say the request: the browser
+turns the voice into text and adds it to the box (still within 300 characters), where the patient can correct it
+before sending. M1 receives the same `text` either way, so nothing changes here. It needs a browser with speech
+recognition (Google Chrome, Edge, Safari; Chrome sends the voice to Google's speech service to convert it). Firefox
+doesn't show the button, and browsers without the speech service (Vivaldi, Brave) show "Voice input is not available
+here. Try Google Chrome…". Code: `src/shared/ui/VoiceInputButton.tsx`.
 
 ## M2 · `appointments-slots`
 
@@ -82,14 +140,14 @@ Sample response (200): Shortened: the first 2 of 6 items are shown.
     {
       "slot_id": "slot_20261110_0900_doc_003",
       "doctor_id": "doc_003",
-      "doctor_name": "Dr. Demo Sample",
+      "doctor_name": "Dr. Tarek Mansour",
       "start": "2026-11-10T09:00:00+02:00",
       "end": "2026-11-10T09:30:00+02:00"
     },
     {
       "slot_id": "slot_20261110_0930_doc_003",
       "doctor_id": "doc_003",
-      "doctor_name": "Dr. Demo Sample",
+      "doctor_name": "Dr. Tarek Mansour",
       "start": "2026-11-10T09:30:00+02:00",
       "end": "2026-11-10T10:00:00+02:00"
     }
@@ -110,7 +168,10 @@ Errors: INVALID_INPUT 400, PATIENT_NOT_FOUND 404, SLOT_NOT_FOUND 404, SLOT_TAKEN
 Tested with: pytest (tests/test_appointments.py) + Postman; all cases in 6.2 and 6.3
 ```
 
-**Known limits:** Also creates the 24-hour reminder. `reason_text` is never logged. Booking a slot in the past is not blocked (M2 never offers one).
+**Known limits:** Also creates the 24-hour reminder. `reason_text` is never logged. A slot that has already started (M2 never offers one, but a page left open might send it) is refused with 400 `INVALID_INPUT`, details `["slot_id: this slot has already started"]`. Otherwise the visit job would mark it completed and send a check-in for a visit that never happened. The contract has no better code: `SLOT_TAKEN` is only for "someone else booked it first".
+
+**Typed or spoken.** The page's reason box has the same "Speak instead of typing" button as M1. M3 receives the same
+`reason_text` either way.
 
 Sample request:
 
@@ -129,7 +190,7 @@ Sample response (201):
   "appointment_id": "apt_0001",
   "patient_id": "pat_001",
   "doctor_id": "doc_003",
-  "doctor_name": "Dr. Demo Sample",
+  "doctor_name": "Dr. Tarek Mansour",
   "start": "2026-11-10T09:00:00+02:00",
   "end": "2026-11-10T09:30:00+02:00",
   "status": "booked",
@@ -169,7 +230,7 @@ Sample response (200):
       "appointment_id": "apt_0001",
       "patient_id": "pat_001",
       "doctor_id": "doc_003",
-      "doctor_name": "Dr. Demo Sample",
+      "doctor_name": "Dr. Tarek Mansour",
       "start": "2026-11-10T09:30:00+02:00",
       "end": "2026-11-10T10:00:00+02:00",
       "status": "booked",
@@ -224,7 +285,11 @@ Errors: INVALID_INPUT 400, APPOINTMENT_NOT_FOUND 404, SLOT_NOT_FOUND 404, SLOT_T
 Tested with: pytest (tests/test_appointments.py) + Postman; all cases in 6.2 and 6.3
 ```
 
-**Known limits:** A cancelled appointment is APPOINTMENT_NOT_EDITABLE (M6 has no ALREADY_CANCELLED). Moving to another doctor's slot changes `doctor_id`.
+**Known limits:** A cancelled appointment is APPOINTMENT_NOT_EDITABLE (M6 has no ALREADY_CANCELLED). Moving to another doctor's slot changes `doctor_id`. Moving to a slot that has already started is refused like in M3 (400 `INVALID_INPUT`).
+A visit only moves later (decided 2026-12-03): a slot that doesn't start after the visit, its own included, is refused
+the same way, details `["new_slot_id: the new time must be later than the visit"]` (the contract has no other code for
+it). The booking page asks for the new time like booking step 1 (typed or spoken, with the same follow-up questions)
+and offers only the same doctor's free times after the visit, never one when the patient has another booked visit.
 
 Sample request:
 
@@ -243,7 +308,7 @@ Sample response (200):
   "appointment_id": "apt_0001",
   "patient_id": "pat_001",
   "doctor_id": "doc_003",
-  "doctor_name": "Dr. Demo Sample",
+  "doctor_name": "Dr. Tarek Mansour",
   "start": "2026-11-10T09:30:00+02:00",
   "end": "2026-11-10T10:00:00+02:00",
   "status": "booked",
@@ -343,6 +408,14 @@ Tested with: pytest (tests/test_reminders.py) + Postman; all cases in 6.2 and 6.
 ```
 
 **Known limits:** Newest first; `total` is the number of items returned. Reminders that aren't audio have `audio: {url: null, transcript: null}`. `actions` is empty once the patient answered.
+A check-in's reminder closes when the check-in needs no answer (2026-12-03): answering it (M12) makes the reminder
+`acknowledged`, and when the check-in expires the job makes it `dismissed` (M9 has no "expired" status). The reminders
+page asks for 50 reminders and shows them in tabs by status: Active (`sent`, `snoozed`), Upcoming (`pending`, without
+buttons) and History (`acknowledged`, `dismissed`).
+`source_id` (contract 0.3, agreed with Mahmoud 2026-12-03) says what the reminder is about: the check-in (`fu_…`) for a
+follow-up reminder, the appointment (`apt_…`) for an appointment reminder, `null` for medication (its ids are this
+service's stand-ins). With it the page's check-in reminder opens its check-in, and the Follow-ups page lists the open
+ones. A check-in reminder names the doctor and the visit day, so several open check-ins can be told apart.
 
 Sample request:
 
@@ -362,16 +435,17 @@ Sample response (200):
     {
       "reminder_id": "rem_0002",
       "type": "appointment",
+      "source_id": "apt_0001",
       "format": "audio",
       "scheduled_at": "2026-11-09T09:30:00+02:00",
       "status": "pending",
       "lock_screen_text": "You have a reminder in MedAssist",
       "title": "Appointment reminder",
-      "body_text": "You have an appointment with Dr. Demo Sample on 2026-11-10 at 09:30.",
+      "body_text": "You have an appointment with Dr. Tarek Mansour on 2026-11-10 at 09:30.",
       "icon": "calendar",
       "audio": {
         "url": "http://gateway-stub/audio/ba0dc44e60d2.mp3",
-        "transcript": "Appointment reminder. You have an appointment with Dr. Demo Sample on 2026-11-10 at 09:30."
+        "transcript": "Appointment reminder. You have an appointment with Dr. Tarek Mansour on 2026-11-10 at 09:30."
       },
       "actions": [
         "confirm",
@@ -430,7 +504,7 @@ Errors: INVALID_INPUT 400, FOLLOWUP_NOT_FOUND 404, FOLLOWUP_EXPIRED 409
 Tested with: pytest (tests/test_followups.py) + Postman; all cases in 6.2 and 6.3
 ```
 
-**Known limits:** ⚠ Follow-ups are created by a job when a visit ends (the contract has no endpoint for it). Questions come in the patient's preferred language. An answered check-in is returned read-only.
+**Known limits:** ⚠ Follow-ups are created by a job when a visit ends (the contract has no endpoint for it). Questions come in the patient's preferred language. An answered check-in is returned read-only. A check-in still unanswered 3 days after its reminder gets one more reminder, only once (job `remind_unanswered_checkins`): type `followup` as usual, worded "Your check-in is still open. Your doctor would still like to hear how you are. Please answer by 2026-12-07.".
 
 Sample request:
 
@@ -493,6 +567,14 @@ Tested with: pytest (tests/test_followups.py, tests/test_privacy.py) + Postman; 
 
 **Known limits:** Fixed rule first: worse (and ⚠ same) is flagged. The AI may add a flag, never remove one. If the AI is down, the answers and the flag are saved, 503 is returned, and a job adds the summary later. ⚠ Karim's alert service has no shape yet: the flagged item in M13 is the alert.
 
+**Warning signs:** the fixed rule also flags warning-sign words in the free text (typed or the checked voice transcript), in English and Arabic: chest pain, trouble breathing, bleeding, fainting, seizure, thoughts of self-harm, swelling of the face or throat, stroke signs. `flag_reason` names them, e.g. `"Patient mentions: chest pain"`. This works even when the AI is down. Words can't tell "no chest pain" from "chest pain", so the rule may flag a check-in that didn't need it, never miss one it knows. The AI also returns the signs it reads, so it can catch ones the words miss ("everything went dark and I fell" → `"AI notes a possible warning sign: fainting"`). The trend still comes from the patient's choice. ⚠ Karim must approve the word list (`WARNING_WORDS`). The patient's message is the same whether or not they were flagged, as the contract requires.
+
+**Voice answers from the website** (2026-12-03): the browser's own speech recognition turns the patient's words into
+text, the patient corrects it, and the answer arrives as `input_method: "voice"` with that text and `audio_url: null`
+(no recording is kept). The page no longer calls speech to text (S6) with a made-up audio address.
+
+**Summary details** (prompt `followup_v2`): a question or request from the patient is kept ("Patient asks whether they can go back to the gym next week."), and text that says nothing about their health ("potato", "test") is left out. Measured on the real model in `evals/results.md`.
+
 Sample request:
 
 ```json
@@ -541,7 +623,7 @@ Errors: INVALID_INPUT 400
 Tested with: pytest (tests/test_followups.py) + Postman; all cases in 6.2 and 6.3
 ```
 
-**Known limits:** Flagged first, then newest. An unknown doctor gets an empty list (M13 has no not-found code). ⚠ approval_status changes through /api/approvals (5.4) via an extra endpoint, /followups-approval.
+**Known limits:** Flagged first, then newest. An unknown doctor gets an empty list (M13 has no not-found code). ⚠ approval_status changes through /api/approvals (5.4) via an extra endpoint, /followups-approval. Only a summary can be reviewed: a check-in the patient hasn't answered, or one whose AI summary is still missing, gets 400 `INVALID_INPUT` (an `edit` that writes the summary is allowed). The website's doctor page lists answered check-ins, with the waiting and expired ones on their own tabs (M13's `status`).
 
 Sample request:
 

@@ -21,6 +21,8 @@ export interface FollowupCheckin {
   visit_id: string;
   status: FollowupStatus;
   questions: FollowupQuestion[];
+  /** The last moment to answer (contract M11). */
+  expires_at: string;
 }
 
 // M11
@@ -65,6 +67,8 @@ export interface DoctorFollowupItem {
 }
 
 export interface ListDoctorFollowupsRequest {
+  /** Only this doctor's patients (contract M13: required). */
+  doctor_id: string;
   status?: FollowupStatus | null;
   flagged_only?: boolean;
   limit?: number;

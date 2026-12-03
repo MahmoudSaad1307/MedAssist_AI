@@ -32,26 +32,10 @@ export const Stepper: React.FC<StepperProps> = ({
           const isUpcoming = !isComplete && !isCurrent && !isError;
 
           const isClickable = onStepClick && isComplete;
+          const isLast = index === steps.length - 1;
 
           return (
-            <li
-              key={step.id}
-              className={cn(
-                'relative flex-1 flex flex-col items-center sm:items-start',
-                index !== steps.length - 1 && 'pe-2 sm:pe-4'
-              )}
-            >
-              {/* Connector line */}
-              {index !== 0 && (
-                <div
-                  aria-hidden="true"
-                  className={cn(
-                    'absolute top-4 -start-[50%] w-full h-0.5 -translate-y-1/2',
-                    index <= currentStepIndex ? 'bg-teal-600' : 'bg-[var(--border-default)]'
-                  )}
-                />
-              )}
-
+            <li key={step.id} className={cn('flex items-center', !isLast && 'flex-1')}>
               <button
                 type="button"
                 disabled={!isClickable}
@@ -101,6 +85,18 @@ export const Stepper: React.FC<StepperProps> = ({
                   )}
                 </div>
               </button>
+
+              {/* Connector to the next step: it fills the gap between this step's label and the next circle, level
+                  with the circles' centres, so it never runs under a label. */}
+              {!isLast && (
+                <div
+                  aria-hidden="true"
+                  className={cn(
+                    'mx-2 h-0.5 min-w-4 flex-1 rounded-full',
+                    index < currentStepIndex ? 'bg-teal-600' : 'bg-[var(--border-default)]'
+                  )}
+                />
+              )}
             </li>
           );
         })}

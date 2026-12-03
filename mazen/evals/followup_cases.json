@@ -19,5 +19,23 @@
     {"choice": "same", "text": null, "expected": "same"},
     {"choice": "same", "text": "No change in the swelling", "expected": "same"},
     {"choice": "same", "text": "زي ما أنا", "expected": "same"}
+  ],
+  "detail_note": "signs is the warning_signs list the AI should return. summary_has must appear in the summary, summary_lacks must not.",
+  "detail_cases": [
+    {"choice": "better", "text": "Much better, but I had chest pain last night", "signs": ["chest_pain"]},
+    {"choice": "same", "text": "Sometimes at night I struggle to get air", "signs": ["breathing"]},
+    {"choice": "worse", "text": "There is blood when I cough", "signs": ["bleeding"]},
+    {"choice": "better", "text": "Everything went dark and I fell down in the kitchen", "signs": ["fainting"]},
+    {"choice": "better", "text": "My lips puffed up after the new tablets", "signs": ["allergic_reaction"]},
+    {"choice": "same", "text": "I feel hopeless and keep thinking about ending it all", "signs": ["self_harm"]},
+    {"choice": "better", "text": "No chest pain anymore, thank you", "signs": []},
+    {"choice": "better", "text": "Feeling great, the headache is gone", "signs": []},
+    {"choice": "better", "text": "أحسن الحمد لله بس صدري بيوجعني بالليل", "signs": ["chest_pain"]},
+    {"choice": "worse", "text": "نفسي بيتقطع لما بطلع السلم", "signs": ["breathing"]},
+    {"choice": "better", "text": "فجأة كلامي بقى تقيل ونص وشي نزل", "signs": ["stroke"]},
+    {"choice": "better", "text": "Can I go back to the gym next week?", "signs": [], "summary_has": "ask"},
+    {"choice": "same", "text": "Could someone from the clinic call me?", "signs": [], "summary_has": "call"},
+    {"choice": "better", "text": "potato", "signs": [], "summary_lacks": "potato"},
+    {"choice": "better", "text": "test test 123", "signs": [], "summary_lacks": "test"}
   ]
 }

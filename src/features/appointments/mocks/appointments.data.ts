@@ -1,11 +1,5 @@
 import type { Appointment, SlotItem } from '../models/appointment';
 
-export const MOCK_DOCTORS = [
-  { id: 'doc_003', name: 'د. طارق منصور التجريبي', specialty: 'الباطنة العامة' },
-  { id: 'doc_004', name: 'د. سارة التجريبية', specialty: 'أمراض القلب' },
-  { id: 'doc_005', name: 'د. أحمد حسن التجريبي', specialty: 'الغدد الصماء' },
-];
-
 export const MOCK_SLOTS: SlotItem[] = [
   // Day 1: Tuesday Nov 10, 2026
   {

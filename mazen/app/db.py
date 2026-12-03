@@ -2,18 +2,47 @@
 
 from collections.abc import Iterator
 from contextlib import contextmanager
+from pathlib import Path
 
-from psycopg import Connection
+import psycopg
+from psycopg import Connection, sql
 from psycopg.rows import dict_row
 from psycopg_pool import ConnectionPool
 
 from app.config import settings
 
+SQL_DIR = Path(__file__).resolve().parent.parent / "sql"
+
+
+def schema_options(schema: str) -> dict:
+    """With a schema, every connection works only inside it, so a name like appointments is always the service's."""
+    return {"options": f"-c search_path={schema}"} if schema else {}
+
+
 pool = ConnectionPool(
     settings.database_url,
-    kwargs={"row_factory": dict_row, "autocommit": True},
+    kwargs={"row_factory": dict_row, "autocommit": True, **schema_options(settings.database_schema)},
     open=False,
 )
+
+
+def ensure_schema(database_url: str, schema: str) -> bool:
+    """In a shared database: create the schema and load sql/ (tables and demo data) into it, the first time only.
+
+    Returns whether it loaded them. All or nothing: a failure leaves no half-made schema behind. Without a schema
+    there is nothing to do, because the database is the service's own.
+    """
+    if not schema:
+        return False
+    with psycopg.connect(database_url, autocommit=True) as conn:
+        conn.execute(sql.SQL("CREATE SCHEMA IF NOT EXISTS {}").format(sql.Identifier(schema)))
+        conn.execute(sql.SQL("SET search_path TO {}").format(sql.Identifier(schema)))
+        if conn.execute("SELECT to_regclass('reminders') IS NOT NULL").fetchone()[0]:
+            return False
+        with conn.transaction():
+            for sql_file in sorted(SQL_DIR.glob("*.sql")):
+                conn.execute(sql_file.read_text())
+    return True
 
 
 def open_pool() -> None:

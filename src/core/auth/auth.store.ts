@@ -42,6 +42,12 @@ interface AuthState {
   quickDemoLogin: (role: UserRole) => void;
   updateProfile: (updates: { full_name?: string; phone?: string; preferred_language?: 'ar' | 'en' }) => Promise<AuthUser>;
   logout: () => void;
+  /**
+   * True from Sign Out until the login page opens. The page signed out from is then no place to come back to: without
+   * this, the next person to sign in (the doctor after the patient) was sent back to the last one's page.
+   */
+  justSignedOut: boolean;
+  clearSignedOut: () => void;
 }
 
 const USER_KEY = 'medassist_auth_user';
@@ -123,12 +129,13 @@ export const useAuthStore = create<AuthState>((set, get) => ({
   user: initial.user,
   token: initial.token,
   isAuthenticated: Boolean(initial.user && initial.token),
+  justSignedOut: false,
 
   login: async (email, password) => {
     try {
       const res = await apiClient.post<AuthResponse>('/api/auth/login', { email, password });
       saveSession(res.user, res.access_token);
-      set({ user: res.user, token: res.access_token, isAuthenticated: true });
+      set({ user: res.user, token: res.access_token, isAuthenticated: true, justSignedOut: false });
       return res.user;
     } catch (err) {
       if (err instanceof ApiError && err.status === 0) {
@@ -138,7 +145,7 @@ export const useAuthStore = create<AuthState>((set, get) => ({
         if (match) {
           const mockToken = `mock_jwt_${match.user.role}_${Date.now()}`;
           saveSession(match.user, mockToken);
-          set({ user: match.user, token: mockToken, isAuthenticated: true });
+          set({ user: match.user, token: mockToken, isAuthenticated: true, justSignedOut: false });
           return match.user;
         }
         throw new ApiError(401, 'INVALID_CREDENTIALS', 'البريد الإلكتروني أو كلمة المرور غير صحيحة');
@@ -151,7 +158,7 @@ export const useAuthStore = create<AuthState>((set, get) => ({
     try {
       const res = await apiClient.post<AuthResponse>('/api/auth/register', payload);
       saveSession(res.user, res.access_token);
-      set({ user: res.user, token: res.access_token, isAuthenticated: true });
+      set({ user: res.user, token: res.access_token, isAuthenticated: true, justSignedOut: false });
       return res.user;
     } catch (err) {
       if (err instanceof ApiError && err.status === 0) {
@@ -167,7 +174,7 @@ export const useAuthStore = create<AuthState>((set, get) => ({
         };
         const mockToken = `mock_jwt_patient_${Date.now()}`;
         saveSession(newUser, mockToken);
-        set({ user: newUser, token: mockToken, isAuthenticated: true });
+        set({ user: newUser, token: mockToken, isAuthenticated: true, justSignedOut: false });
         return newUser;
       }
       throw err;
@@ -178,7 +185,7 @@ export const useAuthStore = create<AuthState>((set, get) => ({
     const demo = DEMO_ACCOUNTS[role];
     const mockToken = `mock_jwt_${role}_${Date.now()}`;
     saveSession(demo.user, mockToken);
-    set({ user: demo.user, token: mockToken, isAuthenticated: true });
+    set({ user: demo.user, token: mockToken, isAuthenticated: true, justSignedOut: false });
   },
 
   updateProfile: async (updates) => {
@@ -207,8 +214,10 @@ export const useAuthStore = create<AuthState>((set, get) => ({
     } catch {
       // ignore
     }
-    set({ user: null, token: null, isAuthenticated: false });
+    set({ user: null, token: null, isAuthenticated: false, justSignedOut: true });
   },
+
+  clearSignedOut: () => set({ justSignedOut: false }),
 }));
 
 export function getPortalHomePath(role?: UserRole | null): string {

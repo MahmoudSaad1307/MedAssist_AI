@@ -9,7 +9,7 @@ Python instead of n8n). It serves the 13 endpoints M1–M13 with exactly the sha
 | appointment-automation | `app/appointment_automation.py` | M1–M6 | — |
 | reminder-format-router | `app/reminder_format_router.py` | M7, M8 | builds every reminder in the patient's format; retries missing audio |
 | medication-reminders | `app/medication_reminders.py` | M9, M10 | medication reminders at the patient's times; sends due reminders |
-| follow-up-automation | `app/follow_up_automation.py` | M11–M13 | creates a check-in when a visit ends; retries AI summaries |
+| follow-up-automation | `app/follow_up_automation.py` | M11–M13 | creates a check-in when a visit ends; one more reminder if it is unanswered after 3 days; retries AI summaries |
 
 Everything else:
 
@@ -18,7 +18,7 @@ app/            the service: main.py (app + key check), errors.py (contract erro
                 code that calls the gateway), db.py, timeutil.py (+02:00), seed.py (demo slots), jobs.py
 gateway_stub/   a local stand-in for Mahmoud's gateway, for development and demos only
 sql/            01_schema.sql (all tables) and 02_seed.sql (synthetic demo data)
-tests/          165 pytest tests: every endpoint, every 6.3 error case, privacy and safety rules
+tests/          236 pytest tests: every endpoint, every 6.3 error case, privacy and safety rules
 evals/          AI evaluation: 30 labelled booking requests, 18 follow-up answers
 postman/        collection for the team's shared Postman workspace
 docs/           endpoints.md: the Part 7 handover notes, with real sample requests and responses
@@ -72,13 +72,17 @@ curl -X POST localhost:8100/appointments-parse-intent \
 `MEDASSIST_KEY`, and run the folders in order. A follow-up only exists after a visit ends, so before folder 3 run
 `uv run python -m scripts.end_visit <appointmentId>` with the id that M3 returned.
 
-**Demo scenario 3** (appointment, reminder, follow-up), with the demo patients `pat_001`–`pat_003` and doctors
-`doc_001`–`doc_005` (`doc_003`–`doc_005` are the three the web page's booking form lists):
+**Demo scenario 3** (appointment, reminder, follow-up), with the demo patients `pat_001`–`pat_003` and the clinic's
+doctors `doc_003`–`doc_007` (Dr. Tarek Mansour, Internal Medicine; Dr. Sarah El-Masry, Cardiology; Dr. Ahmed Hassan,
+Endocrinology & Diabetes; Dr. Nada Abdelrahman, Pulmonology; Dr. Karim Farouk, Pediatrics). They are the same as the team
+database and the website's clinic pages, and the service writes them when it starts (`app/doctors.py`). `doc_001` and
+`doc_002` from the first demo data keep their past visits but take no new bookings:
 
 1. **Booking request:** the patient writes "next week in the morning" (M1), then picks a free slot (M2) and books it (M3).
 2. **Reminder:** the reminder is due 24 hours before the visit. The job marks it `sent`, and M9 shows it with
    generic lock-screen text. Book a slot less than 24 hours away and it's sent within a minute.
-3. **Visit ends:** `uv run python -m scripts.end_visit apt_0001` finishes the visit and creates the check-in (M11).
+3. **Visit ends:** `uv run python -m scripts.end_visit apt_0001` finishes that visit (only that one) and creates the
+   check-in (M11). Its reminder is sent within a minute, and the website's Follow-ups page lists the check-in.
 4. **Patient answers "worse"** (M12). They only see "Thank you. Your doctor will review your answers."
 5. **Doctor's list:** the doctor sees the check-in flagged at the top (M13).
 
@@ -152,12 +156,32 @@ All AI goes through the gateway's `/api/llm` (contract 5.2), so the service neve
     evidence.
   - When Groq's rate limit is hit, the script waits and retries that case, so a full run takes a few minutes.
 
-## When the real gateway exists
+## With the team's gateway
 
-1. **Point the service at it:** set `GATEWAY_URL` and `GATEWAY_KEY` in `.env` to Mahmoud's gateway.
-2. **Let the gateway reach the service:** give Mahmoud the service URL and the `MEDASSIST_KEY`, so the gateway
-   can call M1–M13.
-3. **Retire the stub:** stop `gateway-stub`, and point the page's `VITE_API_BASE_URL` at the real gateway.
+The team gateway (`../gateway/`) sends M1–M13 to this service when `MAZEN_SERVICE_URL` is set, and to n8n
+otherwise. Its `/api/approvals` updates M13's `approval_status` here for a `followup_summary`
+(`/followups-approval`), refusing a second decision with `ALREADY_REVIEWED`.
+
+**The team's Docker stack** (`../docker-compose.yml`) already runs it as `mazen-service`: the gateway has
+`MAZEN_SERVICE_URL=http://mazen-service:8100`, and the service shares the team's database with
+`DATABASE_SCHEMA=mazen`, so its tables (appointments, doctors, ...) live in their own schema and never meet the team's
+tables of the same name. It creates and fills that schema on its first start. From the repository root:
+
+```bash
+docker compose up -d --build postgres gateway mazen-service
+```
+
+Ports 5432 and 8100 are the same as this folder's stack, so stop one before starting the other.
+
+**In the cloud** (Render and Neon), one more web service from `mazen/Dockerfile`, with:
+
+- `DATABASE_URL` (the Neon database), `DATABASE_SCHEMA=mazen`
+- `MEDASSIST_KEY` (any long secret), `GATEWAY_URL` (the gateway's address) and `GATEWAY_KEY` (its key)
+
+Then on the gateway set `MAZEN_SERVICE_URL` to the service's address and `MAZEN_SERVICE_KEY` to its
+`MEDASSIST_KEY`, and switch M1–M13 to `real` on the website. Without a real model behind the gateway, its stand-in
+AI can't fill the allowed values of a check-in summary, so answering a check-in returns 502 (the answers and the flag
+are still saved).
 
 ## ⚠ Open questions for the team
 
@@ -165,19 +189,25 @@ These are built in a reasonable way, but the contract doesn't decide them. Each 
 
 | # | Question | Who | What the code does now |
 |---|---|---|---|
-| 1 | How does a doctor's approval (5.4) change M13's `approval_status`? | Mahmoud, Karim | An extra endpoint `/followups-approval`, which the stub's `/api/approvals` calls |
+| 1 | How does a doctor's approval (5.4) change M13's `approval_status`? | Karim | An extra endpoint `/followups-approval`, which both the team gateway's and the stub's `/api/approvals` call (one decision per summary). Karim's real approval gate should do the same |
 | 2 | If the AI is down in M12, should the answer be 503 (contract) or 200? A retry gets `FOLLOWUP_ALREADY_ANSWERED` | Mahmoud | 503, answers and flag saved, summary added later by a job |
 | 3 | The shape of the doctor alert, and whether "same" counts as "symptoms persist" | Karim | "same" is flagged; the flagged M13 item is the alert |
 | 4 | Where patients, medications and visit ids come from | Mahmoud | Local stand-in tables; `visit_0001` made from `apt_0001` |
 | 5 | Push or email for reminders | Team | None: `sent` reminders show in M9 and on the page's simulated lock screen |
 | 6 | Which header the gateway expects for `/api/llm`, `/api/tts`, `/api/audit` | Mahmoud | `X-MedAssist-Key` with `GATEWAY_KEY` |
-| 7 | The page doesn't send `doctor_id` to M13 | Mahmoud | The stub fills in `DEMO_DOCTOR_ID` |
+| 7 | ~~The page doesn't send `doctor_id` to M13~~ **Fixed 2026-12-03.** | Mahmoud | The page sends the logged-in doctor's id, and all its M7–M13 calls use the contract's addresses, like Mahmoud's gateway |
 | 8 | Appointment and follow-up events for Mahmoud's briefing and Karim's timeline | Mahmoud, Karim | Nothing extra yet. They could read `appointments` and `followups` (ids only) |
+| 9 | ~~M1's optional `follow_up` field (a question for what the patient left out)~~ **Decided 2026-12-01: no.** | Mahmoud | Removed: M1 sends only the contract's fields. Step 1 of the booking page asks for a missing day, time or doctor itself, as a short conversation, and M1 reads the answers |
+| 10 | The warning-sign words that always flag a check-in (`WARNING_WORDS` in `app/follow_up_automation.py`). Is the list right? | Karim | 8 signs in English and Arabic. A match flags the check-in and names the sign in `flag_reason`; the AI can add signs the words miss |
+| 11 | ~~The reminders page sorts handled reminders by the status `taken`, which isn't in the contract. The service sends `acknowledged` (contract 2.6 and M10), so in real mode a reminder marked Taken or Confirm shows only under "All", not under "Handled"~~ **Fixed 2026-12-03.** | Mahmoud | The page and its practice data use `acknowledged`; History shows answered and dismissed reminders |
+| 12 | A slot that has already started gets 400 `INVALID_INPUT`, so the booking page shows its general message "The input provided is invalid or missing required fields." Could `SLOT_TAKEN` also cover "no longer available"? The page's own `SLOT_TAKEN` message already says so | Mahmoud | `INVALID_INPUT` with details `slot_id: this slot has already started` (M3, M6) |
+| 13 | M1 has no field for an exact time ("at 4pm"), so the service writes it into `summary_text` as `HH:MM` and the booking page reads it back to put the nearest slots first. An optional field would be cleaner if the contract ever changes | Mahmoud | Works within the contract as is; without a time the slots stay earliest first |
+| 14 | ~~M9 items didn't say what a reminder is about, so a check-in reminder could only be dismissed and the website couldn't find a patient's open check-ins~~ **Agreed 2026-12-03: contract 0.3.** | Mahmoud | M9 items have `source_id`: the check-in for a follow-up reminder, the appointment for an appointment reminder, `null` for medication |
 
 ## Known limits
 
-- **Past slots:** booking a slot in the past isn't blocked, because the contract has no code for it. M2 never
-  offers one.
+- **Past slots:** M2 never offers one, and M3 and M6 refuse a slot that has already started with 400
+  `INVALID_INPUT` (the contract has no closer code; open question 12).
 - **Missed medication reminders:** these are created within 5 minutes of the patient's time. If the service is
   down for longer, that dose's reminder is skipped.
 - **Check-in window:** a check-in stays open for 7 days. That's my choice; the contract doesn't say.
@@ -194,7 +224,7 @@ These are built in a reasonable way, but the contract doesn't decide them. Each 
 - [x] AI output is parsed and checked against its schema; one retry, then a safe fallback
 - [x] Audit records for bookings, cancellations, reschedules and answers; AI calls are audited by the gateway
 - [x] Only synthetic data; no keys committed (`.env` is git-ignored)
-- [x] Tests for every endpoint including error cases (pytest, 165 tests), plus a Postman collection
+- [x] Tests for every endpoint including error cases (pytest, 236 tests), plus a Postman collection
 - [x] AI drafts are labelled `draft` until a doctor approves them
 - [x] Setup and demo steps documented (this file)
 - [x] AI evaluation against a real model (Groq `openai/gpt-oss-120b`): `evals/results.md`

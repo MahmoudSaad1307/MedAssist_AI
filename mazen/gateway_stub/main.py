@@ -41,7 +41,6 @@ class StubSettings(BaseSettings):
     medassist_key: str  # the key Mazen's service expects
     public_url: str  # used to build the fake audio URLs
     allowed_origin: str  # the web page's address, for CORS
-    demo_doctor_id: str  # the page doesn't send doctor_id to M13 yet
     # A real model, from any OpenAI-compatible provider. Leave LLM_API_KEY empty to use the fake AI.
     llm_api_key: str = ""
     llm_base_url: str = ""  # e.g. https://api.groq.com/openai/v1
@@ -203,7 +202,7 @@ def provider_error_code(response: httpx.Response) -> str:
 
 # --- The fake AI: keyword rules, good enough for demos and tests. It is not a real model. ---
 
-TOMORROW = ("tomorrow", "بكرة", "بكره", "غدا", "غدًا", "غداً")
+TOMORROW = ("tomorrow", "بكرة", "بكره", "بكرا", "غدا", "غدًا", "غداً")
 NEXT_WEEK = ("next week", "الأسبوع الجاي", "الاسبوع الجاي", "الأسبوع القادم", "الاسبوع القادم", "الأسبوع اللي جاي")
 TODAY = ("today", "النهارده", "النهاردة", "اليوم")
 MORNING = ("morning", "الصبح", "صباح")
@@ -212,6 +211,21 @@ EVENING = ("evening", "night", "بالليل", "مساء", "المسا")
 WORSE = ("worse", "أسوأ", "اسوأ", "still", "لسه", "مازال", "pain", "ألم", "وجع")
 BETTER = ("better", "أفضل", "أحسن", "احسن", "improv")
 SAME = ("same", "كما هو", "زي ما")
+ASAP = ("as soon as possible", "asap", "earliest", "first available", "أقرب موعد", "أقرب ميعاد", "في أسرع وقت",
+        "بأسرع وقت", "أول ميعاد")
+# A kind of doctor the patient asks for, never a symptom. Dermatology isn't offered: it tests that path.
+SPECIALTY_WORDS = {
+    "Cardiology": ("cardiologist", "heart doctor", "دكتور قلب", "دكتورة قلب"),
+    "Pediatrics": ("pediatrician", "children's doctor", "kids doctor", "دكتور أطفال", "دكتورة أطفال"),
+    "Endocrinology & Diabetes": ("endocrinologist", "diabetes doctor", "دكتور سكر", "دكتور غدد"),
+    "Pulmonology": ("pulmonologist", "chest doctor", "lung doctor", "دكتور صدر", "دكتور صدرية"),
+    "Internal Medicine": ("internist", "دكتور باطنة", "دكتور باطنه"),
+    "Dermatology": ("dermatologist", "skin doctor", "دكتور جلدية"),
+}
+ARABIC_DIGITS = str.maketrans("٠١٢٣٤٥٦٧٨٩", "0123456789")
+CLOCK_WITH_AM_PM = re.compile(r"\b(\d{1,2})(?::(\d{2}))?\s*(am|pm)\b")
+CLOCK_AFTER_AT = re.compile(r"(?:\bat|الساعة|الساعه)\s*(\d{1,2})(?::(\d{2}))?")
+NAMED_DOCTOR = re.compile(r"\bdr\.?\s+[a-z]|(?:^|\s)د\.\s*\S")
 
 
 def ask_fake_ai(request: LlmRequest) -> dict:
@@ -226,6 +240,31 @@ def contains_any(text: str, words: tuple[str, ...]) -> bool:
     return any(word in text for word in words)
 
 
+def fake_clock_time(text: str) -> str | None:
+    """"at 4pm", "4 pm", "at 16:00", "الساعة 10": HH:MM, or None. Without am or pm, clinic hours: "at 4" is 16:00."""
+    text = text.translate(ARABIC_DIGITS)
+    match = CLOCK_WITH_AM_PM.search(text)
+    if match:
+        hour = int(match[1]) % 12 + (12 if match[3] == "pm" else 0)
+        return f"{hour:02d}:{match[2] or '00'}" if hour < 24 else None
+    match = CLOCK_AFTER_AT.search(text)
+    if match:
+        hour = int(match[1])
+        hour = hour + 12 if 1 <= hour <= 8 else hour
+        return f"{hour:02d}:{match[2] or '00'}" if hour < 24 else None
+    return None
+
+
+def fake_doctor(user_prompt: str, text: str) -> str | None:
+    """A doctor from the prompt's list whose first name is in the text, in English or Arabic."""
+    doctors = re.search(r"Doctors: (.*)", user_prompt)
+    for entry in (doctors[1].split("; ") if doctors else []):
+        match = re.match(r"(\S+) = Dr\. (\S+).* / د\. (\S+)", entry)
+        if match and (match[2].lower() in text or match[3] in text):
+            return match[1]
+    return None
+
+
 def fake_intent(user_prompt: str) -> dict:
     today = date.fromisoformat(re.search(r"Today is (\d{4}-\d{2}-\d{2})", user_prompt).group(1))
     text = user_prompt.split("Text:", 1)[1].lower()
@@ -234,8 +273,8 @@ def fake_intent(user_prompt: str) -> dict:
     if contains_any(text, TOMORROW):
         date_from = date_to = today + timedelta(days=1)
     elif contains_any(text, NEXT_WEEK):
-        date_from = today + timedelta(days=7 - today.weekday())  # next Monday
-        date_to = date_from + timedelta(days=6)  # to Sunday
+        date_from = today + timedelta(days=(5 - today.weekday()) % 7 or 7)  # next Saturday: the week starts on Saturday
+        date_to = date_from + timedelta(days=6)  # to Friday
     elif contains_any(text, TODAY):
         date_from = date_to = today
 
@@ -248,17 +287,28 @@ def fake_intent(user_prompt: str) -> dict:
     else:
         time_of_day = "any"
 
-    if date_from is None and time_of_day != "any":  # a time but no date: the next 7 days
+    clock_time = fake_clock_time(text)
+    as_soon_as_possible = contains_any(text, ASAP)
+    has_time = time_of_day != "any" or clock_time is not None
+    if date_from is None and has_time and not as_soon_as_possible:  # a time but no date: the next 7 days
         date_from, date_to = today + timedelta(days=1), today + timedelta(days=7)
 
-    found = date_from is not None
+    doctor_id = fake_doctor(user_prompt, text)
+    doctor_named = doctor_id is not None or NAMED_DOCTOR.search(text) is not None
+    specialty = next((name for name, words in SPECIALTY_WORDS.items() if contains_any(text, words)), None)
+
+    found = date_from is not None or as_soon_as_possible
     return {
         "found": found,
-        "date_from": date_from.isoformat() if found else None,
-        "date_to": date_to.isoformat() if found else None,
+        "date_from": date_from.isoformat() if date_from else None,
+        "date_to": date_to.isoformat() if date_to else None,
         "time_of_day": time_of_day,
-        "doctor_id": None,
-        "specialty": None,
+        "clock_time": clock_time,
+        "as_soon_as_possible": as_soon_as_possible,
+        "whole_next_week": contains_any(text, NEXT_WEEK),
+        "doctor_named": doctor_named,
+        "doctor_id": doctor_id,
+        "specialty": specialty,
         "confidence": 0.9 if found else 0.0,
     }
 
@@ -274,7 +324,8 @@ def fake_summary(user_prompt: str) -> dict:
         trend = "same"
     else:
         trend = "unknown"
-    return {"trend": trend, "summary": ("Patient says: " + "; ".join(answers))[:300]}
+    # No warning signs here: the service's own fixed word list finds those, with or without a real AI.
+    return {"trend": trend, "summary": ("Patient says: " + "; ".join(answers))[:300], "warning_signs": []}
 
 
 class TtsRequest(BaseModel):
@@ -370,14 +421,18 @@ def page_reschedule(appointment_id: str, body: dict | None = Body(default=None))
     return forward("appointments-reschedule", {**(body or {}), "appointment_id": appointment_id})
 
 
-@app.get("/api/reminders/preferences")  # M7
-def page_get_preferences(request: Request):
-    return forward("preferences-get", query_of(request))
+# M7–M13 use the contract's addresses (api-contract.md, gateway table), like Mahmoud's gateway: an id in the address is
+# added to what the service receives.
 
 
-@app.put("/api/reminders/preferences")  # M8
-def page_save_preferences(body: dict | None = Body(default=None)):
-    return forward("preferences-update", body or {})
+@app.get("/api/patients/{patient_id}/preferences")  # M7
+def page_get_preferences(patient_id: str):
+    return forward("preferences-get", {"patient_id": patient_id})
+
+
+@app.put("/api/patients/{patient_id}/preferences")  # M8
+def page_save_preferences(patient_id: str, body: dict | None = Body(default=None)):
+    return forward("preferences-update", {**(body or {}), "patient_id": patient_id})
 
 
 @app.get("/api/reminders")  # M9
@@ -385,26 +440,24 @@ def page_list_reminders(request: Request):
     return forward("reminders-list", query_of(request))
 
 
-@app.post("/api/reminders/ack")  # M10
-def page_answer_reminder(body: dict | None = Body(default=None)):
-    return forward("reminders-ack", body or {})
+@app.post("/api/reminders/{reminder_id}/ack")  # M10
+def page_answer_reminder(reminder_id: str, body: dict | None = Body(default=None)):
+    return forward("reminders-ack", {**(body or {}), "reminder_id": reminder_id})
 
 
-@app.get("/api/followups")  # M11
-def page_get_checkin(request: Request):
-    return forward("followups-get", query_of(request))
+@app.get("/api/followups/{followup_id}")  # M11
+def page_get_checkin(followup_id: str, request: Request):
+    return forward("followups-get", {**query_of(request), "followup_id": followup_id})
 
 
-@app.post("/api/followups/reply")  # M12
-def page_submit_answers(body: dict | None = Body(default=None)):
-    return forward("followups-reply", body or {})
+@app.post("/api/followups/{followup_id}/reply")  # M12
+def page_submit_answers(followup_id: str, body: dict | None = Body(default=None)):
+    return forward("followups-reply", {**(body or {}), "followup_id": followup_id})
 
 
-@app.get("/api/followups/doctor-list")  # M13
+@app.get("/api/doctor/followups")  # M13: the page sends the doctor's id, as the contract requires
 def page_doctor_list(request: Request):
-    params = query_of(request)
-    params.setdefault("doctor_id", settings.demo_doctor_id)  # ⚠ the page doesn't send doctor_id yet
-    return forward("followups-doctor-list", params)
+    return forward("followups-doctor-list", query_of(request))
 
 
 class ApprovalRequest(BaseModel):

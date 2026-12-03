@@ -15,6 +15,37 @@ import type {
 import { MOCK_SLOTS, INITIAL_APPOINTMENTS } from '../mocks/appointments.data';
 import { ApiError } from '@/core/api/api-error';
 
+const MOCK_DOCTOR_NAMES: Array<[string, string[]]> = [
+  ['doc_003', ['tarek', 'طارق']],
+  ['doc_004', ['sarah', 'سارة']],
+  ['doc_005', ['ahmed', 'أحمد']],
+  ['doc_006', ['nada', 'ندى']],
+  ['doc_007', ['karim', 'كريم']],
+];
+
+// Also the clinic's Arabic names, which step 1's quick answers send ("أمراض القلب والأوعية الدموية").
+const MOCK_SPECIALTY_WORDS: Array<[string, string[]]> = [
+  ['Cardiology', ['cardiolog', 'heart doctor', 'دكتور قلب', 'القلب']],
+  ['Endocrinology & Diabetes', ['endocrinolog', 'diabetes doctor', 'دكتور سكر', 'السكري']],
+  ['Internal Medicine', ['internist', 'internal medicine', 'باطنة']],
+  ['Pulmonology', ['pulmonolog', 'chest doctor', 'دكتور صدر', 'الصدرية']],
+  ['Pediatrics', ['pediatric', "children's doctor", 'دكتور أطفال', 'الأطفال']],
+];
+
+const MOCK_TIME_WORDS = {
+  en: { morning: 'morning', afternoon: 'afternoon', evening: 'evening', any: 'any time' },
+  ar: { morning: 'صباحاً', afternoon: 'بعد الظهر', evening: 'مساءً', any: 'أي وقت' },
+} as const;
+
+// A rough reading of a day, a date or a week, and of a clock time like "at 10 pm". The real M1 uses the AI.
+const MOCK_DAY_WORDS = [
+  'today', 'tomorrow', 'week', 'monday', 'tuesday', 'wednesday', 'thursday', 'friday', 'saturday', 'sunday',
+  'soon', 'earliest', 'اليوم', 'بكرة', 'بكره', 'غد', 'الأسبوع', 'الاسبوع', 'السبت', 'الأحد', 'الاحد', 'الإثنين',
+  'الاثنين', 'الثلاثاء', 'الأربعاء', 'الاربعاء', 'الخميس', 'الجمعة', 'أقرب',
+];
+const MOCK_DATE = /\b\d{1,2}(st|nd|rd|th)\b|يوم\s*\d/;
+const MOCK_CLOCK = /\b(\d{1,2})(?::([0-5]\d))?\s*(am|pm)\b/;
+
 // Mutable in-memory store for interactive mock session
 let appointmentsStore: Appointment[] = [...INITIAL_APPOINTMENTS];
 const bookedSlotIds = new Set<string>(['slot_20261110_0900_doc_003']);
@@ -31,40 +62,52 @@ export const appointmentsMockApi: AppointmentsApi = {
 
     const lower = req.text.toLowerCase();
 
-    // Determine time of day from text
-    let timeOfDay: 'morning' | 'afternoon' | 'evening' | 'any' = 'morning';
+    // Determine time of day from text. No time in the text means "any", like the real M1.
+    let timeOfDay: 'morning' | 'afternoon' | 'evening' | 'any' = 'any';
     if (lower.includes('afternoon') || lower.includes('مساء') || lower.includes('بعد الظهر')) {
       timeOfDay = 'afternoon';
-    } else if (lower.includes('evening') || lower.includes('سهرة')) {
+    } else if (lower.includes('evening') || lower.includes('سهرة') || lower.includes('الليل')) {
       timeOfDay = 'evening';
-    } else if (lower.includes('any') || lower.includes('أي وقت')) {
-      timeOfDay = 'any';
+    } else if (lower.includes('morning') || lower.includes('صباح') || lower.includes('الصبح')) {
+      timeOfDay = 'morning';
     }
 
-    // Determine doctor from text
-    let doctorId: string | null = null;
-    let specialty: string | null = null;
-    if (lower.includes('sarah') || lower.includes('سارة') || lower.includes('cardio') || lower.includes('قلب')) {
-      doctorId = 'doc_004';
-      specialty = 'Cardiology';
-    } else if (lower.includes('ahmed') || lower.includes('أحمد') || lower.includes('endo') || lower.includes('سكر')) {
-      doctorId = 'doc_005';
-      specialty = 'Endocrinology';
-    } else if (lower.includes('sample') || lower.includes('ديمو')) {
-      doctorId = 'doc_003';
-      specialty = 'Internal Medicine';
+    // A clock time sets the part of the day, like the real M1 ("at 10 pm" is evening, around 22:00).
+    const clock = MOCK_CLOCK.exec(lower);
+    const hour = clock ? (Number(clock[1]) % 12) + (clock[3] === 'pm' ? 12 : 0) : null;
+    if (timeOfDay === 'any' && hour !== null) {
+      timeOfDay = hour < 12 ? 'morning' : hour < 17 ? 'afternoon' : 'evening';
     }
 
+    // No day and no time: the real M1 answers 422, and step 1 then asks when.
+    const dayGiven = MOCK_DAY_WORDS.some((word) => lower.includes(word)) || MOCK_DATE.test(lower);
+    if (!dayGiven && timeOfDay === 'any') {
+      throw new ApiError(422, 'INTENT_NOT_UNDERSTOOD', 'No date or time found in the text');
+    }
+
+    // A doctor only when the patient names one, a specialty only when they ask for a kind of doctor (contract M1).
+    // The same doctors and specialty names as Mazen's service and the clinic pages.
+    const doctorId = MOCK_DOCTOR_NAMES.find(([, names]) => names.some((name) => lower.includes(name)))?.[0] ?? null;
+    const specialty = MOCK_SPECIALTY_WORDS.find(([, words]) => words.some((word) => lower.includes(word)))?.[0] ?? null;
+
+    // The summary says the part of the day the mock understood, like the real M1. The dates are always one example
+    // week, Saturday to Friday like the real M1's "next week" (asked on Wednesday 4 November).
     const isArabic = req.language === 'ar';
-    const summaryText = isArabic
-      ? 'من الإثنين 9 نوفمبر إلى الأحد 15 نوفمبر، صباحاً'
-      : 'Mon 9 Nov to Sun 15 Nov, morning';
+    let summaryText = isArabic
+      ? `من السبت 7 نوفمبر إلى الجمعة 13 نوفمبر، ${MOCK_TIME_WORDS.ar[timeOfDay]}`
+      : `Sat 7 Nov to Fri 13 Nov, ${MOCK_TIME_WORDS.en[timeOfDay]}`;
+    if (hour !== null) {
+      const around = `${String(hour).padStart(2, '0')}:${clock?.[2] ?? '00'}`;
+      summaryText += isArabic ? `، حوالي الساعة ${around}` : `, around ${around}`;
+    }
+    // A time but no day: the real M1's summary starts with "Any day:", and step 1 then asks which day.
+    if (!dayGiven) summaryText = `${isArabic ? 'أي يوم:' : 'Any day:'} ${summaryText}`;
 
     return {
       intent: {
         action: 'book',
-        date_from: '2026-11-09',
-        date_to: '2026-11-15',
+        date_from: '2026-11-07',
+        date_to: '2026-11-13',
         time_of_day: timeOfDay,
         doctor_id: doctorId,
         specialty,

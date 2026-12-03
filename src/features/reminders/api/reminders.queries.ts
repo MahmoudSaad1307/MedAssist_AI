@@ -33,6 +33,8 @@ export function useReminders(params: ListRemindersRequest) {
     queryKey: reminderKeys.list(params),
     queryFn: () => remindersApi.listReminders(params),
     staleTime: 1000 * 30, // 30 seconds
+    // Reminders are sent on the minute: check every 30 seconds, so a new one shows without reloading the page.
+    refetchInterval: 1000 * 30,
   });
 }
 

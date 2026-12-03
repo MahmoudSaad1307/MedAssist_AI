@@ -12,6 +12,7 @@ import {
   User,
   Globe,
   SunMoon,
+  Zap,
 } from 'lucide-react';
 
 const CONTRACT_ERROR_CODES = [
@@ -106,6 +107,7 @@ export const DevPanel: React.FC = () => {
     setForcedErrorCode,
     endpointModes,
     setEndpointMode,
+    setAllEndpointModes,
     resetEndpointsToDefault,
   } = useDevStore();
 
@@ -301,21 +303,31 @@ export const DevPanel: React.FC = () => {
 
               {/* Per-Endpoint Mock/Real Toggle Table */}
               <section className="space-y-3">
-                <div className="flex items-center justify-between">
+                <div className="flex flex-wrap items-center justify-between gap-2">
                   <div className="flex items-center gap-2">
                     <Server className="h-4 w-4 text-teal-600 dark:text-teal-400" />
                     <span className="font-semibold text-xs tracking-wider uppercase text-[var(--text-muted)]">
                       {t('devPanel.endpoints', { defaultValue: 'Endpoint Routing Table' })}
                     </span>
                   </div>
-                  <button
-                    type="button"
-                    onClick={resetEndpointsToDefault}
-                    className="flex items-center gap-1 text-xs text-teal-600 dark:text-teal-400 hover:underline"
-                  >
-                    <RotateCcw className="h-3 w-3" />
-                    <span>{t('devPanel.reset', { defaultValue: 'Reset All' })}</span>
-                  </button>
+                  <div className="flex items-center gap-3">
+                    <button
+                      type="button"
+                      onClick={() => setAllEndpointModes('real')}
+                      className="flex items-center gap-1 text-xs text-emerald-600 dark:text-emerald-400 hover:underline"
+                    >
+                      <Zap className="h-3 w-3" />
+                      <span>{t('devPanel.allReal', { defaultValue: 'Set All To Real' })}</span>
+                    </button>
+                    <button
+                      type="button"
+                      onClick={resetEndpointsToDefault}
+                      className="flex items-center gap-1 text-xs text-teal-600 dark:text-teal-400 hover:underline"
+                    >
+                      <RotateCcw className="h-3 w-3" />
+                      <span>{t('devPanel.reset', { defaultValue: 'Reset All' })}</span>
+                    </button>
+                  </div>
                 </div>
 
                 <div className="rounded-lg border border-[var(--border-default)] overflow-hidden divide-y divide-[var(--border-default)] max-h-64 overflow-y-auto">

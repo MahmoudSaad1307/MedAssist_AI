@@ -1,4 +1,5 @@
 import React, { useState } from 'react';
+import { useTranslation } from 'react-i18next';
 import { FileText, Copy, Check } from 'lucide-react';
 import { cn } from '@/shared/utils/cn';
 
@@ -13,6 +14,8 @@ export const TranscriptView: React.FC<TranscriptViewProps> = ({
   title = 'Narration Transcript',
   className,
 }) => {
+  const { i18n } = useTranslation('common');
+  const isAr = i18n.language === 'ar';
   const [copied, setCopied] = useState(false);
 
   const handleCopy = async () => {
@@ -42,23 +45,23 @@ export const TranscriptView: React.FC<TranscriptViewProps> = ({
           type="button"
           onClick={handleCopy}
           className="flex items-center gap-1 rounded-md px-2 py-1 text-[11px] font-semibold text-[var(--text-secondary)] hover:bg-[var(--surface-card)] hover:text-[var(--text-primary)] focus-ring transition"
-          aria-label="Copy transcript to clipboard"
+          aria-label={isAr ? 'نسخ النص' : 'Copy transcript to clipboard'}
         >
           {copied ? (
             <>
               <Check className="h-3.5 w-3.5 text-emerald-600" />
-              <span className="text-emerald-600">Copied</span>
+              <span className="text-emerald-600">{isAr ? 'تم النسخ' : 'Copied'}</span>
             </>
           ) : (
             <>
               <Copy className="h-3.5 w-3.5" />
-              <span>Copy</span>
+              <span>{isAr ? 'نسخ' : 'Copy'}</span>
             </>
           )}
         </button>
       </div>
 
-      <p className="text-xs sm:text-sm text-[var(--text-secondary)] leading-relaxed italic whitespace-pre-wrap">
+      <p dir="auto" className="text-xs sm:text-sm text-[var(--text-secondary)] leading-relaxed italic whitespace-pre-wrap">
         &ldquo;{transcript}&rdquo;
       </p>
     </div>
