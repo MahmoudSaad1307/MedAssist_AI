@@ -1,0 +1,2336 @@
+{
+  "info": {
+    "name": "MedAssist AI - Medical knowledge (Nourhan)",
+    "description": "N1-N10, X1-X2 and shared services S1-S6. Set api_key in the environment. Run 'End-to-end flow' with the Collection Runner. Generated from app/api/registry.py.",
+    "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json"
+  },
+  "item": [
+    {
+      "name": "End-to-end flow",
+      "item": [
+        {
+          "name": "1. Upload a file",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "X-MedAssist-Key",
+                "value": "{{api_key}}"
+              }
+            ],
+            "description": "Choose any PDF/DOCX/TXT in the file field before running.",
+            "url": {
+              "raw": "{{base_url}}/api/files/upload",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "api",
+                "files",
+                "upload"
+              ]
+            },
+            "body": {
+              "mode": "formdata",
+              "formdata": [
+                {
+                  "key": "file",
+                  "type": "file",
+                  "src": "sample_data/synthetic_hba1c_guide_en.txt"
+                }
+              ]
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"status is 201\", () => pm.response.to.have.status(201));",
+                  "pm.collectionVariables.set(\"file_url\", pm.response.json().file_url);"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "2. N2 start processing (duplicates are accepted once, then refused)",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "X-MedAssist-Key",
+                "value": "{{api_key}}"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "description": "",
+            "url": {
+              "raw": "{{base_url}}/webhook/knowledge-documents-create",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "webhook",
+                "knowledge-documents-create"
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"file_url\": \"{{file_url}}\",\n  \"original_filename\": \"synthetic_hba1c_guide_en.txt\",\n  \"title\": \"Synthetic HbA1c patient guide\",\n  \"organization\": \"MedAssist Demo\",\n  \"year\": 2026,\n  \"topic\": \"diabetes\",\n  \"language\": \"en\",\n  \"uploaded_by\": \"user_001\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "const b = pm.response.json();",
+                  "pm.test(\"202 accepted, or 409 DUPLICATE_DOCUMENT on a re-run\", () => pm.expect(pm.response.code).to.be.oneOf([202, 409]));",
+                  "if (pm.response.code === 202) { pm.collectionVariables.set(\"document_id\", b.document_id); }",
+                  "if (pm.response.code === 409) { pm.expect(b.code).to.eql(\"DUPLICATE_DOCUMENT\"); const m = (b.details[0] || \"\").match(/kdoc_\\d+/); if (m) pm.collectionVariables.set(\"document_id\", m[0]); }"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "3. N2 again with the same file is refused (409)",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "X-MedAssist-Key",
+                "value": "{{api_key}}"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "description": "",
+            "url": {
+              "raw": "{{base_url}}/webhook/knowledge-documents-create",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "webhook",
+                "knowledge-documents-create"
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"file_url\": \"{{file_url}}\",\n  \"original_filename\": \"synthetic_hba1c_guide_en.txt\",\n  \"title\": \"Same file again\",\n  \"language\": \"en\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"status is 409\", () => pm.response.to.have.status(409));",
+                  "pm.test(\"error code DUPLICATE_DOCUMENT\", () => pm.expect(pm.response.json().code).to.eql(\"DUPLICATE_DOCUMENT\"));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "4. N4 status (run until status is stored)",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "X-MedAssist-Key",
+                "value": "{{api_key}}"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "description": "",
+            "url": {
+              "raw": "{{base_url}}/webhook/knowledge-documents-get",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "webhook",
+                "knowledge-documents-get"
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"document_id\": \"{{document_id}}\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"status is 200\", () => pm.response.to.have.status(200));",
+                  "pm.test(\"has a status\", () => pm.expect(pm.response.json().status).to.be.oneOf([\"uploaded\",\"extracting\",\"chunking\",\"embedding\",\"stored\",\"failed\"]));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "5. N1 search",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "X-MedAssist-Key",
+                "value": "{{api_key}}"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "description": "",
+            "url": {
+              "raw": "{{base_url}}/webhook/knowledge-search",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "webhook",
+                "knowledge-search"
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"query\": \"What does a high HbA1c mean?\",\n  \"language\": \"en\",\n  \"filters\": {\n    \"organization\": null,\n    \"topic\": null,\n    \"year_from\": null\n  },\n  \"top_k\": 5\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"status is 200\", () => pm.response.to.have.status(200));",
+                  "const b = pm.response.json();",
+                  "pm.test(\"answerable with sources\", () => { pm.expect(b.answerable).to.eql(true); pm.expect(b.results[0].source.title).to.be.a(\"string\"); pm.expect(b.results[0].score).to.be.within(0, 1); });"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "6. N1 search declines an unrelated question",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "X-MedAssist-Key",
+                "value": "{{api_key}}"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "description": "",
+            "url": {
+              "raw": "{{base_url}}/webhook/knowledge-search",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "webhook",
+                "knowledge-search"
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"query\": \"Best pizza restaurant in Cairo\",\n  \"language\": \"en\",\n  \"filters\": {\n    \"organization\": null,\n    \"topic\": null,\n    \"year_from\": null\n  }\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"status is 200\", () => pm.response.to.have.status(200));",
+                  "pm.test(\"declined\", () => pm.expect(pm.response.json().answerable).to.eql(false));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "7. X1 grounded answer",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "X-MedAssist-Key",
+                "value": "{{api_key}}"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "description": "",
+            "url": {
+              "raw": "{{base_url}}/webhook/knowledge-answer",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "webhook",
+                "knowledge-answer"
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"query\": \"What does a high HbA1c mean?\",\n  \"language\": \"en\",\n  \"filters\": {\n    \"organization\": null,\n    \"topic\": null,\n    \"year_from\": null\n  }\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"status is 200\", () => pm.response.to.have.status(200));",
+                  "pm.test(\"answer cites sources\", () => { const b = pm.response.json(); pm.expect(b.answerable).to.eql(true); pm.expect(b.citations.length).to.be.above(0); });"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "8. N9 generate education content (English + Arabic, with image and audio)",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "X-MedAssist-Key",
+                "value": "{{api_key}}"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "description": "",
+            "url": {
+              "raw": "{{base_url}}/webhook/education-generate",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "webhook",
+                "education-generate"
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"topic\": \"hba1c\",\n  \"languages\": [\n    \"en\",\n    \"ar\"\n  ],\n  \"requested_by\": \"user_001\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"status is 201\", () => pm.response.to.have.status(201));",
+                  "const items = pm.response.json().items;",
+                  "pm.test(\"two pending items\", () => { pm.expect(items.length).to.eql(2); items.forEach(i => pm.expect(i.review_status).to.eql(\"pending\")); });",
+                  "pm.test(\"every item has an image\", () => items.forEach(i => pm.expect(i.image_url).to.be.a(\"string\")));",
+                  "pm.collectionVariables.set(\"content_id\", items[0].content_id);"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "9. N8 patient cannot read pending content (403)",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "X-MedAssist-Key",
+                "value": "{{api_key}}"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "description": "",
+            "url": {
+              "raw": "{{base_url}}/webhook/education-get",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "webhook",
+                "education-get"
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"content_id\": \"{{content_id}}\",\n  \"audience\": \"patient\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"status is 403\", () => pm.response.to.have.status(403));",
+                  "pm.test(\"error code CONTENT_NOT_APPROVED\", () => pm.expect(pm.response.json().code).to.eql(\"CONTENT_NOT_APPROVED\"));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "10. N10 doctor review queue (source passages + safety flags)",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "X-MedAssist-Key",
+                "value": "{{api_key}}"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "description": "",
+            "url": {
+              "raw": "{{base_url}}/webhook/education-pending-list",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "webhook",
+                "education-pending-list"
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"language\": null,\n  \"limit\": 50\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"status is 200\", () => pm.response.to.have.status(200));",
+                  "pm.test(\"items carry source passages and flags\", () => { const i = pm.response.json().items[0]; pm.expect(i.source_passages.length).to.be.above(0); pm.expect(i.safety_flags).to.be.an(\"array\"); });"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "11. S4 doctor approves",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "X-MedAssist-Key",
+                "value": "{{api_key}}"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "description": "",
+            "url": {
+              "raw": "{{base_url}}/api/approvals",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "api",
+                "approvals"
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"entity_type\": \"education_content\",\n  \"entity_id\": \"{{content_id}}\",\n  \"decision\": \"approve\",\n  \"reviewer_id\": \"doc_003\",\n  \"edited_fields\": null,\n  \"reason\": null\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"status is 200\", () => pm.response.to.have.status(200));",
+                  "pm.test(\"approved\", () => pm.expect(pm.response.json().review_status).to.eql(\"approved\"));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "12. N8 patient reads approved content (image, audio, sources)",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "X-MedAssist-Key",
+                "value": "{{api_key}}"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "description": "",
+            "url": {
+              "raw": "{{base_url}}/webhook/education-get",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "webhook",
+                "education-get"
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"content_id\": \"{{content_id}}\",\n  \"audience\": \"patient\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"status is 200\", () => pm.response.to.have.status(200));",
+                  "const b = pm.response.json();",
+                  "pm.test(\"multimedia + sources\", () => { pm.expect(b.image.url).to.be.a(\"string\"); pm.expect(b.image.alt_text).to.be.a(\"string\"); pm.expect(b.audio.transcript).to.be.a(\"string\"); pm.expect(b.sources.length).to.be.above(0); });"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "13. X2 create image and audio again",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "X-MedAssist-Key",
+                "value": "{{api_key}}"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "description": "",
+            "url": {
+              "raw": "{{base_url}}/webhook/education-media",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "webhook",
+                "education-media"
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"content_id\": \"{{content_id}}\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"status is 200\", () => pm.response.to.have.status(200));",
+                  "pm.test(\"image present\", () => pm.expect(pm.response.json().image_url).to.be.a(\"string\"));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "14. Metrics: response time, tokens, estimated cost",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "X-MedAssist-Key",
+                "value": "{{api_key}}"
+              }
+            ],
+            "description": "",
+            "url": {
+              "raw": "{{base_url}}/api/metrics",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "api",
+                "metrics"
+              ]
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"status is 200\", () => pm.response.to.have.status(200));",
+                  "pm.test(\"has workflows\", () => pm.expect(pm.response.json().workflows).to.be.an(\"object\"));"
+                ]
+              }
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "Contract webhooks (examples)",
+      "item": [
+        {
+          "name": "N1 N1 Search the knowledge base",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "X-MedAssist-Key",
+                "value": "{{api_key}}"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "description": "",
+            "url": {
+              "raw": "{{base_url}}/webhook/knowledge-search",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "webhook",
+                "knowledge-search"
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"query\": \"What does a high HbA1c mean?\",\n  \"language\": \"en\",\n  \"filters\": {\n    \"organization\": null,\n    \"topic\": null,\n    \"year_from\": null\n  },\n  \"top_k\": 5\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"status is 200\", () => pm.response.to.have.status(200));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "N2 N2 Start processing an uploaded document (202, continues in background)",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "X-MedAssist-Key",
+                "value": "{{api_key}}"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "description": "",
+            "url": {
+              "raw": "{{base_url}}/webhook/knowledge-documents-create",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "webhook",
+                "knowledge-documents-create"
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"file_url\": \"http://127.0.0.1:8000/files/uploads/REPLACE_ME_synthetic_hba1c_guide_en.txt\",\n  \"original_filename\": \"synthetic_hba1c_guide_en.txt\",\n  \"title\": \"Synthetic HbA1c patient guide\",\n  \"organization\": \"MedAssist Demo\",\n  \"year\": 2026,\n  \"topic\": \"diabetes\",\n  \"language\": \"en\",\n  \"uploaded_by\": \"user_001\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"responds (2xx or a documented error)\", () => pm.expect(pm.response.code).to.be.oneOf([202, 400, 404, 409]));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "N3 N3 List documents",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "X-MedAssist-Key",
+                "value": "{{api_key}}"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "description": "",
+            "url": {
+              "raw": "{{base_url}}/webhook/knowledge-documents-list",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "webhook",
+                "knowledge-documents-list"
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"status\": null,\n  \"topic\": null,\n  \"limit\": 50\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"status is 200\", () => pm.response.to.have.status(200));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "N4 N4 Get one document's status",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "X-MedAssist-Key",
+                "value": "{{api_key}}"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "description": "",
+            "url": {
+              "raw": "{{base_url}}/webhook/knowledge-documents-get",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "webhook",
+                "knowledge-documents-get"
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"document_id\": \"kdoc_0001\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"responds (2xx or a documented error)\", () => pm.expect(pm.response.code).to.be.oneOf([200, 400, 404, 409]));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "N5 N5 Delete a document (and its vectors)",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "X-MedAssist-Key",
+                "value": "{{api_key}}"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "description": "",
+            "url": {
+              "raw": "{{base_url}}/webhook/knowledge-documents-delete",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "webhook",
+                "knowledge-documents-delete"
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"document_id\": \"kdoc_0001\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"responds (2xx or a documented error)\", () => pm.expect(pm.response.code).to.be.oneOf([200, 400, 404, 409]));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "N6 N6 Process a document again",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "X-MedAssist-Key",
+                "value": "{{api_key}}"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "description": "",
+            "url": {
+              "raw": "{{base_url}}/webhook/knowledge-documents-reingest",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "webhook",
+                "knowledge-documents-reingest"
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"document_id\": \"kdoc_0001\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"responds (2xx or a documented error)\", () => pm.expect(pm.response.code).to.be.oneOf([202, 400, 404, 409]));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "N7 N7 List educational content",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "X-MedAssist-Key",
+                "value": "{{api_key}}"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "description": "",
+            "url": {
+              "raw": "{{base_url}}/webhook/education-list",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "webhook",
+                "education-list"
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"audience\": \"patient\",\n  \"topic\": null,\n  \"language\": \"ar\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"status is 200\", () => pm.response.to.have.status(200));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "N8 N8 Get one educational content item",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "X-MedAssist-Key",
+                "value": "{{api_key}}"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "description": "",
+            "url": {
+              "raw": "{{base_url}}/webhook/education-get",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "webhook",
+                "education-get"
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"content_id\": \"edu_0001\",\n  \"audience\": \"doctor\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"responds (2xx or a documented error)\", () => pm.expect(pm.response.code).to.be.oneOf([200, 400, 404, 409]));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "N9 N9 Generate educational content (from sources only)",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "X-MedAssist-Key",
+                "value": "{{api_key}}"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "description": "",
+            "url": {
+              "raw": "{{base_url}}/webhook/education-generate",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "webhook",
+                "education-generate"
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"topic\": \"hba1c\",\n  \"languages\": [\n    \"en\",\n    \"ar\"\n  ],\n  \"requested_by\": \"user_001\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"status is 201\", () => pm.response.to.have.status(201));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "N10 N10 List content waiting for doctor review",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "X-MedAssist-Key",
+                "value": "{{api_key}}"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "description": "",
+            "url": {
+              "raw": "{{base_url}}/webhook/education-pending-list",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "webhook",
+                "education-pending-list"
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"language\": null,\n  \"limit\": 50\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"status is 200\", () => pm.response.to.have.status(200));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "X1 ADDITION Grounded answer with citations (doctor assistant)",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "X-MedAssist-Key",
+                "value": "{{api_key}}"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "description": "",
+            "url": {
+              "raw": "{{base_url}}/webhook/knowledge-answer",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "webhook",
+                "knowledge-answer"
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"query\": \"What does a high HbA1c mean?\",\n  \"language\": \"en\",\n  \"filters\": {\n    \"organization\": null,\n    \"topic\": null,\n    \"year_from\": null\n  },\n  \"top_k\": 5\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"status is 200\", () => pm.response.to.have.status(200));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "X2 ADDITION Create the image and audio of one education item again",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "X-MedAssist-Key",
+                "value": "{{api_key}}"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "description": "",
+            "url": {
+              "raw": "{{base_url}}/webhook/education-media",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "webhook",
+                "education-media"
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"content_id\": \"edu_0001\",\n  \"requested_by\": \"user_001\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"responds (2xx or a documented error)\", () => pm.expect(pm.response.code).to.be.oneOf([200, 400, 404, 409]));"
+                ]
+              }
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "Page API routes",
+      "item": [
+        {
+          "name": "N1 N1 Search the knowledge base",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "X-MedAssist-Key",
+                "value": "{{api_key}}"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "description": "",
+            "url": {
+              "raw": "{{base_url}}/api/knowledge/search",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "api",
+                "knowledge",
+                "search"
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"query\": \"What does a high HbA1c mean?\",\n  \"language\": \"en\",\n  \"filters\": {\n    \"organization\": null,\n    \"topic\": null,\n    \"year_from\": null\n  },\n  \"top_k\": 5\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"responds\", () => pm.expect(pm.response.code).to.be.oneOf([200, 400, 404, 409]));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "X1 ADDITION Grounded answer with citations (doctor assistant)",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "X-MedAssist-Key",
+                "value": "{{api_key}}"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "description": "",
+            "url": {
+              "raw": "{{base_url}}/api/knowledge/answer",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "api",
+                "knowledge",
+                "answer"
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"query\": \"What does a high HbA1c mean?\",\n  \"language\": \"en\",\n  \"filters\": {\n    \"organization\": null,\n    \"topic\": null,\n    \"year_from\": null\n  },\n  \"top_k\": 5\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"responds\", () => pm.expect(pm.response.code).to.be.oneOf([200, 400, 404, 409]));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "N9 N9 Generate educational content (from sources only)",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "X-MedAssist-Key",
+                "value": "{{api_key}}"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "description": "",
+            "url": {
+              "raw": "{{base_url}}/api/education/generate",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "api",
+                "education",
+                "generate"
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"topic\": \"hba1c\",\n  \"languages\": [\n    \"en\",\n    \"ar\"\n  ],\n  \"requested_by\": \"user_001\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"responds\", () => pm.expect(pm.response.code).to.be.oneOf([201, 400, 404, 409]));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "N3 list documents",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "X-MedAssist-Key",
+                "value": "{{api_key}}"
+              }
+            ],
+            "description": "",
+            "url": {
+              "raw": "{{base_url}}/api/knowledge/documents?status=stored&limit=50",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "api",
+                "knowledge",
+                "documents"
+              ],
+              "query": [
+                {
+                  "key": "status",
+                  "value": "stored"
+                },
+                {
+                  "key": "limit",
+                  "value": "50"
+                }
+              ]
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"status is 200\", () => pm.response.to.have.status(200));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "N7 list education (patient)",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "X-MedAssist-Key",
+                "value": "{{api_key}}"
+              }
+            ],
+            "description": "",
+            "url": {
+              "raw": "{{base_url}}/api/education?audience=patient&language=en",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "api",
+                "education"
+              ],
+              "query": [
+                {
+                  "key": "audience",
+                  "value": "patient"
+                },
+                {
+                  "key": "language",
+                  "value": "en"
+                }
+              ]
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"status is 200\", () => pm.response.to.have.status(200));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "N10 pending list",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "X-MedAssist-Key",
+                "value": "{{api_key}}"
+              }
+            ],
+            "description": "",
+            "url": {
+              "raw": "{{base_url}}/api/education/pending?limit=50",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "api",
+                "education",
+                "pending"
+              ],
+              "query": [
+                {
+                  "key": "limit",
+                  "value": "50"
+                }
+              ]
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"status is 200\", () => pm.response.to.have.status(200));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Health (no key)",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "description": "",
+            "url": {
+              "raw": "{{base_url}}/health",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "health"
+              ]
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"status is 200\", () => pm.response.to.have.status(200));"
+                ]
+              }
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "Shared services S1-S6",
+      "item": [
+        {
+          "name": "S1 S1 Text to speech",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "X-MedAssist-Key",
+                "value": "{{api_key}}"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "description": "",
+            "url": {
+              "raw": "{{base_url}}/api/tts",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "api",
+                "tts"
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"text\": \"It is time for your evening medication.\",\n  \"language\": \"en\",\n  \"voice\": null,\n  \"speed\": 1.0\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"responds (2xx or a documented error)\", () => pm.expect(pm.response.code).to.be.oneOf([200, 400, 404, 409, 503]));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "S2 S2 AI model (LLM), audited",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "X-MedAssist-Key",
+                "value": "{{api_key}}"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "description": "",
+            "url": {
+              "raw": "{{base_url}}/api/llm",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "api",
+                "llm"
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"workflow_id\": \"knowledge-answer\",\n  \"prompt_version\": \"answer_v1\",\n  \"system_prompt\": \"You answer only from the given passages. Output JSON only. Never invent facts.\",\n  \"user_prompt\": \"Passages: [chunk_1] HbA1c shows average blood sugar. Question: What does HbA1c show?\",\n  \"response_schema\": {\n    \"type\": \"object\",\n    \"properties\": {\n      \"answer\": {\n        \"type\": \"string\"\n      }\n    },\n    \"required\": [\n      \"answer\"\n    ]\n  },\n  \"temperature\": 0.2\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"responds (2xx or a documented error)\", () => pm.expect(pm.response.code).to.be.oneOf([200, 400, 404, 409, 503]));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "S3 S3 Embeddings",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "X-MedAssist-Key",
+                "value": "{{api_key}}"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "description": "",
+            "url": {
+              "raw": "{{base_url}}/api/embed",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "api",
+                "embed"
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"texts\": [\n    \"first passage\",\n    \"النص الثاني\"\n  ]\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"responds (2xx or a documented error)\", () => pm.expect(pm.response.code).to.be.oneOf([200, 400, 404, 409, 503]));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "S4 S4 Approve / edit / reject (Karim's gate)",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "X-MedAssist-Key",
+                "value": "{{api_key}}"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "description": "",
+            "url": {
+              "raw": "{{base_url}}/api/approvals",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "api",
+                "approvals"
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"entity_type\": \"education_content\",\n  \"entity_id\": \"edu_0001\",\n  \"decision\": \"approve\",\n  \"reviewer_id\": \"doc_003\",\n  \"edited_fields\": null,\n  \"reason\": null\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"responds (2xx or a documented error)\", () => pm.expect(pm.response.code).to.be.oneOf([200, 400, 404, 409, 503]));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "S5 S5 Audit log",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "X-MedAssist-Key",
+                "value": "{{api_key}}"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "description": "",
+            "url": {
+              "raw": "{{base_url}}/api/audit",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "api",
+                "audit"
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"actor\": \"user_001\",\n  \"action\": \"education_generated\",\n  \"workflow_id\": \"education-generate\",\n  \"entity_type\": \"education_content\",\n  \"entity_id\": \"edu_0001\",\n  \"model\": \"cloud-model-name\",\n  \"prompt_version\": \"explain_v1\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"responds (2xx or a documented error)\", () => pm.expect(pm.response.code).to.be.oneOf([200, 400, 404, 409, 503]));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "S6 S6 Speech to text",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "X-MedAssist-Key",
+                "value": "{{api_key}}"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "description": "",
+            "url": {
+              "raw": "{{base_url}}/api/transcribe",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "api",
+                "transcribe"
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"audio_url\": \"http://127.0.0.1:8000/files/uploads/REPLACE_ME.wav\",\n  \"language\": \"en\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"responds (2xx or a documented error)\", () => pm.expect(pm.response.code).to.be.oneOf([200, 400, 404, 409, 503]));"
+                ]
+              }
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "Error cases",
+      "item": [
+        {
+          "name": "Missing key gives 401",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "description": "",
+            "url": {
+              "raw": "{{base_url}}/webhook/knowledge-search",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "webhook",
+                "knowledge-search"
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"query\": \"What does a high HbA1c mean?\",\n  \"language\": \"en\",\n  \"filters\": {\n    \"organization\": null,\n    \"topic\": null,\n    \"year_from\": null\n  },\n  \"top_k\": 5\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"status is 401\", () => pm.response.to.have.status(401));",
+                  "pm.test(\"error code UNAUTHORIZED\", () => pm.expect(pm.response.json().code).to.eql(\"UNAUTHORIZED\"));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "N1 unsupported language gives 400",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "X-MedAssist-Key",
+                "value": "{{api_key}}"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "description": "",
+            "url": {
+              "raw": "{{base_url}}/webhook/knowledge-search",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "webhook",
+                "knowledge-search"
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"query\": \"What does a high HbA1c mean?\",\n  \"language\": \"fr\",\n  \"filters\": {\n    \"organization\": null,\n    \"topic\": null,\n    \"year_from\": null\n  },\n  \"top_k\": 5\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"status is 400\", () => pm.response.to.have.status(400));",
+                  "pm.test(\"error code UNSUPPORTED_LANGUAGE\", () => pm.expect(pm.response.json().code).to.eql(\"UNSUPPORTED_LANGUAGE\"));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "N1 top_k above 10 gives 400",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "X-MedAssist-Key",
+                "value": "{{api_key}}"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "description": "",
+            "url": {
+              "raw": "{{base_url}}/webhook/knowledge-search",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "webhook",
+                "knowledge-search"
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"query\": \"What does a high HbA1c mean?\",\n  \"language\": \"en\",\n  \"filters\": {\n    \"organization\": null,\n    \"topic\": null,\n    \"year_from\": null\n  },\n  \"top_k\": 11\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"status is 400\", () => pm.response.to.have.status(400));",
+                  "pm.test(\"error code INVALID_INPUT\", () => pm.expect(pm.response.json().code).to.eql(\"INVALID_INPUT\"));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "N2 unsupported file type gives 400",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "X-MedAssist-Key",
+                "value": "{{api_key}}"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "description": "",
+            "url": {
+              "raw": "{{base_url}}/webhook/knowledge-documents-create",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "webhook",
+                "knowledge-documents-create"
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"file_url\": \"http://127.0.0.1:8000/files/x.exe\",\n  \"original_filename\": \"x.exe\",\n  \"title\": \"t\",\n  \"language\": \"en\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"status is 400\", () => pm.response.to.have.status(400));",
+                  "pm.test(\"error code UNSUPPORTED_FILE_TYPE\", () => pm.expect(pm.response.json().code).to.eql(\"UNSUPPORTED_FILE_TYPE\"));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "N2 missing file gives 404",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "X-MedAssist-Key",
+                "value": "{{api_key}}"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "description": "",
+            "url": {
+              "raw": "{{base_url}}/webhook/knowledge-documents-create",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "webhook",
+                "knowledge-documents-create"
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"file_url\": \"http://127.0.0.1:8000/files/uploads/nope.pdf\",\n  \"original_filename\": \"nope.pdf\",\n  \"title\": \"t\",\n  \"language\": \"en\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"status is 404\", () => pm.response.to.have.status(404));",
+                  "pm.test(\"error code FILE_NOT_FOUND\", () => pm.expect(pm.response.json().code).to.eql(\"FILE_NOT_FOUND\"));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "N4 unknown document gives 404",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "X-MedAssist-Key",
+                "value": "{{api_key}}"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "description": "",
+            "url": {
+              "raw": "{{base_url}}/webhook/knowledge-documents-get",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "webhook",
+                "knowledge-documents-get"
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"document_id\": \"kdoc_9999\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"status is 404\", () => pm.response.to.have.status(404));",
+                  "pm.test(\"error code DOCUMENT_NOT_FOUND\", () => pm.expect(pm.response.json().code).to.eql(\"DOCUMENT_NOT_FOUND\"));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "N9 unsupported language gives 400",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "X-MedAssist-Key",
+                "value": "{{api_key}}"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "description": "",
+            "url": {
+              "raw": "{{base_url}}/webhook/education-generate",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "webhook",
+                "education-generate"
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"topic\": \"hba1c\",\n  \"languages\": [\n    \"fr\"\n  ]\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"status is 400\", () => pm.response.to.have.status(400));",
+                  "pm.test(\"error code UNSUPPORTED_LANGUAGE\", () => pm.expect(pm.response.json().code).to.eql(\"UNSUPPORTED_LANGUAGE\"));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "N9 topic without sources gives 422",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "X-MedAssist-Key",
+                "value": "{{api_key}}"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "description": "",
+            "url": {
+              "raw": "{{base_url}}/webhook/education-generate",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "webhook",
+                "education-generate"
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"topic\": \"zzqx unrelated words\",\n  \"languages\": [\n    \"en\"\n  ]\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"status is 422\", () => pm.response.to.have.status(422));",
+                  "pm.test(\"error code NO_SOURCES_FOUND\", () => pm.expect(pm.response.json().code).to.eql(\"NO_SOURCES_FOUND\"));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "N8 unknown content gives 404",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "X-MedAssist-Key",
+                "value": "{{api_key}}"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "description": "",
+            "url": {
+              "raw": "{{base_url}}/webhook/education-get",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "webhook",
+                "education-get"
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"content_id\": \"edu_9999\",\n  \"audience\": \"doctor\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"status is 404\", () => pm.response.to.have.status(404));",
+                  "pm.test(\"error code CONTENT_NOT_FOUND\", () => pm.expect(pm.response.json().code).to.eql(\"CONTENT_NOT_FOUND\"));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "S4 unknown reviewer gives 400",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "X-MedAssist-Key",
+                "value": "{{api_key}}"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "description": "",
+            "url": {
+              "raw": "{{base_url}}/api/approvals",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "api",
+                "approvals"
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"entity_type\": \"education_content\",\n  \"entity_id\": \"edu_0002\",\n  \"decision\": \"approve\",\n  \"reviewer_id\": \"doc_999\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"status is 400\", () => pm.response.to.have.status(400));",
+                  "pm.test(\"error code INVALID_INPUT\", () => pm.expect(pm.response.json().code).to.eql(\"INVALID_INPUT\"));"
+                ]
+              }
+            }
+          ]
+        }
+      ]
+    }
+  ],
+  "variable": [
+    {
+      "key": "file_url",
+      "value": ""
+    },
+    {
+      "key": "document_id",
+      "value": "kdoc_0001"
+    },
+    {
+      "key": "content_id",
+      "value": "edu_0001"
+    }
+  ]
+}

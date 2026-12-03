@@ -109,6 +109,9 @@ def approvals_service(body: dict) -> dict:
         else:
             details = ["reviewer_id must be an active doctor id (e.g. doc_003)"]
         raise invalid_input("Review was refused", details)
+    if body["entity_type"] == "education_content" and body["decision"] == "edit":
+        from app.services import education  # local import: education imports shared services too
+        education.after_review_edit(body["entity_id"], edited)
     return {"entity_type": row["entity_type"], "entity_id": row["entity_id"], "review_status": row["review_status"],
             "reviewed_by": row["reviewed_by"], "reviewed_at": iso(row["reviewed_at"])}
 

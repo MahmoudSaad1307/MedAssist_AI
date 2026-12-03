@@ -1,0 +1,12 @@
+Synthetic reference sheet: Understanding a lipid profile (cholesterol test)
+MedAssist Demo - synthetic teaching material, not a clinical guideline.
+
+A lipid profile is a blood test that measures fats in the blood. It is used to estimate the risk of heart and blood vessel disease over time. The test usually reports total cholesterol, LDL cholesterol, HDL cholesterol and triglycerides.
+
+Total cholesterol is the overall amount of cholesterol carried in the blood. LDL cholesterol is often called the "bad" cholesterol because high levels can lead to fatty deposits in the walls of blood vessels. HDL cholesterol is often called the "good" cholesterol because it helps carry cholesterol away from the blood vessels, so higher HDL values are generally seen as more favourable. Triglycerides are another type of fat in the blood. Their level can rise after a meal, with high sugar intake, and with some health conditions.
+
+Some laboratories ask for fasting before the test, which means no food or drink except water for several hours. Other laboratories accept a non-fasting sample. The instructions given by the laboratory or the doctor should be followed.
+
+The reference ranges and the targets that apply to a person depend on age, on other health conditions such as diabetes and high blood pressure, and on family history. For this reason the same cholesterol value can mean different things for different people. A result outside the printed range is a reason to talk with a doctor and not a diagnosis.
+
+Lifestyle habits such as balanced eating, regular physical activity, not smoking and keeping a healthy weight are generally linked with healthier blood fat levels. Any decision about treatment belongs to the person's doctor.

@@ -14,7 +14,7 @@ from contextlib import asynccontextmanager
 from fastapi import FastAPI, Request
 from fastapi.staticfiles import StaticFiles
 
-from app import db
+from app import db, metrics
 from app.api import admin, page_routes, webhooks
 from app.config import settings
 from app.errors import install_error_handlers
@@ -75,6 +75,8 @@ async def access_log(request: Request, call_next):
     start = time.perf_counter()
     response = await call_next(request)
     ms = (time.perf_counter() - start) * 1000
+    if request.url.path.startswith("/webhook/"):
+        metrics.record_request(request.url.path.rsplit("/", 1)[-1], ms)
     if not request.url.path.startswith(("/docs", "/openapi.json", "/favicon")):
         log.info("[%s] %s %s -> %s (%.0f ms)", request_id, request.method, request.url.path, response.status_code, ms)
     response.headers["X-Request-ID"] = request_id

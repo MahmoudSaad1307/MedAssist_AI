@@ -44,8 +44,12 @@ def check(cond: bool, name: str, detail: str = "") -> bool:
     return cond
 
 
-def fields(obj: dict, expected: set[str]) -> str:
-    got = set(obj)
+# Optional fields added by this project (see CONTRACT_NOTES.md); they are allowed, not required.
+OPTIONAL = {"N10": {"image", "audio_url", "safety_flags"}, "N8": {"safety_flags"}}
+
+
+def fields(obj: dict, expected: set[str], optional: set[str] = frozenset()) -> str:
+    got = set(obj) - set(optional)
     parts = []
     if expected - got:
         parts.append(f"missing {sorted(expected - got)}")
@@ -158,7 +162,9 @@ def main() -> None:
             r = post("knowledge-search", {"query": g["query"], "language": g["language"], "filters": NO_FILTERS,
                                           "top_k": 5}).json()
             titles = [x["source"]["title"].lower() for x in r.get("results", [])]
-            hit = any(g["expect_title_contains"].lower() in t for t in titles)
+            expected = g["expect_title_contains"]
+            expected = [expected] if isinstance(expected, str) else expected
+            hit = any(e.lower() in t for e in expected for t in titles)
             top = r["results"][0]["score"] if r.get("results") else 0
             rec("PASS" if hit else "WARN", f"Golden: {g['query'][:55]}", f"top score {top}, hit={hit}")
         for g in gq["must_decline"]:
@@ -189,7 +195,7 @@ def main() -> None:
         pending = r.json()["items"]
         check(len(pending) == r.json()["total"], "N10 total equals number of items")
         if pending:
-            check(not fields(pending[0], N10_ITEM), "N10 item fields", fields(pending[0], N10_ITEM))
+            check(not fields(pending[0], N10_ITEM, OPTIONAL["N10"]), "N10 item fields", fields(pending[0], N10_ITEM, OPTIONAL["N10"]))
             check(all(p["source_passages"] for p in pending), "N10 every item has source_passages")
 
     # ---------------------------------------------------------------- N9 (LLM) - optional
@@ -213,10 +219,14 @@ def main() -> None:
             r = post("education-get", {"content_id": cid, "audience": "doctor"})
             if check(r.status_code == 200, "N8 doctor can read pending", r.text[:150]):
                 b = r.json()
-                check(not fields(b, N8), "N8 fields", fields(b, N8))
+                check(not fields(b, N8, OPTIONAL["N8"]), "N8 fields", fields(b, N8, OPTIONAL["N8"]))
                 check(len(b["sources"]) > 0, "N8 sources not empty")
                 check(bool(b["audio"]["transcript"]), "N8 audio.transcript filled")
                 check(b["image"] is None or (b["image"]["alt_text"] and b["caption"]), "N8 image has alt_text + caption")
+                check(b["image"] is not None and bool(b["image"]["url"]), "N8 multimedia: image present")
+                check(bool(b["audio"]["url"]), "N8 multimedia: audio present (text-to-speech was available)")
+                check(not [f for f in b.get("safety_flags", []) if f["severity"] == "blocking"],
+                      "N8 no blocking safety flag (dosing / diagnosis)", str(b.get("safety_flags")))
                 print("        generated text (READ IT against the sources):\n        ", b["text"][:400].replace("\n", " "))
     else:
         rec("WARN", "N9 generation not tested (run with --include-generate)")

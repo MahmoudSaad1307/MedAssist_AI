@@ -27,6 +27,7 @@ def storage_root() -> Path:
     root = settings.storage_path
     (root / "uploads").mkdir(parents=True, exist_ok=True)
     (root / "audio").mkdir(parents=True, exist_ok=True)
+    (root / "images").mkdir(parents=True, exist_ok=True)
     return root
 
 
@@ -48,6 +49,23 @@ def save_audio(data: bytes, ext: str = ".wav") -> tuple[str, Path]:
     path = storage_root() / "audio" / fname
     path.write_bytes(data)
     return public_url(f"audio/{fname}"), path
+
+
+def save_image(data: bytes, ext: str = ".svg") -> tuple[str, Path]:
+    fname = f"{uuid.uuid4().hex}{ext}"
+    path = storage_root() / "images" / fname
+    path.write_bytes(data)
+    return public_url(f"images/{fname}"), path
+
+
+def delete_generated(url: str | None) -> None:
+    """Remove an old generated image/audio file (only inside storage/images or storage/audio)."""
+    path = local_path_for(url) if url else None
+    if path and path.parent.name in ("images", "audio"):
+        try:
+            path.unlink()
+        except OSError:
+            pass
 
 
 def public_url(relative: str) -> str:

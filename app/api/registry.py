@@ -51,6 +51,8 @@ ENDPOINTS: list[Endpoint] = [
     # Additions (not in contract v0.1 - see CONTRACT_NOTES.md) ----------------
     Endpoint("X1", "knowledge-answer", knowledge.answer, s.KnowledgeSearchIn, 200,
              "ADDITION Grounded answer with citations (doctor assistant)", "Additions"),
+    Endpoint("X2", "education-media", education.regenerate_media, s.MediaRegenerateIn, 200,
+             "ADDITION Create the image and audio of one education item again", "Additions"),
 ]
 
 # Shared services S1-S6 (contract Part 5) are served at /api/<name> only.

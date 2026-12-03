@@ -9,6 +9,8 @@ from __future__ import annotations
 import logging
 from concurrent.futures import ThreadPoolExecutor
 
+import psycopg
+
 from app import db
 from app.config import settings
 from app.errors import ApiError, conflict, invalid_input, not_found
@@ -54,7 +56,7 @@ def retrieve(query: str, *, top_k: int = 5, organization: str | None = None, top
     """Shared retrieval used by N1, N9 and the answer endpoint. Returns rows with score."""
     vec = embeddings.embed([query], "query", workflow_id=workflow_id)[0]
     rows = db.fetch_all(
-        """SELECT c.chunk_id, c.text, c.page, d.document_id, d.title, d.organization, d.year, d.topic,
+        """SELECT c.chunk_id, c.text, c.page, d.document_id, d.title, d.organization, d.year, d.topic, d.language,
                   1 - (c.embedding <=> %(q)s::vector) AS score
              FROM knowledge_chunks c JOIN knowledge_documents d ON d.document_id = c.document_id
             WHERE c.embedding IS NOT NULL AND d.status = 'stored'
@@ -118,6 +120,8 @@ def ingest_document(document_id: str) -> None:
             data = read_bytes(doc["file_url"])
         except FileFetchError as exc:
             raise ingestion.ExtractionError(str(exc))
+        if not doc.get("file_hash"):
+            _store_hash(document_id, ingestion.file_sha256(data))
         pages = ingestion.extract_pages(data, ext)
         if not pages:
             raise ingestion.ExtractionError("No text found (a scanned PDF needs OCR first)")
@@ -154,6 +158,15 @@ def ingest_document(document_id: str) -> None:
         _safe_fail(document_id, f"Unexpected error ({exc.__class__.__name__})")
 
 
+def _store_hash(document_id: str, digest: str) -> None:
+    """Fill file_hash of a document created before duplicate detection existed (skipped if another row has it)."""
+    try:
+        db.fetch_one("UPDATE knowledge_documents SET file_hash = %s WHERE document_id = %s RETURNING document_id",
+                     (digest, document_id))
+    except psycopg.errors.UniqueViolation:
+        log.warning("Document %s has the same file as an existing document; hash not stored", document_id)
+
+
 def _safe_fail(document_id: str, message: str) -> None:
     try:
         _set_status(document_id, "failed", error_message=message[:300])
@@ -163,6 +176,12 @@ def _safe_fail(document_id: str, message: str) -> None:
 
 def submit_ingest(document_id: str):
     return _executor.submit(ingest_document, document_id)
+
+
+def _duplicate(existing: dict) -> ApiError:
+    hint = " It failed earlier: use the reingest endpoint (N6)." if existing["status"] == "failed" else ""
+    return ApiError(409, "DUPLICATE_DOCUMENT", "This exact file is already in the knowledge base",
+                    [f"existing document_id: {existing['document_id']} ({existing['title']}, status {existing['status']}).{hint}"])
 
 
 def create_document(body: dict) -> dict:
@@ -176,13 +195,25 @@ def create_document(body: dict) -> dict:
         raise ApiError(400, "UNSUPPORTED_FILE_TYPE", "Only PDF, DOCX or TXT files are supported")
     if not file_exists(body["file_url"]):
         raise not_found("FILE_NOT_FOUND", "file_url cannot be downloaded")
-    row = db.fetch_one(
-        """INSERT INTO knowledge_documents (title, organization, year, topic, language, original_filename,
-                                            file_url, status, uploaded_by)
-           VALUES (%s, %s, %s, %s, %s, %s, %s, 'uploaded', %s) RETURNING document_id, status""",
-        (body["title"], body.get("organization"), year, body.get("topic"), body["language"],
-         body.get("original_filename"), body["file_url"], body.get("uploaded_by")),
-    )
+    # Duplicate detection: the same bytes must not be loaded twice (it would double every search result).
+    try:
+        digest = ingestion.file_sha256(read_bytes(body["file_url"]))
+    except FileFetchError as exc:
+        raise not_found("FILE_NOT_FOUND", f"file_url cannot be downloaded ({exc})")
+    existing = db.fetch_one("SELECT document_id, title, status FROM knowledge_documents WHERE file_hash = %s", (digest,))
+    if existing:
+        raise _duplicate(existing)
+    try:
+        row = db.fetch_one(
+            """INSERT INTO knowledge_documents (title, organization, year, topic, language, original_filename,
+                                                file_url, status, uploaded_by, file_hash)
+               VALUES (%s, %s, %s, %s, %s, %s, %s, 'uploaded', %s, %s) RETURNING document_id, status""",
+            (body["title"], body.get("organization"), year, body.get("topic"), body["language"],
+             body.get("original_filename"), body["file_url"], body.get("uploaded_by"), digest),
+        )
+    except psycopg.errors.UniqueViolation:  # two identical uploads at the same moment
+        raise _duplicate(db.fetch_one("SELECT document_id, title, status FROM knowledge_documents WHERE file_hash = %s",
+                                      (digest,)) or {"document_id": "?", "title": "?", "status": "?"})
     log_audit_safe(actor=body.get("uploaded_by") or "system", action="document_uploaded",
                    workflow_id="knowledge-documents-create", entity_type="knowledge_document",
                    entity_id=row["document_id"])
@@ -278,9 +309,18 @@ def answer(body: dict) -> dict:
     if not rows:
         return base
     passages = "\n\n".join(f"[{r['chunk_id']}] ({r['title']}, p.{r['page']}): {r['text']}" for r in rows)
-    res = llm.generate(workflow_id="knowledge-answer", prompt_version="answer_v1", system_prompt=ANSWER_SYSTEM,
-                       user_prompt=f"Language: {body['language']}\nQuestion: {body['query']}\n\nPassages:\n{passages}",
-                       response_schema=ANSWER_SCHEMA, temperature=0.1)
+    try:
+        res = llm.generate(workflow_id="knowledge-answer", prompt_version="answer_v1", system_prompt=ANSWER_SYSTEM,
+                           user_prompt=f"Language: {body['language']}\nQuestion: {body['query']}\n\nPassages:\n{passages}",
+                           response_schema=ANSWER_SCHEMA, temperature=0.1)
+    except ApiError as exc:
+        if exc.status not in (502, 503):
+            raise
+        # Manual fallback: no generated answer, but the doctor gets the passages that were found to read directly.
+        base.update(message="The AI service is unavailable. No answer was generated; read the cited passages directly.",
+                    citations=[{"chunk_id": r["chunk_id"], "score": r["score"], "source": source_out(r), "text": r["text"]}
+                               for r in rows], fallback=True)
+        return base
     out = res["output"]
     base["model"] = res["model"]
     if not out.get("answerable") or not (out.get("answer") or "").strip():

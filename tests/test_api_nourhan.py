@@ -19,8 +19,16 @@ def _upload(client, name: str) -> str:
     return r.json()["file_url"]
 
 
-def _ingest(client, name: str, language: str, title: str, topic: str = "diabetes") -> str:
-    url = _upload(client, name)
+def _upload_variant(client, name: str, suffix: str) -> str:
+    """Upload a slightly different copy of a sample file (so it is not a duplicate)."""
+    data = (SAMPLES / name).read_bytes() + f"\nVariant {suffix}.\n".encode()
+    r = client.post("/api/files/upload", files={"file": (f"variant_{name}", data, "text/plain")})
+    assert r.status_code == 201, r.text
+    return r.json()["file_url"]
+
+
+def _ingest(client, name: str, language: str, title: str, topic: str = "diabetes", variant: str | None = None) -> str:
+    url = _upload_variant(client, name, variant) if variant else _upload(client, name)
     r = client.post("/webhook/knowledge-documents-create", json={
         "file_url": url, "original_filename": name, "title": title, "organization": "MedAssist Demo",
         "year": 2026, "topic": topic, "language": language, "uploaded_by": "user_001"})
@@ -151,7 +159,8 @@ def test_n9_generate_review_and_publish(client, docs):
     item = next(i for i in pending if i["content_id"] == en_id)
     assert item["source_passages"] and item["source_passages"][0]["text"]
     assert set(item) == {"content_id", "topic", "language", "title", "text", "caption", "alt_text",
-                         "audio_transcript", "source_passages", "created_at"}
+                         "audio_transcript", "source_passages", "created_at", "image", "audio_url",
+                         "safety_flags"}
 
     # S4 approve (Karim's gate) -> visible to patients
     r = client.post("/api/approvals", json={"entity_type": "education_content", "entity_id": en_id,
@@ -215,7 +224,7 @@ def test_n5_delete_uncited_document_removes_chunks(client, docs):
     from tests import fakes
     from app.providers import embeddings
     embeddings._embed_raw = fakes.fake_embed_raw
-    doc_id = _ingest(client, "synthetic_hba1c_guide_en.txt", "en", "Temporary copy", topic="temp")
+    doc_id = _ingest(client, "synthetic_hba1c_guide_en.txt", "en", "Temporary copy", topic="temp", variant="n5")
     r = client.delete(f"/api/knowledge/documents/{doc_id}")
     assert r.json() == {"document_id": doc_id, "deleted": True}
     assert db.fetch_one("SELECT count(*) AS n FROM knowledge_chunks WHERE document_id = %s", (doc_id,))["n"] == 0

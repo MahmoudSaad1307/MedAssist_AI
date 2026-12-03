@@ -4,7 +4,8 @@
 
 For each pending item it reports
   * NUMBERS that appear in the text but nowhere in the source passages (statistics, thresholds, years)
-  * SENTENCES whose words are mostly NOT found in any single source passage (English items only)
+  * SENTENCES whose words are mostly NOT found in any single source passage written in the same language
+  * DOSING, DIAGNOSIS or treatment-change wording (English and Arabic)
 
 This is a screen, not a guarantee: it finds claims that have no support in the passages, but a
 doctor must still read every item before approving it. Exit code 1 if anything is flagged.
@@ -12,53 +13,23 @@ doctor must still read every item before approving it. Exit code 1 if anything i
 from __future__ import annotations
 
 import argparse
-import re
 import sys
 from pathlib import Path
 
 import httpx
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
+import _bootstrap  # noqa: F401,E402  (puts the project root on sys.path)
 from ingest_corpus import read_env_key  # noqa: E402
 
-STOP = set("""a an the and or but if of to in on at by for with from as is are was were be been being it its this that
-these those can may might will would should could do does did not no yes so than then there their they them you your we
-our he she his her who whom what which when where why how about into over under up down out more most some any all each
-also very just only both such""".split())
-
-
-def numbers(text: str) -> set[str]:
-    return {n.replace(",", "") for n in re.findall(r"\d[\d,]*\.?\d*", text) if n.strip(",.")}
-
-
-def words(text: str) -> set[str]:
-    out = set()
-    for w in re.findall(r"[a-zA-Z]+", text.lower()):
-        if w in STOP or len(w) < 3:
-            continue
-        out.add(w[:-1] if w.endswith("s") and len(w) > 4 else w)
-    return out
-
-
-def sentences(text: str) -> list[str]:
-    return [s.strip() for s in re.split(r"(?<=[.!?])\s+", text) if len(s.strip()) > 3]
+from app.services import safety  # noqa: E402  (same screen the server runs when it generates content)
 
 
 def check_item(text: str, passages: list[str], language: str = "en", min_overlap: float = 0.6) -> dict:
-    joined = " ".join(passages)
-    src_numbers = numbers(joined)
-    missing_numbers = sorted(n for n in numbers(text) if n not in src_numbers)
-    weak = []
-    if language == "en":
-        pw = [words(p) for p in passages]
-        for s in sentences(text):
-            sw = words(s)
-            if len(sw) < 4:
-                continue
-            best = max((len(sw & p) / len(sw) for p in pw), default=0.0)
-            if best < min_overlap:
-                weak.append((round(best, 2), s))
-    return {"missing_numbers": missing_numbers, "weak_sentences": weak}
+    flags = safety.screen_blocking(text, language) + safety.screen_grounding(text, passages, min_overlap=min_overlap)
+    return {"missing_numbers": [f["text"] for f in flags if f["type"] == "unsupported_number"],
+            "weak_sentences": [(0.0, f["text"]) for f in flags if f["type"] == "weak_support"],
+            "blocking": [f for f in flags if f["severity"] == "blocking"]}
 
 
 def main() -> None:
@@ -77,15 +48,15 @@ def main() -> None:
     flagged = 0
     for it in items:
         res = check_item(it["text"], [p["text"] for p in it["source_passages"]], it["language"], args.min_overlap)
-        bad = res["missing_numbers"] or res["weak_sentences"]
+        bad = res["missing_numbers"] or res["weak_sentences"] or res["blocking"]
         flagged += bool(bad)
         print(f"\n{'[CHECK]' if bad else '[ OK ]'} {it['content_id']} ({it['language']}) {it['title']}")
-        if it["language"] != "en":
-            print("        sentence check skipped for non-English text (numbers only)")
+        for f in res["blocking"]:
+            print(f"        BLOCKING {f['type']}: ...{f['text']}...")
         if res["missing_numbers"]:
             print(f"        numbers NOT found in the sources: {res['missing_numbers']}")
         for score, s in res["weak_sentences"]:
-            print(f"        weak support ({score}): {s}")
+            print(f"        {s}")
     print(f"\n{flagged} of {len(items)} item(s) need a closer look before approval.")
     sys.exit(1 if flagged else 0)
 

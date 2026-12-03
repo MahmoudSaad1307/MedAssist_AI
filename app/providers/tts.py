@@ -16,6 +16,7 @@ import wave
 
 import httpx
 
+from app import metrics
 from app.config import settings
 from app.errors import ApiError
 from app.storage import save_audio
@@ -123,7 +124,7 @@ def _join_wavs(parts: list[bytes]) -> tuple[bytes, float]:
     return buf.getvalue(), round(duration, 2)
 
 
-def synthesize(text: str, language: str, voice: str | None = None) -> dict:
+def synthesize(text: str, language: str, voice: str | None = None, workflow_id: str = "tts") -> dict:
     """Returns {"audio_url", "duration_seconds", "characters"}. Raises TTSUnavailable."""
     if not settings.TTS_ENABLED:
         raise TTSUnavailable("TTS is disabled (TTS_ENABLED=false)")
@@ -137,18 +138,23 @@ def synthesize(text: str, language: str, voice: str | None = None) -> dict:
     try:
         wavs = [_tts_raw(p, model, voice) for p in pieces]
     except httpx.HTTPError as exc:
+        metrics.record_tts(workflow_id, 0, ok=False)
         raise TTSUnavailable(exc.__class__.__name__)
+    except TTSUnavailable:
+        metrics.record_tts(workflow_id, 0, ok=False)
+        raise
+    metrics.record_tts(workflow_id, len(text))
     audio, duration = _join_wavs(wavs)
     url, _ = save_audio(audio, ".wav")
     return {"audio_url": url, "duration_seconds": duration, "characters": len(text)}
 
 
-def synthesize_or_none(text: str | None, language: str) -> str | None:
+def synthesize_or_none(text: str | None, language: str, workflow_id: str = "tts") -> str | None:
     """Best effort for reminders/education: returns an audio URL, or None if TTS is unavailable."""
     if not text or not settings.TTS_ENABLED or not settings.GROQ_API_KEY:
         return None
     try:
-        return synthesize(text, language)["audio_url"]
+        return synthesize(text, language, workflow_id=workflow_id)["audio_url"]
     except TTSUnavailable as exc:
         log.warning("TTS skipped: %s (transcript is still stored)", exc)
         return None

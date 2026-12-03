@@ -65,11 +65,22 @@ class Settings(BaseSettings):
     RAG_MIN_SCORE: float = 0.40
     RAG_HIGH_CUTOFF: float = 0.75
     RAG_MEDIUM_CUTOFF: float = 0.50
-    CHUNK_SIZE_CHARS: int = 1200
-    CHUNK_OVERLAP_CHARS: int = 150
+    # Team plan: about 500 tokens per passage with 50 tokens of overlap.
+    # 1 token is about 4 characters of English (less for Arabic), so 2000 / 200 characters.
+    CHUNK_SIZE_CHARS: int = 2000
+    CHUNK_OVERLAP_CHARS: int = 200
 
     # --- Education -------------------------------------------------------
-    EDUCATION_GENERATE_AUDIO: bool = False
+    EDUCATION_GENERATE_AUDIO: bool = True    # spoken version of every item (needs TTS_ENABLED + GROQ_API_KEY)
+    EDUCATION_GENERATE_IMAGE: bool = True    # illustrated card (SVG) for every item, no external service
+    EDUCATION_SAFETY_RETRY: bool = True      # rewrite once when the text contains dosing / diagnosis wording
+    EDUCATION_FALLBACK_ENABLED: bool = True  # AI down -> extractive draft built from the sources, for a doctor
+
+    # --- Cost estimate (USD per 1M tokens; check the provider's price page, used by GET /api/metrics) ---
+    LLM_PRICE_INPUT_PER_M: float = 0.15
+    LLM_PRICE_OUTPUT_PER_M: float = 0.75
+    EMBEDDING_PRICE_PER_M_TOKENS: float = 0.02
+    TTS_PRICE_PER_M_CHARS: float = 22.0
 
     # --- Storage / files -------------------------------------------------
     STORAGE_DIR: str = "storage"

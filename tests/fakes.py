@@ -41,6 +41,8 @@ class FakeLLM:
         self.calls: list[dict] = []
         self.fail_with: Exception | None = None
         self.bad_outputs_remaining = 0
+        self.unsafe_writes_remaining = 0   # next N "write education" calls return dosing/diagnosis wording
+        self.unsafe_translations_remaining = 0
 
     def __call__(self, messages, response_format, temperature, workflow_id):
         self.calls.append({"workflow_id": workflow_id, "messages": messages})
@@ -53,13 +55,23 @@ class FakeLLM:
         user = messages[1]["content"]
         if "patient education material from the numbered" in system:
             ids = re.findall(r"\[(chunk_\d+)\]", user)
-            return json.dumps({"title": "What is HbA1c?", "text": "HbA1c shows average blood sugar. Ask your doctor.",
+            text = "HbA1c shows average blood sugar. Ask your doctor."
+            if self.unsafe_writes_remaining > 0:
+                self.unsafe_writes_remaining -= 1
+                text = "You have diabetes. Take 500 mg twice daily. Ask your doctor."
+            return json.dumps({"title": "What is HbA1c?", "text": text,
+                               "key_points": ["HbA1c shows average blood sugar.", "It covers about three months.", "Ask your doctor."],
                                "caption": "A diagram of average blood sugar.",
                                "image_alt_text": "Bars over three months merging into one number.",
                                "audio_transcript": "HbA1c shows your average blood sugar.",
                                "used_chunk_ids": ids[:2]}), "fake-model"
         if "translate patient education" in system:
-            return json.dumps({"title": "ما هو السكر التراكمي؟", "text": "يوضح متوسط السكر. اسأل طبيبك.",
+            text = "يوضح متوسط السكر. اسأل طبيبك."
+            if self.unsafe_translations_remaining > 0:
+                self.unsafe_translations_remaining -= 1
+                text = "تناول 500 ملغ مرتين يوميا. أنت مصاب بالسكري."
+            return json.dumps({"title": "ما هو السكر التراكمي؟", "text": text,
+                               "key_points": ["يوضح السكر التراكمي المتوسط.", "يغطي نحو ثلاثة أشهر.", "اسأل طبيبك."],
                                "caption": "رسم يوضح متوسط السكر.", "image_alt_text": "أعمدة على ثلاثة أشهر.",
                                "audio_transcript": "يوضح السكر التراكمي متوسط السكر."}), "fake-model"
         if "clinician's question" in system:

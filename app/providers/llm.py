@@ -14,12 +14,14 @@ from __future__ import annotations
 
 import json
 import logging
+import threading
 import time
 from typing import Any
 
 import httpx
 import jsonschema
 
+from app import metrics
 from app.config import settings
 from app.errors import ApiError, ai_invalid_output, ai_unavailable
 
@@ -30,6 +32,9 @@ SAFETY_RULES = (
     "dates, names or numbers. Do not diagnose, do not prescribe, do not suggest treatment "
     "changes. If the information is not enough, say so in the requested format."
 )
+
+
+_usage = threading.local()  # token usage of the last real call in this thread (fakes leave it unset)
 
 
 class ProviderHTTPError(Exception):
@@ -59,6 +64,7 @@ def _chat_completion(messages: list[dict], response_format: dict | None, tempera
     if r.status_code >= 400:
         raise ProviderHTTPError(r.status_code, r.text[:500])
     data = r.json()
+    _usage.last = data.get("usage")
     content = (data.get("choices") or [{}])[0].get("message", {}).get("content") or ""
     return content, data.get("model", settings.LLM_MODEL)
 
@@ -102,6 +108,12 @@ def _audit(actor: str, action: str, workflow_id: str, model: str | None, prompt_
                    entity_id=entity_id, model=model, prompt_version=prompt_version, patient_id=patient_id)
 
 
+def _add_usage(total: dict) -> None:
+    usage = getattr(_usage, "last", None) or {}
+    total["prompt_tokens"] += int(usage.get("prompt_tokens") or 0)
+    total["completion_tokens"] += int(usage.get("completion_tokens") or 0)
+
+
 def generate(*, workflow_id: str, prompt_version: str, system_prompt: str, user_prompt: str,
              response_schema: dict | None = None, temperature: float = 0.2, actor: str = "system",
              entity_type: str | None = None, entity_id: str | None = None,
@@ -125,18 +137,23 @@ def generate(*, workflow_id: str, prompt_version: str, system_prompt: str, user_
     messages = [{"role": "system", "content": system}, {"role": "user", "content": user_prompt}]
 
     started = time.perf_counter()
+    _usage.last = None
+    usage_total = {"prompt_tokens": 0, "completion_tokens": 0}
     model_used: str | None = settings.LLM_MODEL
     last_problem = "unknown"
     try:
         for attempt in (1, 2):  # one automatic retry on invalid output
             try:
+                _usage.last = None
                 content, model_used = _chat_completion(messages, response_format, temperature, workflow_id)
+                _add_usage(usage_total)
             except ProviderHTTPError as exc:
                 if exc.status == 400 and response_format and response_format["type"] == "json_schema":
                     # Model/endpoint refused json_schema -> fall back to plain JSON mode.
                     log.info("json_schema mode refused by provider, retrying with json_object mode")
                     response_format = {"type": "json_object"}
                     content, model_used = _chat_completion(messages, response_format, temperature, workflow_id)
+                    _add_usage(usage_total)
                 else:
                     raise
             if response_schema is None:
@@ -160,6 +177,7 @@ def generate(*, workflow_id: str, prompt_version: str, system_prompt: str, user_
         else:
             raise ai_invalid_output()
     except ProviderHTTPError as exc:
+        metrics.record_llm(workflow_id, 0, None, ok=False)
         _audit(actor, "llm_call_failed", workflow_id, model_used, prompt_version, entity_type, entity_id, patient_id)
         if exc.status == 401:
             log.error("Groq rejected the API key (401). Check GROQ_API_KEY in .env.")
@@ -172,17 +190,21 @@ def generate(*, workflow_id: str, prompt_version: str, system_prompt: str, user_
         log.error("Groq error %s: %s", exc.status, exc.body[:200])
         raise ai_unavailable()
     except httpx.TimeoutException:
+        metrics.record_llm(workflow_id, 0, None, ok=False)
         _audit(actor, "llm_call_failed", workflow_id, model_used, prompt_version, entity_type, entity_id, patient_id)
         raise ApiError(503, "AI_UNAVAILABLE", "AI provider timed out")
     except httpx.HTTPError as exc:
+        metrics.record_llm(workflow_id, 0, None, ok=False)
         _audit(actor, "llm_call_failed", workflow_id, model_used, prompt_version, entity_type, entity_id, patient_id)
         log.error("Cannot reach Groq: %s", exc.__class__.__name__)
         raise ai_unavailable()
     except ApiError:
+        metrics.record_llm(workflow_id, 0, None, ok=False)
         _audit(actor, "llm_call_failed", workflow_id, model_used, prompt_version, entity_type, entity_id, patient_id)
         raise
 
     latency_ms = int((time.perf_counter() - started) * 1000)
+    metrics.record_llm(workflow_id, latency_ms, usage_total)
     _audit(actor, "llm_call", workflow_id, model_used, prompt_version, entity_type, entity_id, patient_id)
     log.info("LLM ok workflow=%s prompt=%s model=%s %dms", workflow_id, prompt_version, model_used, latency_ms)
     return {"output": output, "model": model_used, "prompt_version": prompt_version, "latency_ms": latency_ms}

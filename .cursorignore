@@ -4,4 +4,5 @@
 !.env.example
 storage/uploads/
 storage/audio/
+storage/images/
 .venv/

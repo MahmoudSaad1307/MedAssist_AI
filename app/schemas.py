@@ -179,6 +179,10 @@ class TranscribeIn(BaseModel):
 
 
 # ---------------------------------------------------------------- Additions
+class MediaRegenerateIn(BaseModel):
+    model_config = _model({"content_id": "edu_0001", "requested_by": "user_001"})
+    content_id: Optional[str] = None
+    requested_by: Optional[str] = None
 
 
 # Bodies for the page-style REST routes where the id is in the URL

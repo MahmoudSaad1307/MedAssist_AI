@@ -78,6 +78,12 @@ async def n9(payload: s.EducationGenerateIn = Body(...)):
     return await _call("N9", payload.model_dump())
 
 
+@router.post("/education/{content_id}/media", tags=["Page API: education"], summary="ADDITION image + audio again",
+             status_code=200)
+async def x2(content_id: str):
+    return await _call("X2", {"content_id": content_id})
+
+
 @router.get("/education/{content_id}", tags=["Page API: education"], summary="N8", status_code=200)
 async def n8(content_id: str, audience: Optional[str] = None):
     return await _call("N8", {"content_id": content_id, "audience": audience})

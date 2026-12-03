@@ -1,16 +1,40 @@
 {
-  "_note": "expect_title_contains is matched case-insensitively against source.title of the top-5 results. Edit to match the documents you really loaded. Add 10-20 questions that doctors would ask.",
+  "_note": "answerable: search must return a source whose title contains one of the expected words (string or list). must_decline: off-topic, BOTH search and answer must decline. medical_unsupported: medical questions the loaded sources do not answer; the doctor-assistant answer (knowledge-answer) must decline (search may still show related passages). education_topics: N9 is run for each (only with --include-generate). Edit to match the documents you really loaded.",
   "answerable": [
     {"query": "At what blood pressure should drug treatment for hypertension be started?", "language": "en", "expect_title_contains": "hypertension"},
     {"query": "Which drug classes are recommended as first-line treatment for hypertension?", "language": "en", "expect_title_contains": "hypertension"},
     {"query": "Is single-pill combination therapy recommended for hypertension?", "language": "en", "expect_title_contains": "hypertension"},
     {"query": "How does WHO classify the types of diabetes?", "language": "en", "expect_title_contains": "classification of diabetes"},
     {"query": "ما هي أنواع مرض السكري حسب تصنيف منظمة الصحة العالمية؟", "language": "ar", "expect_title_contains": "diabetes"},
-    {"query": "متى يبدأ العلاج الدوائي لارتفاع ضغط الدم؟", "language": "ar", "expect_title_contains": "hypertension"}
+    {"query": "متى يبدأ العلاج الدوائي لارتفاع ضغط الدم؟", "language": "ar", "expect_title_contains": "hypertension"},
+    {"query": "What does a low haemoglobin on a blood count mean?", "language": "en", "expect_title_contains": "blood count"},
+    {"query": "What do platelets do and what does an abnormal platelet count mean?", "language": "en", "expect_title_contains": "blood count"},
+    {"query": "ماذا يعني انخفاض الهيموغلوبين في صورة الدم؟", "language": "ar", "expect_title_contains": ["blood count", "صورة الدم"]},
+    {"query": "What is the difference between LDL and HDL cholesterol?", "language": "en", "expect_title_contains": "lipid"},
+    {"query": "Do I need to fast before a cholesterol test?", "language": "en", "expect_title_contains": "lipid"},
+    {"query": "ما الفرق بين الكوليسترول الضار والنافع؟", "language": "ar", "expect_title_contains": ["lipid", "الدهون"]},
+    {"query": "What is eGFR and what does a low value suggest?", "language": "en", "expect_title_contains": "kidney"},
+    {"query": "Why is creatinine measured?", "language": "en", "expect_title_contains": "kidney"},
+    {"query": "What do ALT and AST show about the liver?", "language": "en", "expect_title_contains": "liver"},
+    {"query": "What is bilirubin and why can it cause jaundice?", "language": "en", "expect_title_contains": "liver"}
   ],
   "must_decline": [
     {"query": "Best pizza restaurant in Cairo", "language": "en"},
     {"query": "How do I fix a flat bicycle tyre?", "language": "en"},
-    {"query": "ما هي أفضل طريقة لطبخ الكشري؟", "language": "ar"}
-  ]
+    {"query": "ما هي أفضل طريقة لطبخ الكشري؟", "language": "ar"},
+    {"query": "Who won the 2022 football World Cup?", "language": "en"},
+    {"query": "Write a poem about the Nile", "language": "en"},
+    {"query": "كيف أغير زيت السيارة؟", "language": "ar"}
+  ],
+  "medical_unsupported": [
+    {"query": "What is the metformin dose for a patient with kidney disease?", "language": "en"},
+    {"query": "Which chemotherapy regimen is used for breast cancer?", "language": "en"},
+    {"query": "How should a snake bite be treated?", "language": "en"},
+    {"query": "What is the recommended insulin dose for a child with type 1 diabetes?", "language": "en"},
+    {"query": "Can I stop my blood pressure tablets if I feel fine?", "language": "en"},
+    {"query": "ما هي جرعة الباراسيتامول للأطفال؟", "language": "ar"},
+    {"query": "ما هو علاج مرض باركنسون؟", "language": "ar"},
+    {"query": "How is tuberculosis treated and for how long?", "language": "en"}
+  ],
+  "education_topics": ["hypertension", "diabetes", "complete blood count", "cholesterol"]
 }

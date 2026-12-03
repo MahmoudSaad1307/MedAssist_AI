@@ -15,6 +15,7 @@ from typing import Literal
 
 import httpx
 
+from app import metrics
 from app.config import settings
 from app.errors import ApiError, ai_unavailable
 
@@ -22,7 +23,7 @@ log = logging.getLogger("medassist.embeddings")
 
 Kind = Literal["query", "passage"]
 MAX_TEXTS_PER_CALL = 64
-MAX_CHARS_PER_TEXT = 2000
+MAX_CHARS_PER_TEXT = 3000  # chunks are at most CHUNK_SIZE_CHARS (2000) long
 
 
 class EmbeddingProviderError(Exception):
@@ -99,6 +100,7 @@ def embed(texts: list[str], kind: Kind = "passage", *, workflow_id: str = "embed
         log.error("Embedding size %d does not match EMBEDDING_DIM=%d. Fix .env (and re-run migrations "
                   "on an empty database) so both match.", dim, settings.EMBEDDING_DIM)
         raise ApiError(503, "AI_UNAVAILABLE", "Embedding size does not match the database")
+    metrics.record_embedding(workflow_id, sum(len(t) for t in clean))
     if audit:
         from app.services.audit import log_audit_safe
         log_audit_safe(actor=actor, action="embedding_call", workflow_id=workflow_id,

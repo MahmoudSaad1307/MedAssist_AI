@@ -7,7 +7,8 @@ For each row of corpus/manifest.csv whose PDF/DOCX/TXT exists in corpus/files/:
   1. POST /api/files/upload                 -> file_url
   2. POST /webhook/knowledge-documents-create (N2) with title, organization, year, topic, language
   3. POST /webhook/knowledge-documents-get   (N4) until status = stored or failed
-A SHA-256 of every file is kept in corpus/ingest_log.json so a file is never loaded twice.
+A SHA-256 of every file is kept in corpus/ingest_log.json, and the server itself refuses a file it already
+has (409 DUPLICATE_DOCUMENT), so a file is never loaded twice.
 The server must be running (uvicorn app.main:app --reload). Keys are read from .env / environment.
 """
 from __future__ import annotations
@@ -103,6 +104,9 @@ def main() -> None:
                 "organization": r["organization"], "year": int(r["year"]), "topic": r["topic"],
                 "language": r["language"], "uploaded_by": args.uploaded_by}
         c = client.post("/webhook/knowledge-documents-create", json=body)
+        if c.status_code == 409 and c.json().get("code") == "DUPLICATE_DOCUMENT":
+            print(f"  skip   {r['key']}: the server already has this exact file ({c.json().get('details')})")
+            continue
         if c.status_code != 202:
             print(f"[FAIL] N2 {c.status_code}: {c.text[:200]}")
             failed += 1

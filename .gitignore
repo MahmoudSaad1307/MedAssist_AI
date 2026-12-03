@@ -15,15 +15,13 @@ htmlcov/
 # Runtime files (uploads and generated audio)
 storage/uploads/*
 storage/audio/*
+storage/images/*
 !storage/uploads/.gitkeep
 !storage/audio/.gitkeep
+!storage/images/.gitkeep
 
 # Editors / OS
 .idea/
 *.log
 .DS_Store
 Thumbs.db
-
-# Downloaded reference PDFs (see corpus/manifest.csv)
-corpus/files/*.pdf
-corpus/ingest_log.json
