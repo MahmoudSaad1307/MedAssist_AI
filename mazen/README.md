@@ -18,7 +18,7 @@ app/            the service: main.py (app + key check), errors.py (contract erro
                 code that calls the gateway), db.py, timeutil.py (+02:00), seed.py (demo slots), jobs.py
 gateway_stub/   a local stand-in for Mahmoud's gateway, for development and demos only
 sql/            01_schema.sql (all tables) and 02_seed.sql (synthetic demo data)
-tests/          225 pytest tests: every endpoint, every 6.3 error case, privacy and safety rules
+tests/          236 pytest tests: every endpoint, every 6.3 error case, privacy and safety rules
 evals/          AI evaluation: 30 labelled booking requests, 18 follow-up answers
 postman/        collection for the team's shared Postman workspace
 docs/           endpoints.md: the Part 7 handover notes, with real sample requests and responses
@@ -81,7 +81,8 @@ database and the website's clinic pages, and the service writes them when it sta
 1. **Booking request:** the patient writes "next week in the morning" (M1), then picks a free slot (M2) and books it (M3).
 2. **Reminder:** the reminder is due 24 hours before the visit. The job marks it `sent`, and M9 shows it with
    generic lock-screen text. Book a slot less than 24 hours away and it's sent within a minute.
-3. **Visit ends:** `uv run python -m scripts.end_visit apt_0001` finishes the visit and creates the check-in (M11).
+3. **Visit ends:** `uv run python -m scripts.end_visit apt_0001` finishes that visit (only that one) and creates the
+   check-in (M11). Its reminder is sent within a minute, and the website's Follow-ups page lists the check-in.
 4. **Patient answers "worse"** (M12). They only see "Thank you. Your doctor will review your answers."
 5. **Doctor's list:** the doctor sees the check-in flagged at the top (M13).
 
@@ -180,12 +181,13 @@ These are built in a reasonable way, but the contract doesn't decide them. Each 
 | 10 | The warning-sign words that always flag a check-in (`WARNING_WORDS` in `app/follow_up_automation.py`). Is the list right? | Karim | 8 signs in English and Arabic. A match flags the check-in and names the sign in `flag_reason`; the AI can add signs the words miss |
 | 11 | ~~The reminders page sorts handled reminders by the status `taken`, which isn't in the contract. The service sends `acknowledged` (contract 2.6 and M10), so in real mode a reminder marked Taken or Confirm shows only under "All", not under "Handled"~~ **Fixed 2026-12-03.** | Mahmoud | The page and its practice data use `acknowledged`; History shows answered and dismissed reminders |
 | 12 | A slot that has already started gets 400 `INVALID_INPUT`, so the booking page shows its general message "The input provided is invalid or missing required fields." Could `SLOT_TAKEN` also cover "no longer available"? The page's own `SLOT_TAKEN` message already says so | Mahmoud | `INVALID_INPUT` with details `slot_id: this slot has already started` (M3, M6) |
-| 13 | M1 has no field for an exact time ("at 4pm"), so the service writes it into `summary_text` as `HH:MM` and the booking page reads it back to put the nearest slots first. An optional field would be cleaner if the contract ever changes | Mahmoud | Works within contract v0.2 as is; without a time the slots stay earliest first |
+| 13 | M1 has no field for an exact time ("at 4pm"), so the service writes it into `summary_text` as `HH:MM` and the booking page reads it back to put the nearest slots first. An optional field would be cleaner if the contract ever changes | Mahmoud | Works within the contract as is; without a time the slots stay earliest first |
+| 14 | ~~M9 items didn't say what a reminder is about, so a check-in reminder could only be dismissed and the website couldn't find a patient's open check-ins~~ **Agreed 2026-12-03: contract 0.3.** | Mahmoud | M9 items have `source_id`: the check-in for a follow-up reminder, the appointment for an appointment reminder, `null` for medication |
 
 ## Known limits
 
-- **Past slots:** booking a slot in the past isn't blocked, because the contract has no code for it. M2 never
-  offers one.
+- **Past slots:** M2 never offers one, and M3 and M6 refuse a slot that has already started with 400
+  `INVALID_INPUT` (the contract has no closer code; open question 12).
 - **Missed medication reminders:** these are created within 5 minutes of the patient's time. If the service is
   down for longer, that dose's reminder is skipped.
 - **Check-in window:** a check-in stays open for 7 days. That's my choice; the contract doesn't say.
@@ -202,7 +204,7 @@ These are built in a reasonable way, but the contract doesn't decide them. Each 
 - [x] AI output is parsed and checked against its schema; one retry, then a safe fallback
 - [x] Audit records for bookings, cancellations, reschedules and answers; AI calls are audited by the gateway
 - [x] Only synthetic data; no keys committed (`.env` is git-ignored)
-- [x] Tests for every endpoint including error cases (pytest, 225 tests), plus a Postman collection
+- [x] Tests for every endpoint including error cases (pytest, 236 tests), plus a Postman collection
 - [x] AI drafts are labelled `draft` until a doctor approves them
 - [x] Setup and demo steps documented (this file)
 - [x] AI evaluation against a real model (Groq `openai/gpt-oss-120b`): `evals/results.md`

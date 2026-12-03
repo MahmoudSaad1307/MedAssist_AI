@@ -412,6 +412,10 @@ A check-in's reminder closes when the check-in needs no answer (2026-12-03): ans
 `acknowledged`, and when the check-in expires the job makes it `dismissed` (M9 has no "expired" status). The reminders
 page asks for 50 reminders and shows them in tabs by status: Active (`sent`, `snoozed`), Upcoming (`pending`, without
 buttons) and History (`acknowledged`, `dismissed`).
+`source_id` (contract 0.3, agreed with Mahmoud 2026-12-03) says what the reminder is about: the check-in (`fu_…`) for a
+follow-up reminder, the appointment (`apt_…`) for an appointment reminder, `null` for medication (its ids are this
+service's stand-ins). With it the page's check-in reminder opens its check-in, and the Follow-ups page lists the open
+ones. A check-in reminder names the doctor and the visit day, so several open check-ins can be told apart.
 
 Sample request:
 
@@ -431,6 +435,7 @@ Sample response (200):
     {
       "reminder_id": "rem_0002",
       "type": "appointment",
+      "source_id": "apt_0001",
       "format": "audio",
       "scheduled_at": "2026-11-09T09:30:00+02:00",
       "status": "pending",
@@ -564,6 +569,10 @@ Tested with: pytest (tests/test_followups.py, tests/test_privacy.py) + Postman; 
 
 **Warning signs:** the fixed rule also flags warning-sign words in the free text (typed or the checked voice transcript), in English and Arabic: chest pain, trouble breathing, bleeding, fainting, seizure, thoughts of self-harm, swelling of the face or throat, stroke signs. `flag_reason` names them, e.g. `"Patient mentions: chest pain"`. This works even when the AI is down. Words can't tell "no chest pain" from "chest pain", so the rule may flag a check-in that didn't need it, never miss one it knows. The AI also returns the signs it reads, so it can catch ones the words miss ("everything went dark and I fell" → `"AI notes a possible warning sign: fainting"`). The trend still comes from the patient's choice. ⚠ Karim must approve the word list (`WARNING_WORDS`). The patient's message is the same whether or not they were flagged, as the contract requires.
 
+**Voice answers from the website** (2026-12-03): the browser's own speech recognition turns the patient's words into
+text, the patient corrects it, and the answer arrives as `input_method: "voice"` with that text and `audio_url: null`
+(no recording is kept). The page no longer calls speech to text (S6) with a made-up audio address.
+
 **Summary details** (prompt `followup_v2`): a question or request from the patient is kept ("Patient asks whether they can go back to the gym next week."), and text that says nothing about their health ("potato", "test") is left out. Measured on the real model in `evals/results.md`.
 
 Sample request:
@@ -614,7 +623,7 @@ Errors: INVALID_INPUT 400
 Tested with: pytest (tests/test_followups.py) + Postman; all cases in 6.2 and 6.3
 ```
 
-**Known limits:** Flagged first, then newest. An unknown doctor gets an empty list (M13 has no not-found code). ⚠ approval_status changes through /api/approvals (5.4) via an extra endpoint, /followups-approval.
+**Known limits:** Flagged first, then newest. An unknown doctor gets an empty list (M13 has no not-found code). ⚠ approval_status changes through /api/approvals (5.4) via an extra endpoint, /followups-approval. Only a summary can be reviewed: a check-in the patient hasn't answered, or one whose AI summary is still missing, gets 400 `INVALID_INPUT` (an `edit` that writes the summary is allowed). The website's doctor page lists answered check-ins, with the waiting and expired ones on their own tabs (M13's `status`).
 
 Sample request:
 
