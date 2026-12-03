@@ -28,6 +28,7 @@ import {
 } from '../models/booking-chat';
 import { clinicToday } from '../models/clinic-dates';
 import type { ParseIntentResponse } from '../models/appointment';
+import { useCurrentPatientId } from '@/core/auth/current-patient';
 
 interface BookingChatProps {
   /** What the patient wrote first. */
@@ -99,6 +100,7 @@ export const BookingChat: React.FC<BookingChatProps> = ({
   const [answer, setAnswer] = useState('');
   const [errorText, setErrorText] = useState<string | null>(null);
   const answerRef = useRef<HTMLInputElement>(null);
+  const patientId = useCurrentPatientId();
   const requestText = chatRequest(firstMessage, answers, language);
 
   // Each new question puts the cursor in the answer box.
@@ -110,7 +112,7 @@ export const BookingChat: React.FC<BookingChatProps> = ({
 
   const read = (sent: ChatAnswer[]) =>
     parseMutation.mutateAsync({
-      patient_id: 'pat_001',
+      patient_id: patientId,
       text: chatRequest(firstMessage, sent, language),
       language,
       today: clinicToday(),

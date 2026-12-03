@@ -1,6 +1,5 @@
 import React, { useState, useEffect } from 'react';
 import { useTranslation } from 'react-i18next';
-import { useDevStore } from '@/dev/dev-store';
 import {
   useReminderPreferences,
   useUpdateReminderPreferences,
@@ -17,14 +16,14 @@ import { Link } from 'react-router-dom';
 import ScrollAnimation from '@/shared/ui/ScrollAnimation';
 import { reminderLanguageLabel } from '../models/reminder-labels';
 import type { ReminderFormat } from '../models/reminder';
+import { useCurrentPatientId } from '@/core/auth/current-patient';
 
 const ReminderPreferencesPage: React.FC = () => {
   const { t, i18n } = useTranslation('common');
   const isAr = i18n.language === 'ar';
   // Reminders come in the website's language: saving switches new reminders to it.
   const siteLanguage: 'ar' | 'en' = isAr ? 'ar' : 'en';
-  const { role } = useDevStore();
-  const patientId = role === 'patient' ? 'pat_001' : 'pat_001';
+  const patientId = useCurrentPatientId();
   const { toast } = useToast();
 
   const preferencesQuery = useReminderPreferences(patientId);

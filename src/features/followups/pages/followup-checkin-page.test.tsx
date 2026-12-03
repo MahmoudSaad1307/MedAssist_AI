@@ -1,5 +1,5 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
-import { render, screen, within } from '@testing-library/react';
+import { render, screen, within, fireEvent, waitFor } from '@testing-library/react';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { MemoryRouter } from 'react-router-dom';
 import i18n from '@/core/i18n/i18n';
@@ -89,6 +89,7 @@ function checkinsAre() {
 }
 
 beforeEach(async () => {
+  vi.clearAllMocks();
   await i18n.changeLanguage('en');
   useDevStore.getState().setLanguage('en');
   // jsdom has none. The fade-in wrapper (ScrollAnimation) needs it: report every block as on screen.
@@ -171,5 +172,46 @@ describe('Follow-ups page (patient)', () => {
     expect(await screen.findByText('No check-in is waiting for your answer.')).toBeInTheDocument();
     expect(screen.getByText(/It shows here and in your reminders/)).toBeInTheDocument();
     expect(get).not.toHaveBeenCalled();
+  });
+});
+
+/** Answers both questions of fu_0024 and presses Submit. */
+async function answerAndSubmit() {
+  fireEvent.click(await screen.findByRole('button', { name: /Better/ }));
+  fireEvent.click(screen.getByRole('button', { name: 'Next Question' }));
+  fireEvent.change(await screen.findByRole('textbox'), { target: { value: 'Still a little tired' } });
+  fireEvent.click(screen.getByRole('button', { name: /Submit Update/ }));
+}
+
+describe('Sending the answers while the AI is down', () => {
+  it('answers saved despite an AI error (503) get the thank-you, not "Submission Failed"', async () => {
+    let saved = false;
+    vi.spyOn(followupsApi, 'getFollowup').mockImplementation(async ({ followup_id }) =>
+      checkin(followup_id, saved ? 'answered' : 'pending')
+    );
+    vi.spyOn(followupsApi, 'submitFollowup').mockImplementation(async () => {
+      saved = true; // the service keeps the answers and the flag, then reports the AI
+      throw new ApiError(503, 'AI_UNAVAILABLE', 'AI service is unavailable');
+    });
+    renderAt('/followups?followup_id=fu_0024');
+
+    await answerAndSubmit();
+
+    expect(await screen.findByText('Thank you. Your doctor will review your answers.')).toBeInTheDocument();
+    expect(toast.success).toHaveBeenCalledWith('Check-in Complete', expect.any(String));
+    expect(toast.error).not.toHaveBeenCalled();
+  });
+
+  it('an AI error with nothing saved still says the sending failed', async () => {
+    vi.spyOn(followupsApi, 'getFollowup').mockResolvedValue(checkin('fu_0024', 'pending'));
+    vi.spyOn(followupsApi, 'submitFollowup').mockRejectedValue(
+      new ApiError(502, 'AI_INVALID_OUTPUT', 'AI answer was not valid')
+    );
+    renderAt('/followups?followup_id=fu_0024');
+
+    await answerAndSubmit();
+
+    await waitFor(() => expect(toast.error).toHaveBeenCalledWith('Submission Failed', expect.any(String)));
+    expect(screen.queryByText('Thank you. Your doctor will review your answers.')).not.toBeInTheDocument();
   });
 });

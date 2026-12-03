@@ -1,6 +1,5 @@
 import React, { useState } from 'react';
 import { useTranslation } from 'react-i18next';
-import { useDevStore } from '@/dev/dev-store';
 import { useReminders, useReminderPreferences, useUpdateReminderPreferences } from '../api/reminders.queries';
 import { QueryBoundary } from '@/shared/ui/QueryBoundary';
 import { ReminderTextCard } from '../components/ReminderTextCard';
@@ -17,6 +16,7 @@ import { useToast } from '@/shared/ui/use-toast';
 import { getErrorMessage } from '@/core/api/error-messages';
 import { reminderFormatLabel, reminderLanguageLabel } from '../models/reminder-labels';
 import type { ReminderItem } from '../models/reminder';
+import { useCurrentPatientId } from '@/core/auth/current-patient';
 
 type FilterTab = 'all' | 'active' | 'upcoming' | 'history';
 
@@ -62,8 +62,7 @@ function forPatient(items: ReminderItem[]): ReminderItem[] {
 const RemindersCenterPage: React.FC = () => {
   const { t, i18n } = useTranslation('common');
   const isAr = i18n.language === 'ar';
-  const { role } = useDevStore();
-  const patientId = role === 'patient' ? 'pat_001' : 'pat_001';
+  const patientId = useCurrentPatientId();
 
   const [activeTab, setActiveTab] = useState<FilterTab>('all');
   const [selectedForSim, setSelectedForSim] = useState<ReminderItem | null>(null);

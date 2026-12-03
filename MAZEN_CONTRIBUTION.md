@@ -59,8 +59,8 @@ Everything works in Arabic and English, right to left and left to right, in ligh
 |---|---|
 | `mazen/app/` | The FastAPI service: the four modules above, contract error shapes, the gateway client, time handling (+02:00), demo slots for the next 21 days, the job scheduler |
 | `mazen/gateway_stub/` | Local stand-in for the team gateway (development and demos only) |
-| `mazen/sql/` | Schema and synthetic seed data |
-| `mazen/tests/` | 238 pytest tests |
+| `mazen/sql/` | The starting tables, synthetic seed data, and numbered table changes (`migrations/`) that the service applies when it starts |
+| `mazen/tests/` | 240 pytest tests |
 | `mazen/evals/` | AI evaluation: labelled booking requests and check-in answers, with `results.md` |
 | `mazen/postman/` | Collection for the team's shared Postman workspace |
 | `mazen/scripts/end_visit.py` | Demo helper: ends one visit now, so its check-in and reminder appear within a minute |
@@ -76,11 +76,11 @@ Everything works in Arabic and English, right to left and left to right, in ligh
 # The service (needs Docker for PostgreSQL; the tests build their own database and always use the fake AI)
 cd mazen
 docker compose up -d postgres
-uv run pytest            # 238 tests
+uv run pytest            # 240 tests
 uvx ruff check .
 
 # The website
-npm test                 # 192 tests; 153 of them (20 files) cover these pages and the shared parts changed for them
+npm test                 # 198 tests; 159 of them (21 files) cover these pages and the shared parts changed for them
 npx tsc --noEmit -p .
 npm run lint
 npx playwright test      # 8 browser tests: smoke flows and accessibility scans
@@ -122,6 +122,7 @@ The whole scenario runs end to end, both through the stand-in gateway and throug
 - **Mahmoud:**
   - Deploy the service in the cloud (a Render web service from `mazen/Dockerfile`, on the Neon database with `DATABASE_SCHEMA=mazen`). Then set `MAZEN_SERVICE_URL` on the gateway and switch M1–M13 to `real`. The steps are under "With the team's gateway" in `mazen/README.md`.
   - Check the wording of contract 0.3.
+  - Decide how the service learns about real patients and doctors. It keeps its own demo lists, so a patient from the real sign-up gets `PATIENT_NOT_FOUND`, and a doctor added by the admin has no slots. Either it adds them on first use, or it reads the team's tables.
   - Show the patient's visit reason in the Daily Briefing (`agenda_items[].reason`, from `appointments.reason_text`).
   - Decide whether a new preference should change reminders not sent yet.
 - **Karim:**

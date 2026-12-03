@@ -17,7 +17,8 @@ Everything else:
 app/            the service: main.py (app + key check), errors.py (contract error shape), gateway.py (the only
                 code that calls the gateway), db.py, timeutil.py (+02:00), seed.py (demo slots), jobs.py
 gateway_stub/   a local stand-in for Mahmoud's gateway, for development and demos only
-sql/            01_schema.sql (all tables) and 02_seed.sql (synthetic demo data)
+sql/            01_schema.sql (the starting tables), 02_seed.sql (synthetic demo data) and migrations/ (later
+                table changes, applied by the service when it starts; see migrations/README.md)
 tests/          236 pytest tests: every endpoint, every 6.3 error case, privacy and safety rules
 evals/          AI evaluation: 30 labelled booking requests, 18 follow-up answers
 postman/        collection for the team's shared Postman workspace
@@ -112,6 +113,13 @@ I clicked through every page in a real browser with M1–M13 and S4 set to `real
 
 The stub follows the paths in the page's `*.http.ts` files, which differ from the paths in `endpoints.config.ts`.
 
+## Changing the tables
+
+Don't edit `sql/01_schema.sql`: add a numbered file to `sql/migrations/`, such as `001_add_visit_note.sql`. At every
+start the service applies the files a database hasn't had yet, each completely or not at all, and records them in
+`schema_migrations`. So the change reaches your database, the team's and Neon without anyone running it by hand. The
+rules are in `sql/migrations/README.md`.
+
 ## Tests
 
 ```bash
@@ -190,7 +198,7 @@ These are built in a reasonable way, but the contract doesn't decide them. Each 
 | # | Question | Who | What the code does now |
 |---|---|---|---|
 | 1 | How does a doctor's approval (5.4) change M13's `approval_status`? | Karim | An extra endpoint `/followups-approval`, which both the team gateway's and the stub's `/api/approvals` call (one decision per summary). Karim's real approval gate should do the same |
-| 2 | If the AI is down in M12, should the answer be 503 (contract) or 200? A retry gets `FOLLOWUP_ALREADY_ANSWERED` | Mahmoud | 503, answers and flag saved, summary added later by a job |
+| 2 | If the AI is down in M12, should the answer be 503 (contract) or 200? A retry gets `FOLLOWUP_ALREADY_ANSWERED` | Mahmoud | 503, answers and flag saved, summary added later by a job. The check-in page then asks M11: an answered check-in gets the thank-you instead of "Submission Failed" |
 | 3 | The shape of the doctor alert, and whether "same" counts as "symptoms persist" | Karim | "same" is flagged; the flagged M13 item is the alert |
 | 4 | Where patients, medications and visit ids come from | Mahmoud | Local stand-in tables; `visit_0001` made from `apt_0001` |
 | 5 | Push or email for reminders | Team | None: `sent` reminders show in M9 and on the page's simulated lock screen |

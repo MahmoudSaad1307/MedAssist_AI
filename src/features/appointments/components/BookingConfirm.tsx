@@ -10,6 +10,7 @@ import { appendSpokenText } from '@/shared/utils/speech-to-text';
 import { getErrorMessage } from '@/core/api/error-messages';
 import { ApiError } from '@/core/api/api-error';
 import { Calendar, Clock, User, Bell, AlertTriangle, ArrowLeft, CheckCircle2 } from 'lucide-react';
+import { useCurrentPatientId } from '@/core/auth/current-patient';
 
 interface BookingConfirmProps {
   slot: SlotItem;
@@ -24,7 +25,8 @@ export const BookingConfirm: React.FC<BookingConfirmProps> = ({
 }) => {
   const [reason, setReason] = useState('');
   const [error, setError] = useState<{ message: string; isSlotTaken: boolean } | null>(null);
-  const { role, language } = useDevStore();
+  const { language } = useDevStore();
+  const patientId = useCurrentPatientId();
   const isAr = language === 'ar';
   const createMutation = useCreateAppointment();
   const doctorName = bookingDoctorName(slot.doctor_id, isAr) ?? slot.doctor_name;
@@ -53,7 +55,6 @@ export const BookingConfirm: React.FC<BookingConfirmProps> = ({
     setError(null);
 
     try {
-      const patientId = role === 'patient' ? 'pat_001' : 'pat_001';
       const created = await createMutation.mutateAsync({
         patient_id: patientId,
         slot_id: slot.slot_id,
