@@ -583,6 +583,7 @@ If the patient has no saved preferences yet, return defaults: `"format": "text"`
     {
       "reminder_id": "rem_0001",
       "type": "medication",
+      "source_id": null,
       "format": "audio",
       "scheduled_at": "2026-11-04T20:00:00+02:00",
       "status": "pending",
@@ -610,6 +611,7 @@ If the patient has no saved preferences yet, return defaults: `"format": "text"`
 | `audio.url`          | Only filled when `format` is `audio`, otherwise `null`. Get it from the TTS service (Part 5.1).                         |
 | `audio.transcript`   | **Always filled when `audio.url` is filled.** The written version of the audio.                                         |
 | `actions`            | Which buttons to show. Medication: `taken`, `snooze`. Appointment: `confirm`, `dismiss`. Follow-up: `dismiss`.          |
+| `source_id`          | What the reminder is about: the check-in (`fu_…`, open it with M11) for `followup`, the appointment (`apt_…`) for `appointment`, `null` for `medication`. Always present. |
 
 **Possible errors:** `INVALID_INPUT` (400), `PATIENT_NOT_FOUND` (404).
 
@@ -1710,6 +1712,7 @@ The contract can change. What must not happen is a **silent** change.
 
 | Version | Date       | Change      |
 | ------- | ---------- | ----------- |
+| 0.3     | 2026-12-03 | Added `source_id` to M9 items (safe change: a new response field), so a follow-up reminder can open its check-in |
 | 0.2     | 2026-11-04 | Added `doctor_id` to M13 input; added `language` to M12 input with Arabic confirmation message example; added `limit` defaults for M9 and M13; added N2 file-download auth note; added `image_url` to N10 items; added N9 async timing warning; clarified `page` nullable in source object; clarified M11 behavior for already-answered follow-ups; clarified N8 doctor audience sees all statuses |
 | 0.1     | 2026-11-04 | First draft |
 
