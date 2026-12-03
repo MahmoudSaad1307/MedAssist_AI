@@ -1,8 +1,9 @@
 import React, { useState } from 'react';
+import { Link } from 'react-router-dom';
 import { useTranslation } from 'react-i18next';
 import type { ReminderAction, SnoozeMinutes } from '../models/reminder';
 import { Button } from '@/shared/ui/Button';
-import { Check, Clock, X, CheckCheck } from 'lucide-react';
+import { Check, Clock, X, CheckCheck, ClipboardCheck } from 'lucide-react';
 import { useAckReminder } from '../api/reminders.queries';
 import { useToast } from '@/shared/ui/use-toast';
 import { getErrorMessage } from '@/core/api/error-messages';
@@ -13,7 +14,17 @@ interface ReminderActionsProps {
   actions: ReminderAction[];
   size?: 'sm' | 'md' | 'lg';
   isFullWidth?: boolean;
+  /** A follow-up reminder's check-in (M9 source_id): adds a link that opens it. */
+  checkinId?: string | null;
 }
+
+// The look of the shared Button (primary), for a link: a button inside a link isn't valid HTML.
+const LINK_BUTTON =
+  'inline-flex items-center justify-center font-semibold rounded-lg transition-colors focus-ring bg-teal-600 text-white shadow-xs hover:bg-teal-500 active:bg-teal-700';
+const LINK_SIZES = {
+  sm: 'text-xs px-3 py-1.5 h-8 gap-1.5',
+  md: 'text-xs sm:text-sm px-4 py-2.5 min-h-[44px] gap-2',
+};
 
 export const ReminderActions: React.FC<ReminderActionsProps> = ({
   reminderId,
@@ -21,6 +32,7 @@ export const ReminderActions: React.FC<ReminderActionsProps> = ({
   actions,
   size = 'md',
   isFullWidth = false,
+  checkinId = null,
 }) => {
   const { i18n } = useTranslation('common');
   const isAr = i18n.language === 'ar';
@@ -75,6 +87,16 @@ export const ReminderActions: React.FC<ReminderActionsProps> = ({
   return (
     <div className="space-y-2">
       <div className={`flex flex-wrap items-center gap-2 ${isFullWidth ? 'w-full' : ''}`}>
+        {checkinId && (
+          <Link
+            to={`/followups?followup_id=${encodeURIComponent(checkinId)}`}
+            className={`${LINK_BUTTON} ${LINK_SIZES[buttonSize]} ${isFullWidth ? 'flex-1' : ''}`}
+          >
+            <ClipboardCheck className="h-4 w-4" aria-hidden="true" />
+            {isAr ? 'أجب عن الاستبيان' : 'Answer the check-in'}
+          </Link>
+        )}
+
         {actions.includes('taken') && (
           <Button
             type="button"

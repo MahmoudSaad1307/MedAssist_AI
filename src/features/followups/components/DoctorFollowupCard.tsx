@@ -1,32 +1,27 @@
 import React from 'react';
 import { useTranslation } from 'react-i18next';
-import type { DoctorFollowupItem } from '../models/followup';
+import type { DoctorFollowupItem, FollowupStatus } from '../models/followup';
+import { formatAnsweredAt, summaryPreparingText, unansweredLabel } from '../models/followup-labels';
 import { TrendBadge } from './TrendBadge';
 import { AiSummaryPanel } from './AiSummaryPanel';
-import { User, Clock, AlertTriangle } from 'lucide-react';
+import { User, Clock, AlertTriangle, Hourglass } from 'lucide-react';
 
 interface DoctorFollowupCardProps {
   item: DoctorFollowupItem;
+  /** The status the page listed (M13 items carry none), so an unanswered check-in can say whether it expired. */
+  listStatus?: FollowupStatus;
   onApprove: (followupId: string) => void;
   isApproving?: boolean;
 }
 
 export const DoctorFollowupCard: React.FC<DoctorFollowupCardProps> = ({
   item,
+  listStatus = 'answered',
   onApprove,
   isApproving = false,
 }) => {
   const { i18n } = useTranslation('common');
   const isAr = i18n.language === 'ar';
-  const formatTime = (isoStr: string) => {
-    return new Intl.DateTimeFormat(isAr ? 'ar-EG-u-nu-latn' : 'en-GB', {
-      day: 'numeric',
-      month: 'short',
-      hour: '2-digit',
-      minute: '2-digit',
-      timeZone: 'Africa/Cairo',
-    }).format(new Date(isoStr));
-  };
 
   return (
     <div
@@ -56,11 +51,9 @@ export const DoctorFollowupCard: React.FC<DoctorFollowupCardProps> = ({
               <span>
                 {item.answered_at
                   ? isAr
-                    ? `أجاب: ${formatTime(item.answered_at)} (بتوقيت القاهرة)`
-                    : `Answered: ${formatTime(item.answered_at)} (Cairo)`
-                  : isAr
-                    ? 'لم يُجب بعد'
-                    : 'Not answered yet'}
+                    ? `أجاب: ${formatAnsweredAt(item.answered_at, isAr)} (بتوقيت القاهرة)`
+                    : `Answered: ${formatAnsweredAt(item.answered_at, isAr)} (Cairo)`
+                  : unansweredLabel(listStatus, isAr)}
               </span>
             </div>
           </div>
@@ -82,20 +75,28 @@ export const DoctorFollowupCard: React.FC<DoctorFollowupCardProps> = ({
         <div className="flex items-start gap-2 rounded-xl bg-rose-500/10 p-3 text-xs text-rose-800 dark:text-rose-300 border border-rose-500/20">
           <AlertTriangle className="h-4 w-4 shrink-0 mt-0.5" />
           <div>
-            <span className="font-bold">{isAr ? 'سبب التنبيه: ' : 'Clinical Flag Reason: '}</span>
-            <span>{item.flag_reason}</span>
+            <span className="font-bold">{isAr ? 'سبب التنبيه: ' : 'Flag reason: '}</span>
+            {/* Isolated: an English reason on the Arabic page keeps its full stop at its end. */}
+            <bdi>{item.flag_reason}</bdi>
           </div>
         </div>
       )}
 
       {/* AI Summary and Doctor Approval Gate (only once there is a summary to approve) */}
-      {item.ai_summary && (
+      {item.ai_summary ? (
         <AiSummaryPanel
           summary={item.ai_summary}
           approvalStatus={item.approval_status}
           onApprove={() => onApprove(item.followup_id)}
           isApproving={isApproving}
         />
+      ) : (
+        item.answered_at && (
+          <p className="flex items-center gap-2 rounded-xl border border-[var(--border-subtle)] bg-[var(--surface-subtle)] p-3 text-xs text-[var(--text-secondary)]">
+            <Hourglass className="h-4 w-4 shrink-0 text-teal-600 dark:text-teal-400" aria-hidden="true" />
+            <span>{summaryPreparingText(isAr)}</span>
+          </p>
+        )
       )}
     </div>
   );

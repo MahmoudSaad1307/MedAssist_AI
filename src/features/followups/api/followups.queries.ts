@@ -37,6 +37,8 @@ export function useDoctorFollowups(params: ListDoctorFollowupsRequest) {
     queryKey: followupKeys.doctorList(params),
     queryFn: () => followupsApi.listDoctorFollowups(params),
     staleTime: 1000 * 30,
+    // New answers, flags and AI summaries show without reloading the page.
+    refetchInterval: 1000 * 30,
   });
 }
 

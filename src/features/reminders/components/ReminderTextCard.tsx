@@ -31,19 +31,19 @@ export const ReminderTextCard: React.FC<ReminderTextCardProps> = ({
       <div className="space-y-1.5 flex-1 min-w-0">
         <div className="flex flex-wrap items-center gap-2">
           <StatusBadge status={reminder.status} label={reminderStatusLabel(reminder.status, isAr)} />
-          <span className="flex items-center gap-1 text-[11px] font-mono text-[var(--text-muted)]">
+          <span className="flex items-center gap-1 text-[11px] text-[var(--text-muted)]">
             <Clock className="h-3 w-3" />
-            <span>{formatTime(reminder.scheduled_at)} {isAr ? '(بتوقيت القاهرة)' : '(Cairo)'}</span>
+            <span><span className="font-mono">{formatTime(reminder.scheduled_at)}</span> {isAr ? '(بتوقيت القاهرة)' : '(Cairo)'}</span>
           </span>
           <span className="rounded-md bg-[var(--surface-subtle)] px-2 py-0.5 text-[10px] font-semibold uppercase text-[var(--text-secondary)]">
             {reminderTypeLabel(reminder.type, isAr)}
           </span>
         </div>
 
-        <h3 className="text-sm font-bold text-[var(--text-primary)] truncate">
+        <h3 dir="auto" className="text-sm font-bold text-[var(--text-primary)] truncate">
           {reminder.title}
         </h3>
-        <p className="text-xs text-[var(--text-secondary)] line-clamp-2">
+        <p dir="auto" className="text-xs text-[var(--text-secondary)] line-clamp-2">
           {reminder.body_text}
         </p>
       </div>
@@ -53,6 +53,7 @@ export const ReminderTextCard: React.FC<ReminderTextCardProps> = ({
           reminderId={reminder.reminder_id}
           patientId={patientId}
           actions={reminder.actions}
+          checkinId={reminder.type === 'followup' ? reminder.source_id : null}
           size="sm"
         />
       </div>

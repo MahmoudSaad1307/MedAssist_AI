@@ -1,7 +1,7 @@
 import React, { useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { useDevStore } from '@/dev/dev-store';
-import { useReminders, useReminderPreferences } from '../api/reminders.queries';
+import { useReminders, useReminderPreferences, useUpdateReminderPreferences } from '../api/reminders.queries';
 import { QueryBoundary } from '@/shared/ui/QueryBoundary';
 import { ReminderTextCard } from '../components/ReminderTextCard';
 import { ReminderVisualCard } from '../components/ReminderVisualCard';
@@ -10,9 +10,11 @@ import { LockScreenSimulator } from '../components/LockScreenSimulator';
 import { Tabs, TabsList, TabsTrigger } from '@/shared/ui/Tabs';
 import { EmptyState } from '@/shared/ui/EmptyState';
 import { Button } from '@/shared/ui/Button';
-import { Bell, Settings, RefreshCw, SlidersHorizontal } from 'lucide-react';
+import { Bell, Settings, RefreshCw, SlidersHorizontal, Languages } from 'lucide-react';
 import { Link } from 'react-router-dom';
 import ScrollAnimation from '@/shared/ui/ScrollAnimation';
+import { useToast } from '@/shared/ui/use-toast';
+import { getErrorMessage } from '@/core/api/error-messages';
 import { reminderFormatLabel, reminderLanguageLabel } from '../models/reminder-labels';
 import type { ReminderItem } from '../models/reminder';
 
@@ -39,6 +41,24 @@ function inTab(reminder: ReminderItem, tab: FilterTab): boolean {
   }
 }
 
+/**
+ * What needs the patient comes first: reminders waiting for an answer (newest first), then the ones not sent yet
+ * (soonest first), then answered ones (newest first). M9 lists all by time, newest first, which put today's later
+ * appointment reminders above a medicine reminder that had just arrived. Contract times are all +02:00, so the
+ * ISO strings sort by time.
+ */
+function forPatient(items: ReminderItem[]): ReminderItem[] {
+  const group = (reminder: ReminderItem) =>
+    reminder.status === 'sent' || reminder.status === 'snoozed' ? 0 : reminder.status === 'pending' ? 1 : 2;
+  return [...items].sort((a, b) => {
+    const byGroup = group(a) - group(b);
+    if (byGroup !== 0) return byGroup;
+    return group(a) === 1
+      ? a.scheduled_at.localeCompare(b.scheduled_at)
+      : b.scheduled_at.localeCompare(a.scheduled_at);
+  });
+}
+
 const RemindersCenterPage: React.FC = () => {
   const { t, i18n } = useTranslation('common');
   const isAr = i18n.language === 'ar';
@@ -53,6 +73,31 @@ const RemindersCenterPage: React.FC = () => {
     limit: REMINDERS_LIMIT,
   });
   const preferences = useReminderPreferences(patientId).data;
+  const updatePreferences = useUpdateReminderPreferences();
+  const { toast } = useToast();
+
+  // Reminders come in the website's language. Saved in the other one (or before the website's language changed):
+  // one tap switches new reminders to the website's language, keeping the format and times.
+  const siteLanguage: 'ar' | 'en' = isAr ? 'ar' : 'en';
+  const switchToSiteLanguage = async () => {
+    if (!preferences) return;
+    try {
+      await updatePreferences.mutateAsync({
+        patient_id: patientId,
+        format: preferences.format,
+        times: preferences.times,
+        language: siteLanguage,
+      });
+      toast.success(
+        isAr ? 'تم تغيير لغة التذكيرات' : 'Reminder language changed',
+        isAr
+          ? 'ستصلك التذكيرات الجديدة بالعربية. وتبقى التذكيرات الحالية كما هي.'
+          : 'New reminders will come in English. Reminders you already have stay as they are.'
+      );
+    } catch (err: unknown) {
+      toast.error(isAr ? 'تعذر تغيير اللغة' : 'Could not change the language', getErrorMessage(err));
+    }
+  };
 
   const renderReminderItem = (item: ReminderItem) => {
     // Not sent yet: nothing to answer until it arrives.
@@ -164,6 +209,23 @@ const RemindersCenterPage: React.FC = () => {
                 ? 'تستخدم التذكيرات الجديدة هذه الإعدادات. تبقى التذكيرات الحالية بالشكل واللغة اللذين أُنشئت بهما، وتصل تذكيرات الأدوية في هذه الأوقات.'
                 : 'New reminders use these settings. Reminders you already have keep the format and language they were made with, and medicine reminders arrive at these times.'}
             </p>
+            {preferences.language !== siteLanguage && (
+              <div className="flex flex-wrap items-center gap-2 pt-2">
+                <p className="text-[11px] font-semibold text-amber-800 dark:text-amber-300">
+                  {isAr ? 'تصلك التذكيرات بالإنجليزية، لا بلغة الموقع.' : 'Your reminders come in Arabic, not in the website’s language.'}
+                </p>
+                <Button
+                  type="button"
+                  variant="outline"
+                  size="sm"
+                  isLoading={updatePreferences.isPending}
+                  onClick={switchToSiteLanguage}
+                  leftIcon={<Languages className="h-3.5 w-3.5" />}
+                >
+                  {isAr ? 'استلم التذكيرات الجديدة بالعربية' : 'Get new reminders in English'}
+                </Button>
+              </div>
+            )}
           </section>
         </ScrollAnimation>
       )}
@@ -176,12 +238,13 @@ const RemindersCenterPage: React.FC = () => {
         isEmpty={() => false}
       >
         {(data) => {
-          const filtered = data.items.filter((reminder) => inTab(reminder, activeTab));
-          // The phone preview opens on the newest reminder that has been sent (M9 lists the newest first).
+          const ordered = forPatient(data.items);
+          const filtered = ordered.filter((reminder) => inTab(reminder, activeTab));
+          // The phone preview opens on the newest reminder that has been sent.
           const activeSimReminder =
             selectedForSim ||
-            data.items.find((r) => r.status === 'sent') ||
-            data.items[0] ||
+            ordered.find((r) => r.status === 'sent') ||
+            ordered[0] ||
             null;
 
           return (

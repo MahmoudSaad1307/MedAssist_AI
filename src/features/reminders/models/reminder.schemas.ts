@@ -32,6 +32,7 @@ export const UpdatePreferencesRequestSchema = ReminderPreferencesSchema.omit({ u
 export const ReminderItemSchema = z.object({
   reminder_id: z.string().min(1),
   type: ReminderTypeSchema,
+  source_id: z.string().nullable(), // contract 0.3
   format: ReminderFormatSchema,
   scheduled_at: z.string(),
   status: ReminderStatusSchema,

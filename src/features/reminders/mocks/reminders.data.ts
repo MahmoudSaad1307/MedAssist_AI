@@ -14,6 +14,7 @@ export const INITIAL_REMINDERS: ReminderItem[] = [
   {
     reminder_id: 'rem_0001',
     type: 'medication',
+    source_id: null,
     format: 'audio',
     scheduled_at: '2026-11-04T20:00:00+02:00',
     status: 'pending',
@@ -31,6 +32,7 @@ export const INITIAL_REMINDERS: ReminderItem[] = [
   {
     reminder_id: 'rem_0002',
     type: 'appointment',
+    source_id: 'apt_0001',
     format: 'visual',
     scheduled_at: '2026-11-05T09:00:00+02:00',
     status: 'pending',
@@ -44,6 +46,7 @@ export const INITIAL_REMINDERS: ReminderItem[] = [
   {
     reminder_id: 'rem_0003',
     type: 'followup',
+    source_id: 'fu_0001', // the sample check-in
     format: 'text',
     scheduled_at: '2026-11-05T14:00:00+02:00',
     status: 'pending',
@@ -57,6 +60,7 @@ export const INITIAL_REMINDERS: ReminderItem[] = [
   {
     reminder_id: 'rem_0004',
     type: 'medication',
+    source_id: null,
     format: 'visual',
     scheduled_at: '2026-11-04T08:00:00+02:00',
     status: 'acknowledged',
@@ -70,6 +74,7 @@ export const INITIAL_REMINDERS: ReminderItem[] = [
   {
     reminder_id: 'rem_0005',
     type: 'general',
+    source_id: null,
     format: 'text',
     scheduled_at: '2026-11-03T18:00:00+02:00',
     status: 'dismissed',

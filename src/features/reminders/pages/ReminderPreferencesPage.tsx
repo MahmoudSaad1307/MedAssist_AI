@@ -10,17 +10,19 @@ import { FormatCard } from '../components/FormatCard';
 import { TimeChipPicker } from '../components/TimeChipPicker';
 import { FormatPreview } from '../components/FormatPreview';
 import { Button } from '@/shared/ui/Button';
-import { RadioGroup, RadioGroupItem } from '@/shared/ui/RadioGroup';
 import { useToast } from '@/shared/ui/use-toast';
 import { getErrorMessage } from '@/core/api/error-messages';
-import { ArrowLeft, Bell, Save, CheckCircle2, Globe } from 'lucide-react';
+import { ArrowLeft, Bell, Save, Globe } from 'lucide-react';
 import { Link } from 'react-router-dom';
 import ScrollAnimation from '@/shared/ui/ScrollAnimation';
+import { reminderLanguageLabel } from '../models/reminder-labels';
 import type { ReminderFormat } from '../models/reminder';
 
 const ReminderPreferencesPage: React.FC = () => {
   const { t, i18n } = useTranslation('common');
   const isAr = i18n.language === 'ar';
+  // Reminders come in the website's language: saving switches new reminders to it.
+  const siteLanguage: 'ar' | 'en' = isAr ? 'ar' : 'en';
   const { role } = useDevStore();
   const patientId = role === 'patient' ? 'pat_001' : 'pat_001';
   const { toast } = useToast();
@@ -31,7 +33,7 @@ const ReminderPreferencesPage: React.FC = () => {
   // Local form state
   const [format, setFormat] = useState<ReminderFormat>('visual');
   const [times, setTimes] = useState<string[]>(['08:00', '20:00']);
-  const [prefLang, setPrefLang] = useState<'ar' | 'en'>('ar');
+  const savedLanguage = preferencesQuery.data?.language;
 
   // Fill the form from the saved preferences once. A later background refresh (coming back to the browser tab after a
   // while) must not wipe choices the patient hasn't saved yet.
@@ -40,7 +42,6 @@ const ReminderPreferencesPage: React.FC = () => {
     if (preferencesQuery.data && !filled) {
       setFormat(preferencesQuery.data.format);
       setTimes(preferencesQuery.data.times);
-      setPrefLang(preferencesQuery.data.language);
       setFilled(true);
     }
   }, [preferencesQuery.data, filled]);
@@ -53,14 +54,14 @@ const ReminderPreferencesPage: React.FC = () => {
         patient_id: patientId,
         format,
         times,
-        language: prefLang,
+        language: siteLanguage,
       });
 
       toast.success(
         isAr ? 'تم حفظ التفضيلات' : 'Preferences Saved',
         isAr
-          ? 'ستصلك التذكيرات الجديدة بالشكل والأوقات واللغة التي اخترتها، وتبقى التذكيرات الحالية كما هي.'
-          : 'New reminders will use the format, times and language you chose. Reminders you already have stay as they are.'
+          ? 'ستصلك التذكيرات الجديدة بالعربية، بالشكل والأوقات التي اخترتها. وتبقى التذكيرات الحالية كما هي.'
+          : 'New reminders will come in English, in the format and at the times you chose. Reminders you already have stay as they are.'
       );
     } catch (err: unknown) {
       toast.error(isAr ? 'تعذر حفظ التفضيلات' : 'Save Failed', getErrorMessage(err));
@@ -85,8 +86,8 @@ const ReminderPreferencesPage: React.FC = () => {
           </h1>
           <p className="text-xs text-[var(--text-secondary)]">
             {isAr
-              ? 'اختر شكل التذكيرات وأوقاتها ولغتها.'
-              : 'Choose how your reminders look, when they come and in which language.'}
+              ? 'اختر شكل التذكيرات وأوقاتها. تصلك التذكيرات بلغة الموقع.'
+              : 'Choose how your reminders look and when they come. They come in the website’s language.'}
           </p>
         </div>
       </div>
@@ -162,56 +163,31 @@ const ReminderPreferencesPage: React.FC = () => {
                 {/* Scheduled Times */}
                 <TimeChipPicker times={times} onChange={setTimes} maxTimes={6} />
 
-                {/* Notification Language */}
-                <div className="space-y-3">
-                  <div className="flex items-center justify-between">
-                    <span className="text-xs font-semibold text-[var(--text-primary)] flex items-center gap-1.5">
-                      <Globe className="h-3.5 w-3.5 text-teal-600 dark:text-teal-400" />
-                      <span>{isAr ? 'لغة الإشعارات' : 'Notification Language'}</span>
-                    </span>
-                    <span className="text-[11px] text-[var(--text-muted)]">
-                      {isAr ? 'تُستخدم لنص التذكيرات وصوتها' : 'Used for the text and the spoken reminders'}
-                    </span>
-                  </div>
-
-                  <RadioGroup
-                    value={prefLang}
-                    onValueChange={(val) => setPrefLang(val as 'ar' | 'en')}
-                    className="grid grid-cols-2 gap-3 pt-1"
-                  >
-                    <label
-                      htmlFor="pref-lang-ar"
-                      className={`flex items-center justify-between p-3 rounded-xl border text-xs font-medium cursor-pointer transition focus-ring ${
-                        prefLang === 'ar'
-                          ? 'border-teal-600 bg-teal-500/10 text-teal-800 dark:text-teal-300 font-bold'
-                          : 'border-[var(--border-default)] bg-[var(--surface-card)] hover:bg-[var(--surface-subtle)]'
-                      }`}
-                    >
-                      <RadioGroupItem value="ar" id="pref-lang-ar" className="sr-only" />
-                      <span>العربية (Arabic)</span>
-                      {prefLang === 'ar' && <CheckCircle2 className="h-4 w-4 text-teal-600" />}
-                    </label>
-
-                    <label
-                      htmlFor="pref-lang-en"
-                      className={`flex items-center justify-between p-3 rounded-xl border text-xs font-medium cursor-pointer transition focus-ring ${
-                        prefLang === 'en'
-                          ? 'border-teal-600 bg-teal-500/10 text-teal-800 dark:text-teal-300 font-bold'
-                          : 'border-[var(--border-default)] bg-[var(--surface-card)] hover:bg-[var(--surface-subtle)]'
-                      }`}
-                    >
-                      <RadioGroupItem value="en" id="pref-lang-en" className="sr-only" />
-                      <span>{isAr ? 'الإنجليزية (English)' : 'English'}</span>
-                      {prefLang === 'en' && <CheckCircle2 className="h-4 w-4 text-teal-600" />}
-                    </label>
-                  </RadioGroup>
+                {/* Reminder language: the website's, with no separate choice */}
+                <div className="space-y-2">
+                  <span className="text-xs font-semibold text-[var(--text-primary)] flex items-center gap-1.5">
+                    <Globe className="h-3.5 w-3.5 text-teal-600 dark:text-teal-400" />
+                    <span>{isAr ? 'لغة التذكيرات' : 'Reminder language'}</span>
+                  </span>
+                  <p className="text-sm font-bold text-[var(--text-primary)]">
+                    {reminderLanguageLabel(siteLanguage, isAr)}
+                  </p>
+                  <p className="text-[11px] text-[var(--text-secondary)]">
+                    {savedLanguage && savedLanguage !== siteLanguage
+                      ? isAr
+                        ? 'تصلك التذكيرات الآن بالإنجليزية. احفظ لتصلك التذكيرات الجديدة بالعربية، لغة الموقع.'
+                        : 'Your reminders come in Arabic now. Save to get new ones in English, the website’s language.'
+                      : isAr
+                        ? 'تصلك التذكيرات بلغة الموقع. لتصلك بالإنجليزية، غيّر لغة الموقع إلى الإنجليزية ثم احفظ.'
+                        : 'Reminders come in the website’s language. To get them in Arabic, switch the website to Arabic, then save.'}
+                  </p>
                 </div>
               </div>
             </ScrollAnimation>
 
             {/* Live Preview Section */}
             <ScrollAnimation variant="zoom-in" delay={300}>
-              <FormatPreview format={format} language={prefLang} />
+              <FormatPreview format={format} />
             </ScrollAnimation>
 
             {/* Save Button */}

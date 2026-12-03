@@ -21,6 +21,8 @@ export interface FollowupCheckin {
   visit_id: string;
   status: FollowupStatus;
   questions: FollowupQuestion[];
+  /** The last moment to answer (contract M11). */
+  expires_at: string;
 }
 
 // M11

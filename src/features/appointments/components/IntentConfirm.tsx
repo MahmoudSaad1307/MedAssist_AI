@@ -102,7 +102,9 @@ export const IntentConfirm: React.FC<IntentConfirmProps> = ({
         )}
 
         <p className="text-[11px] text-[var(--text-secondary)] italic [overflow-wrap:anywhere]">
-          {isAr ? 'من طلبك: ' : 'Extracted from your request: '}&ldquo;{rawText}&rdquo;
+          {isAr ? 'من طلبك: ' : 'Extracted from your request: '}
+          {/* Isolated: an English request on the Arabic page keeps its full stop and quote marks in place. */}
+          <bdi>&ldquo;{rawText}&rdquo;</bdi>
         </p>
       </div>
 

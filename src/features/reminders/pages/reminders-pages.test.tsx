@@ -23,6 +23,7 @@ function reminder(id: string, title: string, status: ReminderStatus, actions: Re
   return {
     reminder_id: id,
     type: 'appointment',
+    source_id: null,
     title,
     body_text: `${title} details`,
     icon: 'calendar',
@@ -56,10 +57,11 @@ function renderPage(page: React.ReactElement, client = new QueryClient()) {
   return client;
 }
 
+/** The reminder titles on screen, in their order. */
 const shownTitles = () =>
-  ['Not sent yet', 'Waiting for you', 'Snoozed one', 'Answered one'].filter((title) =>
-    screen.queryByText(title)
-  );
+  screen
+    .queryAllByText(/^(Not sent yet|Waiting for you|Snoozed one|Answered one|Time for your medication)$/)
+    .map((element) => element.textContent);
 
 beforeEach(async () => {
   await i18n.changeLanguage('en');
@@ -104,7 +106,8 @@ describe('Reminders Center', () => {
 
     expect(await screen.findByRole('tab', { name: 'All (4)' })).toBeInTheDocument();
     expect(list).toHaveBeenCalledWith({ patient_id: 'pat_001', limit: 50 });
-    expect(shownTitles()).toEqual(['Not sent yet', 'Waiting for you', 'Snoozed one', 'Answered one']);
+    // What needs the patient first: waiting for an answer, then not sent yet, then answered.
+    expect(shownTitles()).toEqual(['Waiting for you', 'Snoozed one', 'Not sent yet', 'Answered one']);
 
     fireEvent.mouseDown(screen.getByRole('tab', { name: 'Active' }));
     await waitFor(() => expect(shownTitles()).toEqual(['Waiting for you', 'Snoozed one']));
@@ -116,6 +119,50 @@ describe('Reminders Center', () => {
     fireEvent.mouseDown(screen.getByRole('tab', { name: 'Upcoming' }));
     await waitFor(() => expect(shownTitles()).toEqual(['Not sent yet']));
     expect(screen.queryByRole('button', { name: 'Confirm' })).not.toBeInTheDocument();
+  });
+
+  it('a reminder sent while the page is open shows at the top within 30 seconds, without reloading', async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    try {
+      const arrived: ReminderItem = {
+        ...reminder('rem_5', 'Time for your medication', 'sent', ['taken', 'snooze']),
+        type: 'medication',
+        scheduled_at: '2026-12-03T13:00:00+02:00',
+      };
+      const list = vi
+        .spyOn(remindersApi, 'listReminders')
+        .mockResolvedValueOnce({ items: REMINDERS, total: 4 })
+        .mockResolvedValue({ items: [arrived, ...REMINDERS], total: 5 });
+      vi.spyOn(remindersApi, 'getPreferences').mockResolvedValue(PREFERENCES);
+      renderPage(<RemindersCenterPage />);
+
+      expect(await screen.findByRole('tab', { name: 'All (4)' })).toBeInTheDocument();
+      await vi.advanceTimersByTimeAsync(30_000);
+      expect(await screen.findByRole('tab', { name: 'All (5)' })).toBeInTheDocument();
+      expect(shownTitles()[0]).toBe('Time for your medication');
+      expect(list).toHaveBeenCalledTimes(2);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("a check-in's reminder opens its check-in (M9 source_id), but not before it is sent", async () => {
+    const checkinReminder = (id: string, status: ReminderStatus): ReminderItem => ({
+      ...reminder(id, 'How are you feeling?', status, ['dismiss']),
+      type: 'followup',
+      source_id: 'fu_0024',
+    });
+    vi.spyOn(remindersApi, 'listReminders').mockResolvedValue({
+      items: [checkinReminder('rem_9', 'sent'), checkinReminder('rem_8', 'pending')],
+      total: 2,
+    });
+    vi.spyOn(remindersApi, 'getPreferences').mockResolvedValue(PREFERENCES);
+    renderPage(<RemindersCenterPage />);
+
+    const links = await screen.findAllByRole('link', { name: 'Answer the check-in' });
+    expect(links).toHaveLength(1); // the pending one is under Upcoming, without buttons
+    expect(links[0]).toHaveAttribute('href', '/followups?followup_id=fu_0024');
+    expect(screen.getAllByRole('button', { name: 'Dismiss' })).toHaveLength(1);
   });
 
   it('shows the reminder settings in use, and that existing reminders keep theirs', async () => {
@@ -131,6 +178,29 @@ describe('Reminders Center', () => {
       )
     ).toBeInTheDocument();
     expect(within(settings).getByText(/Reminders you already have keep the format and language/)).toBeInTheDocument();
+    // Saved in the website's language: nothing to switch.
+    expect(within(settings).queryByRole('button', { name: /Get new reminders in/ })).not.toBeInTheDocument();
+  });
+
+  it("reminders saved in the other language switch to the website's in one tap, keeping format and times", async () => {
+    vi.spyOn(remindersApi, 'listReminders').mockResolvedValue({ items: REMINDERS, total: 4 });
+    vi.spyOn(remindersApi, 'getPreferences').mockResolvedValue({ ...PREFERENCES, language: 'ar' });
+    const update = vi
+      .spyOn(remindersApi, 'updatePreferences')
+      .mockResolvedValue({ ...PREFERENCES, updated_at: '2026-12-03T05:00:00+02:00' });
+    renderPage(<RemindersCenterPage />);
+
+    const settings = await screen.findByRole('region', { name: 'Your reminder settings' });
+    expect(within(settings).getByText(/Your reminders come in Arabic/)).toBeInTheDocument();
+    fireEvent.click(within(settings).getByRole('button', { name: 'Get new reminders in English' }));
+
+    await waitFor(() =>
+      expect(update).toHaveBeenCalledWith({ patient_id: 'pat_001', format: 'visual', times: ['08:00', '20:00'], language: 'en' })
+    );
+    await waitFor(() =>
+      expect(within(settings).queryByRole('button', { name: /Get new reminders in/ })).not.toBeInTheDocument()
+    );
+    expect(toast.success).toHaveBeenCalledWith('Reminder language changed', expect.stringMatching(/come in English/));
   });
 });
 
@@ -151,5 +221,28 @@ describe('Reminder Preferences', () => {
       expect(screen.getByRole('button', { name: /Audio Voice/ })).toHaveAttribute('aria-pressed', 'true')
     );
     expect(screen.getByRole('button', { name: /Visual Card/ })).toHaveAttribute('aria-pressed', 'false');
+  });
+
+  it("has no language choice: saving uses the website's language", async () => {
+    await i18n.changeLanguage('ar');
+    useDevStore.getState().setLanguage('ar');
+    vi.spyOn(remindersApi, 'getPreferences').mockResolvedValue(PREFERENCES); // saved in English
+    const update = vi
+      .spyOn(remindersApi, 'updatePreferences')
+      .mockResolvedValue({ ...PREFERENCES, language: 'ar', updated_at: '2026-12-03T05:00:00+02:00' });
+    renderPage(<ReminderPreferencesPage />);
+
+    await waitFor(() =>
+      expect(screen.getByRole('button', { name: /بطاقة بصرية/ })).toHaveAttribute('aria-pressed', 'true')
+    );
+    expect(screen.queryByRole('radio')).not.toBeInTheDocument();
+    expect(screen.getByText(/تصلك التذكيرات الآن بالإنجليزية/)).toBeInTheDocument();
+    // The sample reminder is in the website's language too.
+    expect(screen.getByText('موعد جرعة المساء')).toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole('button', { name: /حفظ/ }));
+    await waitFor(() =>
+      expect(update).toHaveBeenCalledWith({ patient_id: 'pat_001', format: 'visual', times: ['08:00', '20:00'], language: 'ar' })
+    );
   });
 });

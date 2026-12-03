@@ -7,6 +7,7 @@ import type { ReminderItem } from '../models/reminder';
 const mockReminder: ReminderItem = {
   reminder_id: 'rem_test_001',
   type: 'medication',
+  source_id: null,
   scheduled_at: '2026-11-04T20:00:00+02:00',
   format: 'visual',
   lock_screen_text: 'You have a scheduled health reminder.',

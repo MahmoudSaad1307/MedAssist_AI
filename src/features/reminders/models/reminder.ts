@@ -24,6 +24,11 @@ export interface UpdatePreferencesRequest {
 export interface ReminderItem {
   reminder_id: string;
   type: ReminderType;
+  /**
+   * What the reminder is about (contract 0.3): the check-in (fu_…) for a follow-up reminder, the appointment (apt_…)
+   * for an appointment reminder, null for medication.
+   */
+  source_id: string | null;
   format: ReminderFormat;
   scheduled_at: string;
   status: ReminderStatus;

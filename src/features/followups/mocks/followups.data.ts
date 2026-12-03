@@ -21,6 +21,8 @@ export const INITIAL_FOLLOWUP_CHECKIN: FollowupCheckin = {
       type: 'free',
     },
   ],
+  // A week to answer, counted from when the sample data loads, so the sample check-in never looks overdue.
+  expires_at: new Date(Date.now() + 7 * 24 * 60 * 60 * 1000).toISOString(),
 };
 
 export const INITIAL_DOCTOR_FOLLOWUPS: DoctorFollowupItem[] = [

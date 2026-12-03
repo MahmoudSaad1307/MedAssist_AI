@@ -46,9 +46,9 @@ export const ReminderVisualCard: React.FC<ReminderVisualCardProps> = ({
       {/* Top Header */}
       <div className="flex items-center justify-between">
         <StatusBadge status={reminder.status} label={reminderStatusLabel(reminder.status, isAr)} />
-        <span className="flex items-center gap-1.5 text-xs font-mono font-medium text-[var(--text-muted)]">
+        <span className="flex items-center gap-1.5 text-xs font-medium text-[var(--text-muted)]">
           <Clock className="h-3.5 w-3.5" />
-          <span>{formatTime(reminder.scheduled_at)} {isAr ? '(بتوقيت القاهرة)' : '(Cairo)'}</span>
+          <span><span className="font-mono">{formatTime(reminder.scheduled_at)}</span> {isAr ? '(بتوقيت القاهرة)' : '(Cairo)'}</span>
         </span>
       </div>
 
@@ -58,10 +58,10 @@ export const ReminderVisualCard: React.FC<ReminderVisualCardProps> = ({
           {renderIcon(reminder.icon)}
         </div>
         <div className="space-y-1 min-w-0">
-          <h3 className="text-base sm:text-lg font-bold text-[var(--text-primary)] leading-snug">
+          <h3 dir="auto" className="text-base sm:text-lg font-bold text-[var(--text-primary)] leading-snug">
             {reminder.title}
           </h3>
-          <p className="text-sm text-[var(--text-secondary)] font-medium">
+          <p dir="auto" className="text-sm text-[var(--text-secondary)] font-medium">
             {reminder.body_text}
           </p>
         </div>
@@ -74,6 +74,7 @@ export const ReminderVisualCard: React.FC<ReminderVisualCardProps> = ({
             reminderId={reminder.reminder_id}
             patientId={patientId}
             actions={reminder.actions}
+            checkinId={reminder.type === 'followup' ? reminder.source_id : null}
             size="lg"
             isFullWidth
           />

@@ -124,6 +124,13 @@ class FollowupsMockApi implements FollowupsApi {
   ): Promise<ListDoctorFollowupsResponse> {
     let items = [...this.doctorItems];
 
+    if (req.status) {
+      // The mock's check-ins keep no status: answered ones have an answer time, and none has expired.
+      items = items.filter((item) =>
+        req.status === 'answered' ? item.answered_at !== null : req.status === 'pending' && item.answered_at === null
+      );
+    }
+
     if (req.flagged_only) {
       items = items.filter((item) => item.flagged);
     }
@@ -149,6 +156,12 @@ class FollowupsMockApi implements FollowupsApi {
     const itemIndex = this.doctorItems.findIndex(
       (item) => item.followup_id === req.entity_id
     );
+
+    const found = this.doctorItems[itemIndex];
+    // Like the service: only a summary can be reviewed, so not before the patient answers and the AI summarises.
+    if (found && !found.ai_summary) {
+      throw new ApiError(400, 'INVALID_INPUT', 'Invalid input', ['entity_id: this check-in has no summary to review yet']);
+    }
 
     if (itemIndex >= 0) {
       const current = this.doctorItems[itemIndex]!;
