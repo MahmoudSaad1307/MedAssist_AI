@@ -1,0 +1,8 @@
+# Files Cursor's AI features must never read or index (secrets + runtime data).
+.env
+.env.*
+!.env.example
+storage/uploads/
+storage/audio/
+storage/images/
+.venv/

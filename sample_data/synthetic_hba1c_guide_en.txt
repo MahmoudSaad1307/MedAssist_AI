@@ -1,0 +1,19 @@
+SYNTHETIC DEMO DOCUMENT - written for the MedAssist AI student project.
+Not an official guideline. Not medical advice. Use only for testing the software.
+
+Title: Understanding HbA1c - a plain-language guide
+
+What HbA1c measures
+HbA1c (glycated haemoglobin) is a blood test that shows the average level of blood sugar over roughly the past two to three months. Sugar in the blood sticks to haemoglobin, the protein in red blood cells that carries oxygen. Because red blood cells live for about three months, the test gives a longer-term picture than a single finger-prick reading.
+
+How the result is reported
+The result is usually given as a percentage. Many laboratories also report it in mmol/mol. A higher HbA1c means that blood sugar has been higher on average over the last few months.
+
+Why doctors use the test
+Doctors use HbA1c to help check for diabetes and prediabetes, and to see how well blood sugar has been controlled over time in people who already have diabetes. The test does not require fasting.
+
+Things that can affect the result
+Some conditions that change red blood cells, such as certain types of anaemia or recent blood loss, can make the HbA1c result less reliable. In these situations a doctor may use other tests as well.
+
+Talking with your doctor
+The right target for HbA1c is different for each person. Only your own doctor can explain what your result means for you and whether any change is needed.
