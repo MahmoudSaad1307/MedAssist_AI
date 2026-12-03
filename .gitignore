@@ -1,27 +1,14 @@
-# Secrets - never commit
 .env
 .env.*
 !.env.example
-
-# Python
 .venv/
 venv/
 __pycache__/
 *.py[cod]
 .pytest_cache/
-.coverage
-htmlcov/
-
-# Runtime files (uploads and generated audio)
-storage/uploads/*
+.mypy_cache/
+.ruff_cache/
+.vscode/
 storage/audio/*
-storage/images/*
-!storage/uploads/.gitkeep
-!storage/audio/.gitkeep
-!storage/images/.gitkeep
-
-# Editors / OS
-.idea/
-*.log
-.DS_Store
-Thumbs.db
+storage/uploads/*
+reports/
