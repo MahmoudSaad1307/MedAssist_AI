@@ -90,11 +90,12 @@ export const appointmentsMockApi: AppointmentsApi = {
     const doctorId = MOCK_DOCTOR_NAMES.find(([, names]) => names.some((name) => lower.includes(name)))?.[0] ?? null;
     const specialty = MOCK_SPECIALTY_WORDS.find(([, words]) => words.some((word) => lower.includes(word)))?.[0] ?? null;
 
-    // The summary says the part of the day the mock understood, like the real M1.
+    // The summary says the part of the day the mock understood, like the real M1. The dates are always one example
+    // week, Saturday to Friday like the real M1's "next week" (asked on Wednesday 4 November).
     const isArabic = req.language === 'ar';
     let summaryText = isArabic
-      ? `من الإثنين 9 نوفمبر إلى الأحد 15 نوفمبر، ${MOCK_TIME_WORDS.ar[timeOfDay]}`
-      : `Mon 9 Nov to Sun 15 Nov, ${MOCK_TIME_WORDS.en[timeOfDay]}`;
+      ? `من السبت 7 نوفمبر إلى الجمعة 13 نوفمبر، ${MOCK_TIME_WORDS.ar[timeOfDay]}`
+      : `Sat 7 Nov to Fri 13 Nov, ${MOCK_TIME_WORDS.en[timeOfDay]}`;
     if (hour !== null) {
       const around = `${String(hour).padStart(2, '0')}:${clock?.[2] ?? '00'}`;
       summaryText += isArabic ? `، حوالي الساعة ${around}` : `, around ${around}`;
@@ -105,8 +106,8 @@ export const appointmentsMockApi: AppointmentsApi = {
     return {
       intent: {
         action: 'book',
-        date_from: '2026-11-09',
-        date_to: '2026-11-15',
+        date_from: '2026-11-07',
+        date_to: '2026-11-13',
         time_of_day: timeOfDay,
         doctor_id: doctorId,
         specialty,

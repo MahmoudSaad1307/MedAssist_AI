@@ -14,19 +14,21 @@ def parse(client, text, language="en", today="2026-11-04"):
     )
 
 
-def test_next_week_morning_matches_the_contract_example(client):
+def test_next_week_morning_has_the_contract_shape_with_a_saturday_to_friday_week(client):
+    """The contract's example request. Its example answer shows Monday 9 to Sunday 15 Nov; the week starts on
+    Saturday here, so M1 answers Saturday 7 to Friday 13 Nov, with the same fields."""
     response = parse(client, "next week in the morning")
     assert response.status_code == 200
     assert response.json() == {
         "intent": {
             "action": "book",
-            "date_from": "2026-11-09",
-            "date_to": "2026-11-15",
+            "date_from": "2026-11-07",
+            "date_to": "2026-11-13",
             "time_of_day": "morning",
             "doctor_id": None,
             "specialty": None,
         },
-        "summary_text": "Mon 9 Nov to Sun 15 Nov, morning",
+        "summary_text": "Sat 7 Nov to Fri 13 Nov, morning",
         "confidence": 0.9,
     }
 
@@ -159,10 +161,10 @@ def test_as_soon_as_possible_in_arabic(client):
 
 
 def test_as_soon_as_possible_keeps_the_dates_the_patient_gave(client, monkeypatch):
-    answer = ai_answer(as_soon_as_possible=True, date_from="2026-11-09", date_to="2026-11-15")
+    answer = ai_answer(as_soon_as_possible=True, date_from="2026-11-07", date_to="2026-11-13")
     monkeypatch.setattr(stub, "ask_fake_ai", answer)
     intent = parse(client, "the earliest slot next week").json()["intent"]
-    assert (intent["date_from"], intent["date_to"]) == ("2026-11-09", "2026-11-15")
+    assert (intent["date_from"], intent["date_to"]) == ("2026-11-07", "2026-11-13")
 
 
 def test_as_soon_as_possible_works_even_when_the_ai_says_not_found(client, monkeypatch):
@@ -294,8 +296,8 @@ def test_the_next_7_days_from_the_ai_itself_also_say_any_day(client, monkeypatch
 
 
 @pytest.mark.parametrize(("answer", "today"), [
-    # next week asked on a Sunday is also the next 7 days, but the patient named the week
-    ({"whole_next_week": True, "date_from": "2026-11-09", "date_to": "2026-11-15"}, "2026-11-08"),
+    # next week asked on a Friday is also the next 7 days, but the patient named the week
+    ({"whole_next_week": True, "date_from": "2026-11-07", "date_to": "2026-11-13"}, "2026-11-06"),
     ({"as_soon_as_possible": True, "date_from": None, "date_to": None}, "2026-11-04"),
     ({"date_from": "2026-11-05", "date_to": "2026-11-05"}, "2026-11-04"),  # tomorrow
 ])
@@ -305,19 +307,19 @@ def test_a_day_a_week_or_as_soon_as_possible_is_not_any_day(client, monkeypatch,
     assert not summary.startswith("Any day")
 
 
-@pytest.mark.parametrize(("ai_dates", "today"), [
-    (("2026-11-07", "2026-11-13"), "2026-11-04"),  # what gpt-oss-120b sometimes says for "الأسبوع الجاي": Sat to Fri
-    ((None, None), "2026-11-04"),
-    (("2026-11-09", "2026-11-15"), "2026-11-04"),
-    (("2026-11-16", "2026-11-22"), "2026-11-09"),  # asked on a Monday: the Monday after
+@pytest.mark.parametrize(("ai_dates", "today", "week"), [
+    (("2026-11-09", "2026-11-15"), "2026-11-04", ("2026-11-07", "2026-11-13")),  # a model counting Monday to Sunday
+    ((None, None), "2026-11-04", ("2026-11-07", "2026-11-13")),
+    (("2026-11-07", "2026-11-13"), "2026-11-04", ("2026-11-07", "2026-11-13")),
+    ((None, None), "2026-11-06", ("2026-11-07", "2026-11-13")),  # asked on a Friday: from tomorrow
+    ((None, None), "2026-11-07", ("2026-11-14", "2026-11-20")),  # asked on a Saturday: the Saturday after
+    ((None, None), "2026-11-08", ("2026-11-14", "2026-11-20")),  # asked on a Sunday
 ])
-def test_next_week_as_a_whole_is_monday_to_sunday_whatever_the_ai_counts(client, monkeypatch, ai_dates, today):
+def test_next_week_as_a_whole_is_saturday_to_friday_whatever_the_ai_counts(client, monkeypatch, ai_dates, today, week):
     answer = ai_answer(whole_next_week=True, date_from=ai_dates[0], date_to=ai_dates[1])
     monkeypatch.setattr(stub, "ask_fake_ai", answer)
     intent = parse(client, "أي يوم الأسبوع الجاي", language="ar", today=today).json()["intent"]
-    monday = "2026-11-09" if today == "2026-11-04" else "2026-11-16"
-    sunday = "2026-11-15" if today == "2026-11-04" else "2026-11-22"
-    assert (intent["date_from"], intent["date_to"]) == (monday, sunday)
+    assert (intent["date_from"], intent["date_to"]) == week
 
 
 def test_one_day_next_week_keeps_that_day(client, monkeypatch):

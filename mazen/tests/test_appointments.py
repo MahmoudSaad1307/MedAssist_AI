@@ -297,6 +297,25 @@ def test_reschedule_to_a_slot_that_has_started_is_refused(client):
     assert unchanged == appointment
 
 
+def test_reschedule_only_moves_a_visit_later(client):
+    """A visit only moves to a later time (Mazen, 2026-12-03). An earlier time, or its own, is a wrong value."""
+    visit_slot = free_slot(client, index=3)
+    appointment = book(client, slot=visit_slot)
+    for slot in (free_slot(client, index=0), visit_slot):
+        response = client.post(
+            "/appointments-reschedule",
+            json={"appointment_id": appointment["appointment_id"], "patient_id": "pat_001", "new_slot_id": slot["slot_id"]},
+        )
+        assert response.status_code == 400
+        assert response.json() == {
+            "error": "Invalid input",
+            "code": "INVALID_INPUT",
+            "details": ["new_slot_id: the new time must be later than the visit"],
+        }
+    [unchanged] = client.post("/appointments-list", json={"patient_id": "pat_001"}).json()["items"]
+    assert unchanged == appointment
+
+
 def test_reschedule_to_unknown_slot_is_404(client):
     appointment = book(client)
     response = client.post(

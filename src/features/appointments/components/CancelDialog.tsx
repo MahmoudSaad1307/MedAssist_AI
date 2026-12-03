@@ -1,4 +1,5 @@
 import React, { useState } from 'react';
+import { useTranslation } from 'react-i18next';
 import type { Appointment } from '../models/appointment';
 import {
   Dialog,
@@ -12,6 +13,7 @@ import {
 import { Button } from '@/shared/ui/Button';
 import { AlertCircle, Trash2 } from 'lucide-react';
 import { useCancelAppointment } from '../api/appointments.queries';
+import { bookingDoctorName } from '../models/doctor-directory';
 import { useToast } from '@/shared/ui/use-toast';
 import { getErrorMessage } from '@/core/api/error-messages';
 
@@ -26,11 +28,14 @@ export const CancelDialog: React.FC<CancelDialogProps> = ({
   isOpen,
   onClose,
 }) => {
+  const { i18n } = useTranslation('common');
+  const isAr = i18n.language === 'ar';
   const { toast } = useToast();
   const cancelMutation = useCancelAppointment();
   const [errorText, setErrorText] = useState<string | null>(null);
 
   if (!appointment) return null;
+  const doctorName = bookingDoctorName(appointment.doctor_id, isAr) ?? appointment.doctor_name;
 
   const handleConfirmCancel = async () => {
     setErrorText(null);
@@ -41,14 +46,16 @@ export const CancelDialog: React.FC<CancelDialogProps> = ({
       });
 
       toast.success(
-        'Appointment Cancelled',
-        `Appointment ${appointment.appointment_id} with ${appointment.doctor_name} has been cancelled and the slot has been freed.`
+        isAr ? 'تم إلغاء الموعد' : 'Appointment Cancelled',
+        isAr
+          ? `تم إلغاء موعدك مع ${doctorName}، وأصبح هذا الوقت متاحًا لمرضى آخرين.`
+          : `Your visit with ${doctorName} is cancelled, and this time is free for other patients.`
       );
       onClose();
     } catch (err: unknown) {
       const msg = getErrorMessage(err);
       setErrorText(msg);
-      toast.error('Cancellation Failed', msg);
+      toast.error(isAr ? 'تعذر إلغاء الموعد' : 'Cancellation Failed', msg);
     }
   };
 
@@ -61,9 +68,12 @@ export const CancelDialog: React.FC<CancelDialogProps> = ({
               <Trash2 className="h-5 w-5" />
             </div>
             <div>
-              <DialogTitle>Cancel Appointment?</DialogTitle>
+              <DialogTitle>{isAr ? 'إلغاء الموعد؟' : 'Cancel Appointment?'}</DialogTitle>
               <DialogDescription>
-                Appointment ID: <span className="font-mono">{appointment.appointment_id}</span>
+                {isAr ? 'رقم الموعد: ' : 'Appointment ID: '}
+                <span dir="ltr" className="font-mono">
+                  {appointment.appointment_id}
+                </span>
               </DialogDescription>
             </div>
           </div>
@@ -71,11 +81,14 @@ export const CancelDialog: React.FC<CancelDialogProps> = ({
 
         <div className="space-y-3 text-xs sm:text-sm text-[var(--text-secondary)]">
           <p>
-            Are you sure you want to cancel your visit with{' '}
-            <strong className="text-[var(--text-primary)]">{appointment.doctor_name}</strong>?
+            {isAr ? 'هل أنت متأكد من إلغاء زيارتك مع ' : 'Are you sure you want to cancel your visit with '}
+            <strong className="text-[var(--text-primary)]">{doctorName}</strong>
+            {isAr ? '؟' : '?'}
           </p>
           <div className="rounded-xl bg-amber-500/10 p-3 text-xs text-amber-800 dark:text-amber-300 border border-amber-500/20">
-            Per contract M5, your scheduled 24-hour reminder will be cancelled and the slot will be released back to the clinic schedule.
+            {isAr
+              ? 'سيُلغى تذكير الـ 24 ساعة، وسيصبح هذا الوقت متاحًا لمرضى آخرين.'
+              : 'Your 24-hour reminder will be cancelled, and this time will be free for other patients.'}
           </div>
 
           {errorText && (
@@ -89,7 +102,7 @@ export const CancelDialog: React.FC<CancelDialogProps> = ({
         <DialogFooter>
           <DialogClose asChild>
             <Button variant="secondary" disabled={cancelMutation.isPending}>
-              Keep Appointment
+              {isAr ? 'الإبقاء على الموعد' : 'Keep Appointment'}
             </Button>
           </DialogClose>
           <Button
@@ -97,11 +110,10 @@ export const CancelDialog: React.FC<CancelDialogProps> = ({
             isLoading={cancelMutation.isPending}
             onClick={handleConfirmCancel}
           >
-            Confirm Cancellation
+            {isAr ? 'تأكيد الإلغاء' : 'Confirm Cancellation'}
           </Button>
         </DialogFooter>
       </DialogContent>
     </Dialog>
   );
 };
-

@@ -3,6 +3,7 @@ import { useDevStore } from '@/dev/dev-store';
 import type { Appointment } from '../models/appointment';
 import { Card, CardContent } from '@/shared/ui/Card';
 import { StatusBadge } from '@/shared/ui/StatusBadge';
+import { bookingDoctorName } from '../models/doctor-directory';
 import { Button } from '@/shared/ui/Button';
 import { Calendar, Clock, Bell, User, CalendarClock, Ban } from 'lucide-react';
 
@@ -12,6 +13,14 @@ interface AppointmentCardProps {
   onReschedule?: (appointment: Appointment) => void;
   className?: string;
 }
+
+/** The badge's words on the Arabic page (the shared badge only has English ones). */
+const STATUS_AR: Record<Appointment['status'], string> = {
+  booked: 'محجوز',
+  cancelled: 'ملغى',
+  completed: 'مكتمل',
+  missed: 'فائت',
+};
 
 export const AppointmentCard: React.FC<AppointmentCardProps> = ({
   appointment,
@@ -43,6 +52,8 @@ export const AppointmentCard: React.FC<AppointmentCardProps> = ({
   });
 
   const isBooked = appointment.status === 'booked';
+  // A visit booked less than a day ahead has its 24-hour reminder time in the past: then there's nothing to announce.
+  const reminderAhead = reminderDate.getTime() > Date.now();
 
   return (
     <Card className={className}>
@@ -55,14 +66,14 @@ export const AppointmentCard: React.FC<AppointmentCardProps> = ({
             </div>
             <div>
               <h3 className="text-sm sm:text-base font-bold text-[var(--text-primary)]">
-                {appointment.doctor_name}
+                {bookingDoctorName(appointment.doctor_id, isAr) ?? appointment.doctor_name}
               </h3>
               <span className="text-[11px] font-mono text-[var(--text-muted)]">
                 ID: {appointment.appointment_id}
               </span>
             </div>
           </div>
-          <StatusBadge status={appointment.status} />
+          <StatusBadge status={appointment.status} label={isAr ? STATUS_AR[appointment.status] : undefined} />
         </div>
 
         {/* Date and Time Details */}
@@ -82,8 +93,8 @@ export const AppointmentCard: React.FC<AppointmentCardProps> = ({
           </div>
         </div>
 
-        {/* 24h Reminder notice */}
-        {isBooked && (
+        {/* 24h Reminder notice, only while that reminder is still to come */}
+        {isBooked && reminderAhead && (
           <div className="flex items-center gap-2 text-xs text-[var(--text-muted)]">
             <Bell className="h-3.5 w-3.5 text-teal-600 dark:text-teal-400 shrink-0" />
             <span>

@@ -325,6 +325,10 @@ def reschedule_appointment(request: RescheduleRequest):
     if not can_be_changed(appointment):
         raise AppError(409, "APPOINTMENT_NOT_EDITABLE", "Appointment can no longer be changed")
     new_slot = find_bookable_slot(request.new_slot_id)
+    if new_slot["start_at"] <= appointment["start_at"]:
+        # A visit only moves later (Mazen, 2026-12-03). The contract has no code for it, so like a slot that has
+        # already started it is a wrong value: 400 INVALID_INPUT (2.4). The booking page only offers later times.
+        raise AppError(400, "INVALID_INPUT", "Invalid input", ["new_slot_id: the new time must be later than the visit"])
 
     try:
         with db.transaction() as conn:
@@ -348,16 +352,29 @@ def reschedule_appointment(request: RescheduleRequest):
 
 # ---------- M1: understand a booking request (AI) ----------
 
-INTENT_PROMPT_VERSION = "intent_v5"
+INTENT_PROMPT_VERSION = "intent_v6"
 
 ASAP_DAYS = 7  # "as soon as possible" with no dates: today and the 6 days after it
 TIME_ONLY_DAYS = 7  # a time of day but no date: the 7 days starting tomorrow (the same rule the AI is given)
+SATURDAY = 5  # date.weekday() counts from Monday = 0
+
+
+def next_week(today: date) -> tuple[date, date]:
+    """Saturday to Friday of next week: the week starts on Saturday, as in Egypt.
+
+    On a Saturday, that is the Saturday after; on a Friday, it starts tomorrow. The contract's M1 example shows
+    Monday to Sunday (9 to 15 Nov from 4 Nov); M1 answers Saturday 7 to Friday 13 Nov for it since 2026-12-03.
+    """
+    saturday = today + timedelta(days=(SATURDAY - today.weekday()) % 7 or 7)
+    return saturday, saturday + timedelta(days=6)
+
 
 INTENT_SYSTEM_PROMPT = """You read a patient's request for a clinic appointment and find when they want to come.
 The text may be in English or Arabic, in any dialect.
 Rules:
 - Use only the given text, today's date, the doctor list and the specialty list. Never invent dates the text does not imply.
-- Dates are YYYY-MM-DD. "next week" means Monday to Sunday of next week. "tomorrow" is one day.
+- Dates are YYYY-MM-DD. A week starts on Saturday: "next week" means Saturday to Friday of next week.
+  "tomorrow" is one day.
 - If the text gives a time of day or an exact time but no date, use the next 7 days starting tomorrow.
   A time of day alone (like "in the morning") is enough: found is true.
 - time_of_day is morning (before 12:00), afternoon (12:00 to 17:00), evening (after 17:00), or any.
@@ -465,10 +482,8 @@ def understand_request(text: str, today: date, doctors: list[dict]) -> AiIntent:
     if not (intent.found or intent.as_soon_as_possible or intent.whole_next_week or has_time):
         raise AppError(422, "INTENT_NOT_UNDERSTOOD", "No date or time found in the text")
     if intent.whole_next_week:
-        # Monday to Sunday, as in the contract's example. The model sometimes counts an Egyptian week
-        # (Saturday to Friday) for "الأسبوع الجاي", so our code sets these dates, not the AI.
-        monday = today + timedelta(days=7 - today.weekday())
-        intent.date_from, intent.date_to = monday, monday + timedelta(days=6)
+        # Our code sets these dates, not the AI, so they don't depend on how the model counts a week.
+        intent.date_from, intent.date_to = next_week(today)
     elif intent.date_from is None and intent.date_to is None:
         # Our code picks these dates, not the AI, so they don't depend on how the model reads its rules.
         if intent.as_soon_as_possible:  # M2 lists the earliest slots first
@@ -507,7 +522,7 @@ def no_day_given(intent: AiIntent, today: date) -> bool:
     """The text named no day, date or week, so any of the next 7 days is searched (a time only, or "within a week")."""
     next_7_days = (today + timedelta(days=1), today + timedelta(days=TIME_ONLY_DAYS))
     return (
-        not intent.whole_next_week  # on a Sunday, next week is also the next 7 days
+        not intent.whole_next_week  # on a Friday, next week is also the next 7 days
         and not intent.as_soon_as_possible
         and (intent.date_from, intent.date_to) == next_7_days
     )
@@ -611,10 +626,11 @@ def describe_request(
     """'Tue 1 Dec, afternoon, around 16:00, with Dr. Sarah El-Masry', and a note if a doctor wasn't found.
 
     Only our own wording and names from our lists, never the AI's text.
-    ⚠ The booking page reads two things back, because the contract has no fields for them. Keep both if this
+    ⚠ The booking page reads three things back, because the contract has no fields for them. Keep them if this
     wording changes:
     - the HH:MM, to put the slots nearest that time first;
-    - the start "Any day:" / "أي يوم:" (the text named no day), to ask the patient which day.
+    - the start "Any day:" / "أي يوم:" (the text named no day), to ask the patient which day;
+    - the start "As soon as possible:" / "في أقرب وقت:", to tell the patient "the earliest free times" in the chat.
     """
     words = WORDS[language]
     doctor_not_found = intent.doctor_named and doctor is None

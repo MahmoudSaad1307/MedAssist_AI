@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { bestSlots, requestedMinutes } from './best-slots';
+import { bestSlots, clockText, exactSlot, partOfDay, requestedMinutes } from './best-slots';
 import type { SlotItem } from './appointment';
 
 const slot = (day: string, time: string, doctorId = 'doc_003'): SlotItem => ({
@@ -56,5 +56,36 @@ describe('bestSlots', () => {
   it('returns fewer when there are fewer, and none for none', () => {
     expect(bestSlots(SLOTS.slice(0, 2))).toHaveLength(2);
     expect(bestSlots([], { preferredMinutes: 600 })).toEqual([]);
+  });
+});
+
+describe('exactSlot: the time the patient asked for, when it is free', () => {
+  it('finds the slot that starts exactly then, the earliest day first', () => {
+    expect(exactSlot(SLOTS, { preferredMinutes: 960 })?.start).toBe('2026-12-01T16:00:00+02:00');
+  });
+
+  it('keeps to the given doctors', () => {
+    expect(exactSlot(SLOTS, { preferredMinutes: 960, doctorIds: ['doc_003'] })?.start).toBe(
+      '2026-12-02T16:00:00+02:00'
+    );
+  });
+
+  it('is null without an exact time, or when that time is not free', () => {
+    expect(exactSlot(SLOTS)).toBeNull();
+    expect(exactSlot(SLOTS, { preferredMinutes: 600 })).toBeNull();
+  });
+});
+
+describe('clockText and partOfDay', () => {
+  it('writes minutes as HH:MM', () => {
+    expect(clockText(600)).toBe('10:00');
+    expect(clockText(570)).toBe('09:30');
+  });
+
+  it("splits the day like Mazen's service: before 12:00, 12:00 to 17:00, from 17:00", () => {
+    expect(partOfDay(11 * 60 + 59)).toBe('morning');
+    expect(partOfDay(12 * 60)).toBe('afternoon');
+    expect(partOfDay(16 * 60 + 59)).toBe('afternoon');
+    expect(partOfDay(17 * 60)).toBe('evening');
   });
 });

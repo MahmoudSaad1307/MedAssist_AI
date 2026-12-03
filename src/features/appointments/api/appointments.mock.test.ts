@@ -49,7 +49,9 @@ describe('Appointments Mock API (M1–M6)', () => {
     });
 
     expect(res.intent.time_of_day).toBe('any');
-    expect(res.summary_text).toBe('Mon 9 Nov to Sun 15 Nov, any time');
+    expect(res.summary_text).toBe('Sat 7 Nov to Fri 13 Nov, any time');
+    // Next week from Wednesday 4 November, Saturday to Friday like the real M1.
+    expect([res.intent.date_from, res.intent.date_to]).toEqual(['2026-11-07', '2026-11-13']);
   });
 
   it('gives "any" when the text says no time, like the real M1, so step 1 asks for it', async () => {
@@ -72,7 +74,7 @@ describe('Appointments Mock API (M1–M6)', () => {
     });
 
     expect(res.intent.time_of_day).toBe('evening');
-    expect(res.summary_text).toBe('Any day: Mon 9 Nov to Sun 15 Nov, evening, around 22:00');
+    expect(res.summary_text).toBe('Any day: Sat 7 Nov to Fri 13 Nov, evening, around 22:00');
   });
 
   it('throws INTENT_NOT_UNDERSTOOD when the text has no day and no time (M1)', async () => {

@@ -12,15 +12,17 @@ import type { ParseIntentResponse, TimeOfDay } from '../models/appointment';
 function understood(
   summary_text: string,
   time_of_day: TimeOfDay,
-  specialty: string | null = 'Cardiology'
+  specialty: string | null = 'Cardiology',
+  dates: [string, string] = ['2026-12-06', '2026-12-06'],
+  doctor_id: string | null = null
 ): ParseIntentResponse {
   return {
     intent: {
       action: 'book',
-      date_from: '2026-12-06',
-      date_to: '2026-12-06',
+      date_from: dates[0],
+      date_to: dates[1],
       time_of_day,
-      doctor_id: null,
+      doctor_id,
       specialty,
     },
     summary_text,
@@ -28,17 +30,28 @@ function understood(
   };
 }
 
-const TIME_ONLY = understood('Any day: Thu 3 Dec to Wed 9 Dec, evening, around 22:00', 'evening');
-const NEXT_WEEK = understood('Mon 7 Dec to Sun 13 Dec, any time', 'any');
-const NO_DOCTOR = understood('Mon 7 Dec to Sun 13 Dec, morning', 'morning', null);
+const WEEK: [string, string] = ['2026-12-07', '2026-12-13'];
+const TIME_ONLY = understood(
+  'Any day: Thu 3 Dec to Wed 9 Dec, evening, around 22:00',
+  'evening',
+  'Cardiology',
+  ['2026-12-03', '2026-12-09']
+);
+const NEXT_WEEK = understood('Mon 7 Dec to Sun 13 Dec, any time', 'any', 'Cardiology', WEEK);
+const NO_DOCTOR = understood('Mon 7 Dec to Sun 13 Dec, morning', 'morning', null, WEEK);
+const SUNDAY = understood('Sun 6 Dec, any time', 'any');
+const EARLIEST = understood('As soon as possible: Wed 2 Dec to Tue 8 Dec, any time', 'any', null, [
+  '2026-12-02',
+  '2026-12-08',
+]);
 const NOT_UNDERSTOOD = new ApiError(
   422,
   'INTENT_NOT_UNDERSTOOD',
   'No date or time found in the text'
 );
-const DAY_QUESTION = /^Which day would you like to come\?/;
-const TIME_QUESTION = /^What time of day suits you\?/;
-const DOCTOR_QUESTION = /^Which doctor or specialty would you like\?/;
+const DAY_QUESTION = /Which day would you like to come\?/;
+const TIME_QUESTION = /What time of day suits you\?/;
+const DOCTOR_QUESTION = /Which doctor or specialty would you like\?/;
 
 let parse: MockInstance<typeof appointmentsApi.parseIntent>;
 
@@ -112,13 +125,17 @@ describe('Step 1 goes on as a conversation when the first message leaves out the
     }
   });
 
-  it('asks which day when only a time was given, and M1 reads the answer with the first message', async () => {
+  it('says back what it understood, asks which day, and M1 reads the answer with the first message', async () => {
     const final = understood('Sun 6 Dec, evening, around 22:00', 'evening');
     parse.mockResolvedValueOnce(TIME_ONLY).mockResolvedValueOnce(final);
     const onSuccess = start('I want to book with a doctor at 10 pm');
 
     const log = await screen.findByRole('log', { name: 'Conversation' });
-    expect(await within(log).findByText(DAY_QUESTION)).toBeInTheDocument();
+    expect(
+      await within(log).findByText(
+        /^Got it, around 22:00, with a Cardiology doctor\. Which day would you like to come\?/
+      )
+    ).toBeInTheDocument();
     expect(within(log).getByText('I want to book with a doctor at 10 pm')).toBeInTheDocument();
     expect(screen.getByLabelText('Your answer')).toHaveFocus();
 
@@ -129,7 +146,7 @@ describe('Step 1 goes on as a conversation when the first message leaves out the
   });
 
   it('asks the time of day when only a day was given, and a quick answer works too', async () => {
-    const final = understood('Mon 7 Dec to Sun 13 Dec, evening', 'evening');
+    const final = understood('Mon 7 Dec to Sun 13 Dec, evening', 'evening', 'Cardiology', WEEK);
     parse.mockResolvedValueOnce(NEXT_WEEK).mockResolvedValueOnce(final);
     const onSuccess = start('I want to visit a doctor next week');
 
@@ -148,47 +165,187 @@ describe('Step 1 goes on as a conversation when the first message leaves out the
     const onSuccess = start('I want to visit a doctor next week');
 
     fireEvent.click(await screen.findByRole('button', { name: 'Any time is fine' }));
-    expect(onSuccess).toHaveBeenCalledWith(
-      NEXT_WEEK,
-      'I want to visit a doctor next week. Visit time: Any time is fine'
+    expect(onSuccess).toHaveBeenCalledWith(NEXT_WEEK, 'I want to visit a doctor next week');
+    expect(parse).toHaveBeenCalledOnce();
+  });
+
+  it('typing "not sure" works like "Any … is fine", for every question', async () => {
+    const week = understood('Mon 7 Dec to Sun 13 Dec, any time', 'any', null, WEEK);
+    parse.mockResolvedValueOnce(week);
+    const onSuccess = start('I want to visit a doctor next week');
+
+    await answer('hmm, not sure');
+    expect(
+      await screen.findByText(
+        /^No problem, I'll look at all times of day\. Which doctor or specialty would you like\?/
+      )
+    ).toBeInTheDocument();
+    await answer('whatever');
+    await waitFor(() =>
+      expect(onSuccess).toHaveBeenCalledWith(week, 'I want to visit a doctor next week')
     );
     expect(parse).toHaveBeenCalledOnce();
   });
 
-  it('asks when if M1 found no day and no time, asks again if the answer has none, then asks the time', async () => {
-    const sunday = understood('Sun 6 Dec, any time', 'any');
-    parse
-      .mockRejectedValueOnce(NOT_UNDERSTOOD)
-      .mockRejectedValueOnce(NOT_UNDERSTOOD)
-      .mockResolvedValueOnce(sunday);
+  it('"not sure" before anything was understood means the earliest free times, and no day or time questions', async () => {
+    parse.mockRejectedValueOnce(NOT_UNDERSTOOD).mockResolvedValueOnce(EARLIEST);
     const onSuccess = start('I want to see a doctor');
 
     expect(await screen.findByText(/^When would you like to come\?/)).toBeInTheDocument();
     expect(screen.queryByRole('alert')).not.toBeInTheDocument();
     await answer('hmm, not sure');
     expect(
-      await screen.findByText(/^Sorry, I still couldn't find a day or a time\./)
+      await screen.findByText(
+        /^No problem, I'll look for the earliest free times\. Which doctor or specialty would you like\?/
+      )
+    ).toBeInTheDocument();
+    expect(screen.queryByText(TIME_QUESTION)).not.toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole('button', { name: 'Any doctor is fine' }));
+    const request = 'I want to see a doctor. When: As soon as possible';
+    expect(onSuccess).toHaveBeenCalledWith(EARLIEST, request);
+    expect(sentTexts()).toEqual(['I want to see a doctor', request]);
+  });
+
+  it('an answer with nothing in it ("potato") is asked again clearly, in other words the second time', async () => {
+    parse
+      .mockRejectedValueOnce(NOT_UNDERSTOOD)
+      .mockRejectedValueOnce(NOT_UNDERSTOOD)
+      .mockRejectedValueOnce(NOT_UNDERSTOOD)
+      .mockResolvedValueOnce(SUNDAY);
+    const onSuccess = start('I want to see a doctor.');
+
+    await answer('potato');
+    expect(
+      await screen.findByText(
+        /^Sorry, I didn't understand "⁨potato⁩"\. When would you like to come\?/
+      )
+    ).toBeInTheDocument();
+    await answer('banana');
+    expect(
+      await screen.findByText(/^"⁨banana⁩" doesn't tell me when you'd like to come\./)
     ).toBeInTheDocument();
     await answer('Sunday');
-    expect(await screen.findByText(TIME_QUESTION)).toBeInTheDocument();
-    fireEvent.click(screen.getByRole('button', { name: 'Any time is fine' }));
+    expect(
+      await screen.findByText(
+        /^(Got it|Great), Sunday 6 December, with a Cardiology doctor\. What time of day suits you\?/
+      )
+    ).toBeInTheDocument();
+    await answer('not sure');
 
-    // The unclear answer is not part of the request M1 reads next.
+    // The unclear answers are not part of the request M1 reads next.
+    await waitFor(() =>
+      expect(onSuccess).toHaveBeenCalledWith(SUNDAY, 'I want to see a doctor. When: Sunday')
+    );
     expect(sentTexts()).toEqual([
-      'I want to see a doctor',
-      'I want to see a doctor. When: hmm, not sure',
+      'I want to see a doctor.',
+      'I want to see a doctor. When: potato',
+      'I want to see a doctor. When: banana',
       'I want to see a doctor. When: Sunday',
     ]);
-    expect(onSuccess).toHaveBeenCalledWith(
-      sunday,
-      'I want to see a doctor. When: Sunday. Visit time: Any time is fine'
+  });
+
+  it('asks the time again after an answer with no time in it', async () => {
+    const final = understood('Mon 7 Dec to Sun 13 Dec, evening', 'evening', 'Cardiology', WEEK);
+    parse
+      .mockResolvedValueOnce(NEXT_WEEK)
+      .mockResolvedValueOnce(NEXT_WEEK)
+      .mockResolvedValueOnce(final);
+    const onSuccess = start('I want to visit a doctor next week');
+
+    await answer('potato');
+    expect(
+      await screen.findByText(/^Sorry, I couldn't find a time in "⁨potato⁩"\./)
+    ).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'Evening' }));
+
+    await waitFor(() =>
+      expect(onSuccess).toHaveBeenCalledWith(
+        final,
+        'I want to visit a doctor next week. Visit time: Evening'
+      )
+    );
+    expect(sentTexts()[1]).toBe('I want to visit a doctor next week. Visit time: potato');
+  });
+
+  it('takes an answer to another question, then asks the open one again without "sorry"', async () => {
+    const week = understood('Mon 7 Dec to Sun 13 Dec, any time', 'any', null, WEEK);
+    const withSarah = understood(
+      'Mon 7 Dec to Sun 13 Dec, any time, with Dr. Sarah El-Masry',
+      'any',
+      null,
+      WEEK,
+      'doc_004'
+    );
+    const final = understood(
+      'Mon 7 Dec to Sun 13 Dec, morning, with Dr. Sarah El-Masry',
+      'morning',
+      null,
+      WEEK,
+      'doc_004'
+    );
+    parse.mockResolvedValueOnce(week).mockResolvedValueOnce(withSarah).mockResolvedValueOnce(final);
+    const onSuccess = start('I want to visit a doctor next week');
+
+    await answer('with Dr. Sarah');
+    expect(
+      await screen.findByText(
+        /^(Got it|Great), with Dr\. Sarah El-Masry\. What time of day suits you\?/
+      )
+    ).toBeInTheDocument();
+    expect(screen.queryByText(/Sorry/)).not.toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'Morning' }));
+
+    await waitFor(() =>
+      expect(onSuccess).toHaveBeenCalledWith(
+        final,
+        'I want to visit a doctor next week. Visit time: with Dr. Sarah. Visit time: Morning'
+      )
     );
   });
 
-  it('"Change my request" goes back to the request box with everything said so far', async () => {
+  it('a first message with "any time" is not asked about the time', async () => {
+    parse.mockResolvedValueOnce(NEXT_WEEK);
+    const onSuccess = start('Next week, any time');
+
+    await waitFor(() => expect(onSuccess).toHaveBeenCalledWith(NEXT_WEEK, 'Next week, any time'));
+    expect(screen.queryByRole('log')).not.toBeInTheDocument();
+  });
+
+  it('a first message with no day, no time and no preference goes to the earliest free times', async () => {
+    parse.mockRejectedValueOnce(NOT_UNDERSTOOD).mockResolvedValueOnce(EARLIEST);
+    start('I want to see a doctor whenever');
+
+    expect(
+      await screen.findByText(
+        /^No problem, I'll look for the earliest free times\. Which doctor or specialty would you like\?/
+      )
+    ).toBeInTheDocument();
+    expect(sentTexts()).toEqual([
+      'I want to see a doctor whenever',
+      'I want to see a doctor whenever. When: As soon as possible',
+    ]);
+  });
+
+  it('a very long first message never crowds out the answers', async () => {
+    // As in the screenshot: a first message near 300 characters with no day or time, then a quick answer.
+    const longFirst = 'qwertyuiop'.repeat(29);
     parse
       .mockRejectedValueOnce(NOT_UNDERSTOOD)
-      .mockResolvedValueOnce(understood('Sun 6 Dec, any time', 'any'));
+      .mockResolvedValueOnce(
+        understood('Mon 7 Dec to Sun 13 Dec, evening', 'evening', 'Cardiology', WEEK)
+      );
+    const onSuccess = start(longFirst);
+
+    fireEvent.click(await screen.findByRole('button', { name: 'Next week' }));
+    await waitFor(() => expect(onSuccess).toHaveBeenCalled());
+    const sent = sentTexts()[1]!;
+    expect(sent.length).toBeLessThanOrEqual(300);
+    expect(sent.endsWith('… When: Next week')).toBe(true);
+  });
+
+  it('"Change my request" goes back to the request box with everything said so far', async () => {
+    parse.mockRejectedValueOnce(NOT_UNDERSTOOD).mockResolvedValueOnce(SUNDAY);
     start('I want to see a doctor');
     await answer('Sunday');
     expect(await screen.findByText(TIME_QUESTION)).toBeInTheDocument();
@@ -249,11 +406,33 @@ describe('Step 1 goes on as a conversation when the first message leaves out the
     });
     fireEvent.click(screen.getByRole('button', { name: 'تحليل الطلب والمتابعة' }));
 
-    expect(await screen.findByText(/^في أي يوم تحب أن تحضر؟/)).toBeInTheDocument();
+    expect(
+      await screen.findByText(
+        /^حسنًا، حوالي الساعة 22:00، مع طبيب أمراض القلب والأوعية الدموية\. في أي يوم تحب أن تحضر؟/
+      )
+    ).toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'أي يوم يناسبني' })).toBeInTheDocument();
     await answer('الأحد', 'ردك', 'إرسال');
     await waitFor(() => expect(onSuccess).toHaveBeenCalled());
     expect(sentTexts()[1]).toBe('عايز أحجز الساعة 10 بالليل. يوم الزيارة: الأحد');
+  });
+
+  it('"مش عارف" on the Arabic page means the earliest free times too', async () => {
+    useDevStore.getState().setLanguage('ar');
+    parse.mockRejectedValueOnce(NOT_UNDERSTOOD).mockResolvedValueOnce(EARLIEST);
+    renderStep1();
+    fireEvent.change(screen.getByLabelText('طلب حجز الموعد'), {
+      target: { value: 'عايز أشوف دكتور' },
+    });
+    fireEvent.click(screen.getByRole('button', { name: 'تحليل الطلب والمتابعة' }));
+
+    await answer('مش عارف', 'ردك', 'إرسال');
+    expect(
+      await screen.findByText(
+        /^لا مشكلة، سأبحث لك عن أقرب المواعيد المتاحة\. أي طبيب أو تخصص تفضّل؟/
+      )
+    ).toBeInTheDocument();
+    expect(sentTexts()[1]).toBe('عايز أشوف دكتور. الموعد: في أقرب وقت');
   });
 });
 
@@ -265,11 +444,20 @@ describe('Step 1 also asks for a doctor or specialty when the request names neit
   afterEach(() => vi.restoreAllMocks());
 
   it("asks last, with the clinic's specialties, and M1 reads the specialty picked", async () => {
-    const cardiology = understood('Mon 7 Dec to Sun 13 Dec, morning, Cardiology', 'morning');
+    const cardiology = understood(
+      'Mon 7 Dec to Sun 13 Dec, morning, Cardiology',
+      'morning',
+      'Cardiology',
+      WEEK
+    );
     parse.mockResolvedValueOnce(NO_DOCTOR).mockResolvedValueOnce(cardiology);
     const onSuccess = start('Next week in the morning');
 
-    expect(await screen.findByText(DOCTOR_QUESTION)).toBeInTheDocument();
+    expect(
+      await screen.findByText(
+        /^Got it, Monday 7 December to Sunday 13 December, in the morning\. Which doctor or specialty would you like\?/
+      )
+    ).toBeInTheDocument();
     const answers = within(screen.getByRole('group', { name: 'Quick answers' }));
     expect(answers.getAllByRole('button').map((button) => button.textContent)).toEqual([
       'Internal Medicine',
@@ -300,15 +488,29 @@ describe('Step 1 also asks for a doctor or specialty when the request names neit
     );
   });
 
+  it('a doctor we don\'t have is asked about again, and "any doctor" then ends it without asking M1', async () => {
+    parse.mockResolvedValueOnce(NO_DOCTOR).mockResolvedValueOnce(NO_DOCTOR);
+    const onSuccess = start('Next week in the morning');
+
+    await answer('Dr. House');
+    expect(
+      await screen.findByText(
+        /^Sorry, I couldn't match "⁨Dr\. House⁩" to one of our doctors or specialties\./
+      )
+    ).toBeInTheDocument();
+    await answer('any doctor');
+    await waitFor(() =>
+      expect(onSuccess).toHaveBeenCalledWith(NO_DOCTOR, 'Next week in the morning')
+    );
+    expect(parse).toHaveBeenCalledTimes(2);
+  });
+
   it('"Any doctor is fine" keeps what M1 understood, without asking M1 again', async () => {
     parse.mockResolvedValueOnce(NO_DOCTOR);
     const onSuccess = start('Next week in the morning');
 
     fireEvent.click(await screen.findByRole('button', { name: 'Any doctor is fine' }));
-    expect(onSuccess).toHaveBeenCalledWith(
-      NO_DOCTOR,
-      'Next week in the morning. Doctor or specialty: Any doctor is fine'
-    );
+    expect(onSuccess).toHaveBeenCalledWith(NO_DOCTOR, 'Next week in the morning');
     expect(parse).toHaveBeenCalledOnce();
   });
 
@@ -316,18 +518,23 @@ describe('Step 1 also asks for a doctor or specialty when the request names neit
     const final = understood(
       'Mon 7 Dec to Sun 13 Dec, evening, Pediatrics',
       'evening',
-      'Pediatrics'
+      'Pediatrics',
+      WEEK
     );
     parse
-      .mockResolvedValueOnce(understood('Mon 7 Dec to Sun 13 Dec, any time', 'any', null))
-      .mockResolvedValueOnce(understood('Mon 7 Dec to Sun 13 Dec, evening', 'evening', null))
+      .mockResolvedValueOnce(understood('Mon 7 Dec to Sun 13 Dec, any time', 'any', null, WEEK))
+      .mockResolvedValueOnce(understood('Mon 7 Dec to Sun 13 Dec, evening', 'evening', null, WEEK))
       .mockResolvedValueOnce(final);
     const onSuccess = start('I want to visit a doctor next week');
 
     expect(await screen.findByText(TIME_QUESTION)).toBeInTheDocument();
     expect(screen.queryByText(DOCTOR_QUESTION)).not.toBeInTheDocument();
     fireEvent.click(screen.getByRole('button', { name: 'Evening' }));
-    expect(await screen.findByText(DOCTOR_QUESTION)).toBeInTheDocument();
+    expect(
+      await screen.findByText(
+        /^(Got it|Great), in the evening\. Which doctor or specialty would you like\?/
+      )
+    ).toBeInTheDocument();
     fireEvent.click(screen.getByRole('button', { name: 'Pediatrics' }));
 
     await waitFor(() =>
@@ -351,7 +558,7 @@ describe('Step 1 also asks for a doctor or specialty when the request names neit
   it('offers the specialties in Arabic on the Arabic page', async () => {
     useDevStore.getState().setLanguage('ar');
     parse.mockResolvedValueOnce(
-      understood('الاثنين 7 ديسمبر إلى الأحد 13 ديسمبر، صباحًا', 'morning', null)
+      understood('الاثنين 7 ديسمبر إلى الأحد 13 ديسمبر، صباحًا', 'morning', null, WEEK)
     );
     renderStep1();
     fireEvent.change(screen.getByLabelText('طلب حجز الموعد'), {
@@ -359,7 +566,7 @@ describe('Step 1 also asks for a doctor or specialty when the request names neit
     });
     fireEvent.click(screen.getByRole('button', { name: 'تحليل الطلب والمتابعة' }));
 
-    expect(await screen.findByText(/^أي طبيب أو تخصص تفضّل؟/)).toBeInTheDocument();
+    expect(await screen.findByText(/أي طبيب أو تخصص تفضّل؟/)).toBeInTheDocument();
     expect(
       screen.getByRole('button', { name: 'أمراض القلب والأوعية الدموية' })
     ).toBeInTheDocument();

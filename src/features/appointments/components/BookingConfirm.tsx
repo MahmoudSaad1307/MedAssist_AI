@@ -2,6 +2,7 @@ import React, { useState } from 'react';
 import type { SlotItem, Appointment } from '../models/appointment';
 import { useCreateAppointment } from '../api/appointments.queries';
 import { useDevStore } from '@/dev/dev-store';
+import { bookingDoctorName } from '../models/doctor-directory';
 import { Button } from '@/shared/ui/Button';
 import { Textarea } from '@/shared/ui/Textarea';
 import { VoiceInputButton } from '@/shared/ui/VoiceInputButton';
@@ -24,10 +25,12 @@ export const BookingConfirm: React.FC<BookingConfirmProps> = ({
   const [reason, setReason] = useState('');
   const [error, setError] = useState<{ message: string; isSlotTaken: boolean } | null>(null);
   const { role, language } = useDevStore();
+  const isAr = language === 'ar';
   const createMutation = useCreateAppointment();
+  const doctorName = bookingDoctorName(slot.doctor_id, isAr) ?? slot.doctor_name;
 
   const formatDate = (isoStr: string) => {
-    return new Intl.DateTimeFormat('en-GB', {
+    return new Intl.DateTimeFormat(isAr ? 'ar-EG-u-nu-latn' : 'en-GB', {
       weekday: 'long',
       day: 'numeric',
       month: 'long',
@@ -61,8 +64,9 @@ export const BookingConfirm: React.FC<BookingConfirmProps> = ({
     } catch (err: unknown) {
       if (err instanceof ApiError && err.code === 'SLOT_TAKEN') {
         setError({
-          message:
-            'This slot was just booked by another patient or is no longer available. Please choose another slot.',
+          message: isAr
+            ? 'حجز مريض آخر هذا الموعد للتو أو لم يعد متاحًا. يرجى اختيار موعد آخر.'
+            : 'This slot was just booked by another patient or is no longer available. Please choose another slot.',
           isSlotTaken: true,
         });
       } else {
@@ -78,10 +82,12 @@ export const BookingConfirm: React.FC<BookingConfirmProps> = ({
     <form onSubmit={handleConfirm} className="space-y-6 text-start max-w-xl mx-auto">
       <div className="space-y-1">
         <h2 className="text-lg font-bold text-[var(--text-primary)]">
-          Step 4: Confirm Your Appointment
+          {isAr ? 'الخطوة ٤: تأكيد موعدك' : 'Step 4: Confirm Your Appointment'}
         </h2>
         <p className="text-xs text-[var(--text-secondary)]">
-          Please review the visit details below. An automated clinical reminder will be scheduled 24 hours prior.
+          {isAr
+            ? 'راجع تفاصيل الزيارة أدناه. سيصلك تذكير قبل الموعد بـ 24 ساعة.'
+            : 'Please review the visit details below. You will get a reminder 24 hours before.'}
         </p>
       </div>
 
@@ -89,7 +95,7 @@ export const BookingConfirm: React.FC<BookingConfirmProps> = ({
       <div className="rounded-2xl border border-teal-500/30 bg-teal-500/5 p-5 space-y-4">
         <div className="flex items-center gap-2 text-xs font-bold text-teal-700 dark:text-teal-400">
           <Calendar className="h-4 w-4" />
-          <span>Selected Clinical Slot</span>
+          <span>{isAr ? 'الموعد المختار' : 'Selected Clinical Slot'}</span>
         </div>
 
         <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
@@ -97,10 +103,10 @@ export const BookingConfirm: React.FC<BookingConfirmProps> = ({
             <User className="h-5 w-5 text-[var(--text-muted)] shrink-0 mt-0.5" />
             <div>
               <span className="text-[11px] font-semibold uppercase tracking-wider text-[var(--text-muted)]">
-                Doctor
+                {isAr ? 'الطبيب' : 'Doctor'}
               </span>
               <p className="text-sm font-bold text-[var(--text-primary)]">
-                {slot.doctor_name}
+                {doctorName}
               </p>
             </div>
           </div>
@@ -109,13 +115,15 @@ export const BookingConfirm: React.FC<BookingConfirmProps> = ({
             <Clock className="h-5 w-5 text-[var(--text-muted)] shrink-0 mt-0.5" />
             <div>
               <span className="text-[11px] font-semibold uppercase tracking-wider text-[var(--text-muted)]">
-                Date & Time (Cairo Time)
+                {isAr ? 'التاريخ والوقت (بتوقيت القاهرة)' : 'Date & Time (Cairo Time)'}
               </span>
               <p className="text-sm font-bold text-[var(--text-primary)]">
                 {formatDate(slot.start)}
               </p>
               <p className="text-xs text-teal-700 dark:text-teal-400 font-semibold">
-                {formatTime(slot.start)} – {formatTime(slot.end)}
+                <span dir="ltr">
+                  {formatTime(slot.start)} – {formatTime(slot.end)}
+                </span>
               </p>
             </div>
           </div>
@@ -125,7 +133,15 @@ export const BookingConfirm: React.FC<BookingConfirmProps> = ({
         <div className="flex items-center gap-2.5 rounded-xl bg-[var(--surface-card)] p-3 border border-teal-500/20 text-xs text-teal-900 dark:text-teal-200">
           <Bell className="h-4 w-4 shrink-0 text-teal-600 dark:text-teal-400" />
           <span>
-            Automated notification: An SMS/Audio reminder will be sent <strong>24 hours before</strong> the visit.
+            {isAr ? (
+              <>
+                سنرسل لك تذكيرًا قبل الزيارة بـ <strong>24 ساعة</strong>.
+              </>
+            ) : (
+              <>
+                We will send you a reminder <strong>24 hours before</strong> the visit.
+              </>
+            )}
           </span>
         </div>
       </div>
@@ -133,12 +149,20 @@ export const BookingConfirm: React.FC<BookingConfirmProps> = ({
       {/* Visit reason input, typed or spoken */}
       <div className="space-y-2">
         <Textarea
-          label="Reason for visit / symptoms (optional)"
-          placeholder="e.g. Follow-up blood pressure check and prescription renewal"
+          label={isAr ? 'سبب الزيارة / الأعراض (اختياري)' : 'Reason for visit / symptoms (optional)'}
+          placeholder={
+            isAr
+              ? 'مثال: متابعة ضغط الدم وتجديد الروشتة'
+              : 'e.g. Follow-up blood pressure check and prescription renewal'
+          }
           value={reason}
           onChange={(e) => setReason(e.target.value)}
           rows={3}
-          helperText="Brief details will help your doctor prepare for your visit."
+          helperText={
+            isAr
+              ? 'التفاصيل المختصرة تساعد طبيبك على الاستعداد لزيارتك.'
+              : 'Brief details will help your doctor prepare for your visit.'
+          }
         />
         <VoiceInputButton
           language={language}
@@ -156,7 +180,7 @@ export const BookingConfirm: React.FC<BookingConfirmProps> = ({
           <div className="flex items-start gap-2.5">
             <AlertTriangle className="h-5 w-5 shrink-0 text-rose-600 dark:text-rose-400 mt-0.5" />
             <div className="space-y-1">
-              <span className="text-xs font-bold">Booking Not Completed</span>
+              <span className="text-xs font-bold">{isAr ? 'لم يكتمل الحجز' : 'Booking Not Completed'}</span>
               <p className="text-xs">{error.message}</p>
             </div>
           </div>
@@ -170,7 +194,7 @@ export const BookingConfirm: React.FC<BookingConfirmProps> = ({
                 onClick={onBackToSlots}
                 leftIcon={<ArrowLeft className="h-4 w-4 rtl:rotate-180" />}
               >
-                Choose Another Slot
+                {isAr ? 'اختر موعدًا آخر' : 'Choose Another Slot'}
               </Button>
             </div>
           )}
@@ -185,7 +209,7 @@ export const BookingConfirm: React.FC<BookingConfirmProps> = ({
           onClick={onBackToSlots}
           leftIcon={<ArrowLeft className="h-4 w-4 rtl:rotate-180" />}
         >
-          Back to Slots
+          {isAr ? 'العودة إلى المواعيد' : 'Back to Slots'}
         </Button>
         <Button
           type="submit"
@@ -193,7 +217,7 @@ export const BookingConfirm: React.FC<BookingConfirmProps> = ({
           isLoading={createMutation.isPending}
           leftIcon={<CheckCircle2 className="h-4 w-4" />}
         >
-          Confirm & Book Appointment
+          {isAr ? 'تأكيد وحجز الموعد' : 'Confirm & Book Appointment'}
         </Button>
       </div>
     </form>

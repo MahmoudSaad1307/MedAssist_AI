@@ -56,8 +56,8 @@ const MyAppointmentsPage: React.FC = () => {
           </h1>
           <p className="text-xs text-[var(--text-secondary)]">
             {isAr
-              ? 'مراجعة وإدارة الزيارات السريرية المجدولة، وإعادة الجدولة، والإلغاء (M4, M5, M6)'
-              : 'Review and manage scheduled clinical visits, reschedules, and cancellations (M4, M5, M6)'}
+              ? 'راجع زياراتك، وغيّر موعدها أو ألغِها.'
+              : 'Review your visits, and reschedule or cancel them.'}
           </p>
         </div>
         <div className="flex items-center gap-2">
@@ -95,11 +95,13 @@ const MyAppointmentsPage: React.FC = () => {
       </Tabs>
       </ScrollAnimation>
 
-      {/* Data Boundary */}
-      <ScrollAnimation variant="fade-up" delay={200}>
+      {/* Data Boundary. No appointments: the tab's own message below, in the page's language (the boundary's
+          own empty text is English only). The list isn't wrapped in a fade-in: a list taller than ten screens would
+          never appear. Each card still fades in. */}
       <QueryBoundary
         query={appointmentsQuery}
         errorTitle={isAr ? 'فشل تحميل المواعيد' : 'Failed to load appointments'}
+        isEmpty={() => false}
       >
         {(data) => {
           const filtered = filterAppointments(data.items, activeTab);
@@ -153,7 +155,6 @@ const MyAppointmentsPage: React.FC = () => {
           );
         }}
       </QueryBoundary>
-      </ScrollAnimation>
 
       {/* Cancel Dialog */}
       <CancelDialog
@@ -165,6 +166,7 @@ const MyAppointmentsPage: React.FC = () => {
       {/* Reschedule Flow */}
       <RescheduleFlow
         appointment={reschedulingAppointment}
+        otherAppointments={appointmentsQuery.data?.items ?? []}
         isOpen={Boolean(reschedulingAppointment)}
         onClose={() => setReschedulingAppointment(null)}
       />

@@ -31,13 +31,13 @@ const BookAppointmentPage: React.FC = () => {
 
   const bookingSteps: StepItem[] = isAr
     ? [
-        { id: 'when', title: 'الموعد المطلوب', description: 'نية الحجز' },
+        { id: 'when', title: 'الموعد المطلوب', description: 'طلبك' },
         { id: 'confirm-intent', title: 'تأكيد الطلب', description: 'مراجعة المواعيد' },
         { id: 'slots', title: 'اختيار الموعد', description: 'تحديد الوقت' },
         { id: 'finalize', title: 'تأكيد الحجز', description: 'الملخص النهائي' },
       ]
     : [
-        { id: 'when', title: 'Tell us when', description: 'AI Intent' },
+        { id: 'when', title: 'Tell us when', description: 'Your request' },
         { id: 'confirm-intent', title: 'Confirm', description: 'Review Dates' },
         { id: 'slots', title: 'Pick a slot', description: 'Choose Time' },
         { id: 'finalize', title: 'Complete', description: 'Summary' },
@@ -149,7 +149,7 @@ const BookAppointmentPage: React.FC = () => {
         <Link
           to="/appointments"
           className="rounded-lg p-2 text-[var(--text-secondary)] hover:bg-[var(--surface-subtle)] hover:text-[var(--text-primary)] focus-ring"
-          aria-label="Back to appointments"
+          aria-label={isAr ? 'العودة إلى المواعيد' : 'Back to appointments'}
         >
           <ArrowLeft className="h-5 w-5 rtl:rotate-180" />
         </Link>
@@ -159,8 +159,8 @@ const BookAppointmentPage: React.FC = () => {
           </h1>
           <p className="text-xs text-[var(--text-secondary)]">
             {isAr
-              ? 'جدولة سريرية مدعومة بالذكاء الاصطناعي مع إشراف ومراجعة كاملة للمريض (M1, M2, M3)'
-              : 'AI-assisted clinical scheduling with full patient oversight (M1, M2, M3)'}
+              ? 'حجز بمساعدة الذكاء الاصطناعي. تراجع كل شيء قبل تأكيد الحجز.'
+              : 'AI-assisted booking. You review everything before it is booked.'}
           </p>
         </div>
       </div>
@@ -224,9 +224,12 @@ const BookAppointmentPage: React.FC = () => {
                   </Button>
                 </div>
 
+                {/* No free times: SlotPicker says so in the page's language and keeps its filters, so the patient
+                    can widen the search here (the boundary's own empty text is English only). */}
                 <QueryBoundary
                   query={slotsQuery}
                   errorTitle={isAr ? 'تعذر تحميل المواعيد المتاحة' : 'Unable to load appointments'}
+                  isEmpty={() => false}
                 >
                   {(data) => (
                     <SlotPicker
