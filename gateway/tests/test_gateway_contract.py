@@ -277,3 +277,95 @@ def test_gemini_tts_ranking_and_natural_sentence_pauses():
     sentences = _split_natural_sentences("أهلاً بك. تناول Metformin HCl بجرعة 500 مليجرام! هل هناك أعراض؟")
     assert len(sentences) == 3
 
+
+def test_s2_cloud_llm_uses_env_and_validates_schema(monkeypatch):
+    import json
+    import httpx
+
+    calls = []
+    real_async_client = httpx.AsyncClient
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        calls.append((str(request.url), request.headers.get("authorization"), json.loads(request.read())))
+        return httpx.Response(
+            200,
+            json={"choices": [{"message": {"content": '{"trend": "improving", "summary": "Feeling better."}'}}]},
+        )
+
+    monkeypatch.setenv("MEDASSIST_AI_MODE", "auto")
+    monkeypatch.setenv("LLM_API_KEY", "gsk_test_secret")
+    monkeypatch.setenv("LLM_BASE_URL", "https://api.groq.com/openai/v1")
+    monkeypatch.setenv("MODEL_NAME", "openai/gpt-oss-120b")
+    monkeypatch.setattr(
+        httpx, "AsyncClient", lambda **kwargs: real_async_client(transport=httpx.MockTransport(handler), **kwargs)
+    )
+
+    res = client.post(
+        "/api/llm",
+        headers=AUTH_HEADERS,
+        json={
+            "workflow_id": "followups-reply",
+            "prompt_version": "followup_v2",
+            "system_prompt": "Summarize.",
+            "user_prompt": "Patient feels better.",
+            "response_schema": {
+                "type": "object",
+                "properties": {"trend": {"type": "string"}, "summary": {"type": "string"}},
+                "required": ["trend", "summary"],
+            },
+            "temperature": 0.1,
+        },
+    )
+
+    assert res.status_code == 200
+    body = res.json()
+    assert body["model"] == "openai/gpt-oss-120b"
+    assert body["output"] == {"trend": "improving", "summary": "Feeling better."}
+    assert calls[0][0] == "https://api.groq.com/openai/v1/chat/completions"
+    assert calls[0][1] == "Bearer gsk_test_secret"
+    assert calls[0][2]["response_format"]["type"] == "json_schema"
+
+
+def test_s2_cloud_llm_retries_with_json_object_and_returns_502_on_invalid_schema(monkeypatch):
+    import json
+    import httpx
+
+    modes_tried = []
+    real_async_client = httpx.AsyncClient
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        payload = json.loads(request.read())
+        modes_tried.append(payload["response_format"]["type"])
+        if len(modes_tried) == 1:
+            return httpx.Response(400, json={"error": {"code": "invalid_request_error"}})
+        return httpx.Response(200, json={"choices": [{"message": {"content": '{"wrong_field": true}'}}]})
+
+    monkeypatch.setenv("MEDASSIST_AI_MODE", "auto")
+    monkeypatch.setenv("LLM_API_KEY", "gsk_test_secret")
+    monkeypatch.setenv("LLM_BASE_URL", "https://api.groq.com/openai/v1")
+    monkeypatch.setenv("MODEL_NAME", "qwen/qwen3-32b")
+    monkeypatch.setattr(
+        httpx, "AsyncClient", lambda **kwargs: real_async_client(transport=httpx.MockTransport(handler), **kwargs)
+    )
+
+    res = client.post(
+        "/api/llm",
+        headers=AUTH_HEADERS,
+        json={
+            "workflow_id": "followups-reply",
+            "prompt_version": "followup_v2",
+            "system_prompt": "Summarize.",
+            "user_prompt": "Patient feels worse.",
+            "response_schema": {
+                "type": "object",
+                "properties": {"trend": {"type": "string"}},
+                "required": ["trend"],
+            },
+        },
+    )
+
+    assert modes_tried == ["json_schema", "json_object"]
+    assert res.status_code == 502
+    assert res.json()["code"] == "AI_INVALID_OUTPUT"
+
+

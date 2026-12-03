@@ -1,10 +1,16 @@
+import asyncio
 import json
 import os
+import re
 import time
-from typing import Optional, Dict, Any, List, Union
+from typing import Optional, Dict, Any, List, Tuple, Union
 import httpx
 import jsonschema
 from core.errors import AppError
+
+MAX_RATE_LIMIT_WAIT_SECONDS = 10.0
+DEFAULT_LLM_BASE_URL = "https://api.groq.com/openai/v1"
+DEFAULT_CLOUD_MODEL = "openai/gpt-oss-120b"
 
 
 def get_ollama_base_url() -> str:
@@ -115,6 +121,153 @@ def _deterministic_clinical_fallback(
     return "Doctor daily briefing generated strictly from scheduled appointments and recorded follow-ups."
 
 
+def _get_cloud_llm_config() -> Optional[Tuple[str, str, str]]:
+    """Return (api_key, base_url, model_name) when LLM_API_KEY is configured."""
+    api_key = os.getenv("LLM_API_KEY", "").strip()
+    if not api_key:
+        return None
+    base_url = (os.getenv("LLM_BASE_URL", "").strip() or DEFAULT_LLM_BASE_URL).rstrip("/")
+    model_name = os.getenv("MODEL_NAME", "").strip() or DEFAULT_CLOUD_MODEL
+    return api_key, base_url, model_name
+
+
+def _strip_json_fences(content: str) -> str:
+    stripped = content.strip()
+    match = re.match(r"^```(?:json)?\s*\n?(.*?)\n?```$", stripped, flags=re.DOTALL | re.IGNORECASE)
+    return match.group(1).strip() if match else stripped
+
+
+def _parse_and_validate_output(
+    content_str: str,
+    response_schema: Optional[Dict[str, Any]],
+) -> Union[Dict[str, Any], str]:
+    if not response_schema:
+        return content_str
+    parsed = json.loads(_strip_json_fences(content_str))
+    jsonschema.validate(instance=parsed, schema=response_schema)
+    return parsed
+
+
+def _provider_error_code(resp: httpx.Response) -> str:
+    try:
+        err = resp.json().get("error", {})
+        if isinstance(err, dict):
+            return str(err.get("code") or err.get("type") or "unknown")
+    except (ValueError, AttributeError):
+        pass
+    return "unknown"
+
+
+def _retry_after_seconds(resp: httpx.Response) -> float:
+    try:
+        return max(0.5, float(resp.headers.get("retry-after", 2)))
+    except ValueError:
+        return 2.0
+
+
+async def _post_chat_completions(
+    client: httpx.AsyncClient,
+    base_url: str,
+    api_key: str,
+    payload: Dict[str, Any],
+) -> httpx.Response:
+    waited = 0.0
+    while True:
+        resp = await client.post(
+            f"{base_url}/chat/completions",
+            headers={"Authorization": f"Bearer {api_key}"},
+            json=payload,
+        )
+        if resp.status_code != 429:
+            return resp
+        pause = _retry_after_seconds(resp)
+        if waited + pause > MAX_RATE_LIMIT_WAIT_SECONDS:
+            return resp
+        await asyncio.sleep(pause)
+        waited += pause
+
+
+async def _call_openai_compatible_llm(
+    api_key: str,
+    base_url: str,
+    model_name: str,
+    prompt_version: str,
+    system_prompt: str,
+    user_prompt: str,
+    response_schema: Optional[Dict[str, Any]],
+    temperature: float,
+    start_time: float,
+) -> Dict[str, Any]:
+    """Call an OpenAI-compatible /chat/completions endpoint (e.g. Groq) with 1 schema retry."""
+    use_json_object_fallback = False
+    max_attempts = 2
+
+    for attempt in range(max_attempts):
+        sys_msg = system_prompt
+        payload: Dict[str, Any] = {
+            "model": model_name,
+            "messages": [
+                {"role": "system", "content": sys_msg},
+                {"role": "user", "content": user_prompt},
+            ],
+            "temperature": temperature,
+        }
+        if response_schema:
+            if use_json_object_fallback:
+                payload["messages"][0]["content"] = (
+                    f"{sys_msg}\nReturn ONLY valid JSON matching this schema:\n{json.dumps(response_schema)}"
+                )
+                payload["response_format"] = {"type": "json_object"}
+            else:
+                payload["response_format"] = {
+                    "type": "json_schema",
+                    "json_schema": {"name": "answer", "schema": response_schema},
+                }
+
+        try:
+            async with httpx.AsyncClient(timeout=45.0) as client:
+                resp = await _post_chat_completions(client, base_url, api_key, payload)
+        except httpx.TimeoutException as exc:
+            raise AppError(504, "TIMEOUT", "AI service timed out") from exc
+        except httpx.RequestError as exc:
+            raise AppError(503, "AI_UNAVAILABLE", "AI service is down or unreachable") from exc
+
+        if resp.status_code == 400 and response_schema and attempt < max_attempts - 1:
+            err_code = _provider_error_code(resp)
+            if err_code == "json_validate_failed":
+                continue
+            if not use_json_object_fallback:
+                use_json_object_fallback = True
+                continue
+
+        if resp.status_code != 200:
+            raise AppError(
+                503,
+                "AI_UNAVAILABLE",
+                f"LLM provider returned HTTP {resp.status_code} ({_provider_error_code(resp)})",
+            )
+
+        try:
+            content_str = resp.json()["choices"][0]["message"]["content"] or ""
+            output = _parse_and_validate_output(content_str, response_schema)
+            latency_ms = max(1, int((time.perf_counter() - start_time) * 1000))
+            return {
+                "output": output,
+                "model": model_name,
+                "prompt_version": prompt_version,
+                "latency_ms": latency_ms,
+            }
+        except (ValueError, KeyError, IndexError, TypeError, jsonschema.ValidationError) as exc:
+            if attempt == max_attempts - 1:
+                raise AppError(
+                    502,
+                    "AI_INVALID_OUTPUT",
+                    "AI output did not match the required JSON schema after retry",
+                ) from exc
+
+    raise AppError(502, "AI_INVALID_OUTPUT", "AI output did not match the required JSON schema after retry")
+
+
 async def generate_llm_completion(
     workflow_id: str,
     prompt_version: str,
@@ -124,8 +277,9 @@ async def generate_llm_completion(
     temperature: float = 0.2,
 ) -> Dict[str, Any]:
     """
-    Contract S2: Calls Ollama (or deterministic local engine in test mode),
-    validates JSON schema with 1 automatic retry on bad shape, and returns
+    Contract S2: Calls OpenAI-compatible cloud LLM (when LLM_API_KEY is set),
+    Ollama, or deterministic local engine in test mode, validates JSON schema
+    with 1 automatic retry on bad shape, and returns
     {output, model, prompt_version, latency_ms}.
     """
     if not workflow_id or not prompt_version or not system_prompt or not user_prompt:
@@ -142,9 +296,26 @@ async def generate_llm_completion(
     if forced_mode == "502":
         raise AppError(502, "AI_INVALID_OUTPUT", "AI answer did not match the required format after retry")
 
-    ai_mode = os.getenv("MEDASSIST_AI_MODE", "auto")
+    ai_mode = os.getenv("MEDASSIST_AI_MODE", "auto").strip().lower()
     model_name = get_llm_model_name()
     start_time = time.perf_counter()
+
+    # Use configured OpenAI-compatible cloud LLM (e.g. Groq) unless forced to local/ollama
+    if ai_mode not in ("local", "ollama"):
+        cloud_cfg = _get_cloud_llm_config()
+        if cloud_cfg is not None:
+            api_key, base_url, cloud_model = cloud_cfg
+            return await _call_openai_compatible_llm(
+                api_key=api_key,
+                base_url=base_url,
+                model_name=cloud_model,
+                prompt_version=prompt_version,
+                system_prompt=system_prompt,
+                user_prompt=user_prompt,
+                response_schema=response_schema,
+                temperature=temperature,
+                start_time=start_time,
+            )
 
     # Try calling live Ollama first if mode is 'ollama' or 'auto'
     if ai_mode in ("ollama", "auto"):
@@ -180,21 +351,11 @@ async def generate_llm_completion(
                 break
 
             content_str = resp.json().get("message", {}).get("content", "")
-            if not response_schema:
-                latency_ms = max(1, int((time.perf_counter() - start_time) * 1000))
-                return {
-                    "output": content_str,
-                    "model": model_name,
-                    "prompt_version": prompt_version,
-                    "latency_ms": latency_ms,
-                }
-
             try:
-                parsed = json.loads(content_str)
-                jsonschema.validate(instance=parsed, schema=response_schema)
+                output = _parse_and_validate_output(content_str, response_schema)
                 latency_ms = max(1, int((time.perf_counter() - start_time) * 1000))
                 return {
-                    "output": parsed,
+                    "output": output,
                     "model": model_name,
                     "prompt_version": prompt_version,
                     "latency_ms": latency_ms,
