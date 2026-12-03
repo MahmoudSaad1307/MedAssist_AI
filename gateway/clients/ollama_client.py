@@ -1,5 +1,6 @@
 import asyncio
 import json
+import logging
 import os
 import re
 import time
@@ -8,9 +9,16 @@ import httpx
 import jsonschema
 from core.errors import AppError
 
+logger = logging.getLogger("medassist.llm")
+
 MAX_RATE_LIMIT_WAIT_SECONDS = 10.0
 DEFAULT_LLM_BASE_URL = "https://api.groq.com/openai/v1"
 DEFAULT_CLOUD_MODEL = "openai/gpt-oss-120b"
+
+
+def _log_llm(message: str) -> None:
+    logger.warning(message)
+    print(f"[llm] {message}", flush=True)
 
 
 def get_ollama_base_url() -> str:
@@ -165,10 +173,23 @@ def _retry_after_seconds(resp: httpx.Response) -> float:
         return 2.0
 
 
+def _format_provider_error(status_code: int, err_code: str, model_name: str, base_url: str) -> str:
+    if status_code in (401, 403):
+        return f"Cloud LLM authentication failed (HTTP {status_code}, {err_code}); check LLM_API_KEY"
+    if status_code == 404:
+        return f"Cloud LLM model '{model_name}' not found at {base_url} (HTTP 404, {err_code}); check MODEL_NAME"
+    if status_code == 429:
+        return f"Cloud LLM rate limit exceeded (HTTP 429, {err_code}); retry-after wait exceeded"
+    if status_code == 400:
+        return f"Cloud LLM rejected request (HTTP 400, {err_code}) for model '{model_name}'; check MODEL_NAME or schema support"
+    return f"Cloud LLM returned HTTP {status_code} ({err_code}) for model '{model_name}'"
+
+
 async def _post_chat_completions(
     client: httpx.AsyncClient,
     base_url: str,
     api_key: str,
+    model_name: str,
     payload: Dict[str, Any],
 ) -> httpx.Response:
     waited = 0.0
@@ -182,12 +203,15 @@ async def _post_chat_completions(
             return resp
         pause = _retry_after_seconds(resp)
         if waited + pause > MAX_RATE_LIMIT_WAIT_SECONDS:
+            _log_llm(f"Cloud LLM 429 rate limit for model={model_name}; retry-after={pause}s exceeds cap")
             return resp
+        _log_llm(f"Cloud LLM 429 rate limit for model={model_name}; sleeping {pause}s")
         await asyncio.sleep(pause)
         waited += pause
 
 
 async def _call_openai_compatible_llm(
+    workflow_id: str,
     api_key: str,
     base_url: str,
     model_name: str,
@@ -226,14 +250,24 @@ async def _call_openai_compatible_llm(
 
         try:
             async with httpx.AsyncClient(timeout=45.0) as client:
-                resp = await _post_chat_completions(client, base_url, api_key, payload)
+                resp = await _post_chat_completions(client, base_url, api_key, model_name, payload)
         except httpx.TimeoutException as exc:
-            raise AppError(504, "TIMEOUT", "AI service timed out") from exc
+            _log_llm(f"workflow={workflow_id} cloud timeout model={model_name} base_url={base_url}")
+            raise AppError(504, "TIMEOUT", f"Cloud LLM request to {base_url} timed out") from exc
         except httpx.RequestError as exc:
-            raise AppError(503, "AI_UNAVAILABLE", "AI service is down or unreachable") from exc
+            _log_llm(f"workflow={workflow_id} cloud request error ({type(exc).__name__}) base_url={base_url}")
+            raise AppError(
+                503,
+                "AI_UNAVAILABLE",
+                f"Cloud LLM endpoint {base_url} is unreachable ({type(exc).__name__})",
+            ) from exc
 
         if resp.status_code == 400 and response_schema and attempt < max_attempts - 1:
             err_code = _provider_error_code(resp)
+            _log_llm(
+                f"workflow={workflow_id} cloud HTTP 400 ({err_code}) on attempt {attempt + 1} "
+                f"model={model_name}; retrying with json_object fallback"
+            )
             if err_code == "json_validate_failed":
                 continue
             if not use_json_object_fallback:
@@ -241,11 +275,10 @@ async def _call_openai_compatible_llm(
                 continue
 
         if resp.status_code != 200:
-            raise AppError(
-                503,
-                "AI_UNAVAILABLE",
-                f"LLM provider returned HTTP {resp.status_code} ({_provider_error_code(resp)})",
-            )
+            err_code = _provider_error_code(resp)
+            msg = _format_provider_error(resp.status_code, err_code, model_name, base_url)
+            _log_llm(f"workflow={workflow_id} {msg}")
+            raise AppError(503, "AI_UNAVAILABLE", msg)
 
         try:
             content_str = resp.json()["choices"][0]["message"]["content"] or ""
@@ -258,14 +291,18 @@ async def _call_openai_compatible_llm(
                 "latency_ms": latency_ms,
             }
         except (ValueError, KeyError, IndexError, TypeError, jsonschema.ValidationError) as exc:
+            _log_llm(
+                f"workflow={workflow_id} cloud schema/JSON error ({type(exc).__name__}) "
+                f"attempt={attempt + 1} model={model_name}"
+            )
             if attempt == max_attempts - 1:
                 raise AppError(
                     502,
                     "AI_INVALID_OUTPUT",
-                    "AI output did not match the required JSON schema after retry",
+                    f"AI output from '{model_name}' did not match the required JSON schema after retry",
                 ) from exc
 
-    raise AppError(502, "AI_INVALID_OUTPUT", "AI output did not match the required JSON schema after retry")
+    raise AppError(502, "AI_INVALID_OUTPUT", f"AI output from '{model_name}' did not match the required JSON schema after retry")
 
 
 async def generate_llm_completion(
@@ -306,6 +343,7 @@ async def generate_llm_completion(
         if cloud_cfg is not None:
             api_key, base_url, cloud_model = cloud_cfg
             return await _call_openai_compatible_llm(
+                workflow_id=workflow_id,
                 api_key=api_key,
                 base_url=base_url,
                 model_name=cloud_model,
@@ -316,6 +354,8 @@ async def generate_llm_completion(
                 temperature=temperature,
                 start_time=start_time,
             )
+        if ai_mode != "local":
+            _log_llm(f"workflow={workflow_id} LLM_API_KEY not set (ai_mode={ai_mode}); trying Ollama/local fallback")
 
     # Try calling live Ollama first if mode is 'ollama' or 'auto'
     if ai_mode in ("ollama", "auto"):
@@ -337,15 +377,22 @@ async def generate_llm_completion(
                 async with httpx.AsyncClient(timeout=45.0) as client:
                     resp = await client.post(f"{get_ollama_base_url()}/api/chat", json=payload)
             except httpx.TimeoutException as exc:
+                _log_llm(f"workflow={workflow_id} Ollama timeout url={get_ollama_base_url()}")
                 if ai_mode == "ollama":
-                    raise AppError(504, "TIMEOUT", "AI service timed out") from exc
+                    raise AppError(504, "TIMEOUT", f"Ollama at {get_ollama_base_url()} timed out") from exc
                 break
             except httpx.RequestError as exc:
+                _log_llm(f"workflow={workflow_id} Ollama unreachable ({type(exc).__name__}) url={get_ollama_base_url()}")
                 if ai_mode == "ollama":
-                    raise AppError(503, "AI_UNAVAILABLE", "AI service is down or unreachable") from exc
+                    raise AppError(
+                        503,
+                        "AI_UNAVAILABLE",
+                        f"Ollama at {get_ollama_base_url()} is unreachable (MEDASSIST_AI_MODE=ollama)",
+                    ) from exc
                 break
 
             if resp.status_code != 200:
+                _log_llm(f"workflow={workflow_id} Ollama HTTP {resp.status_code} url={get_ollama_base_url()}")
                 if ai_mode == "ollama":
                     raise AppError(503, "AI_UNAVAILABLE", f"Ollama returned HTTP {resp.status_code}")
                 break

@@ -23,6 +23,16 @@ http = httpx.Client(
 )
 
 
+def _gateway_error_detail(response: httpx.Response) -> str:
+    try:
+        body = response.json()
+        code = body.get("code") or ""
+        error = body.get("error") or ""
+        return f"{code}: {error}".strip(": ") or f"HTTP {response.status_code}"
+    except ValueError:
+        return f"HTTP {response.status_code}"
+
+
 def llm(
     workflow_id: str,
     prompt_version: str,
@@ -46,17 +56,27 @@ def llm(
     for attempt in (1, 2):  # if the AI is down, try once more (Definition of Done: "one retry")
         try:
             response = http.post("/api/llm", json=request)
-        except httpx.TransportError:  # could not connect, or it timed out
-            log.warning("AI call to %s failed to connect (attempt %s)", workflow_id, attempt)
+        except httpx.TransportError as exc:  # could not connect, or it timed out
+            log.warning("AI call to %s failed to connect (attempt %s: %s)", workflow_id, attempt, type(exc).__name__)
             continue
         if response.status_code == 200:
             return response.json()["output"]
         if response.status_code == 502:  # the gateway already retried once, so we stop here
             raise AppError(502, "AI_INVALID_OUTPUT", "AI answer was not valid")
         if response.status_code not in (503, 504):
-            log.error("Gateway refused the AI call for %s with status %s", workflow_id, response.status_code)
+            log.error(
+                "Gateway refused the AI call for %s with status %s (%s)",
+                workflow_id,
+                response.status_code,
+                _gateway_error_detail(response),
+            )
             raise AppError(500, "INTERNAL_ERROR", "Unexpected failure")
-        log.warning("AI is unavailable for %s (attempt %s)", workflow_id, attempt)
+        log.warning(
+            "AI is unavailable for %s (attempt %s: %s)",
+            workflow_id,
+            attempt,
+            _gateway_error_detail(response),
+        )
     raise AppError(503, "AI_UNAVAILABLE", "AI service is unavailable")
 
 

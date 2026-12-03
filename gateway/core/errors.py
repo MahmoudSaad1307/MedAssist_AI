@@ -30,6 +30,8 @@ class AppError(Exception):
 def register_exception_handlers(app: FastAPI) -> None:
     @app.exception_handler(AppError)
     async def app_error_handler(request: Request, exc: AppError):
+        if exc.status_code >= 500:
+            print(f"[gateway] {request.method} {request.url.path} -> {exc.status_code} {exc.code}: {exc.error}", flush=True)
         return JSONResponse(status_code=exc.status_code, content=exc.to_dict())
 
     @app.exception_handler(RequestValidationError)

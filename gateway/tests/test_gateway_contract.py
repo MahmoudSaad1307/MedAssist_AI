@@ -369,3 +369,59 @@ def test_s2_cloud_llm_retries_with_json_object_and_returns_502_on_invalid_schema
     assert res.json()["code"] == "AI_INVALID_OUTPUT"
 
 
+def test_s2_cloud_llm_returns_meaningful_503_errors_for_model_and_auth_failures(monkeypatch):
+    import httpx
+
+    real_async_client = httpx.AsyncClient
+    monkeypatch.setenv("MEDASSIST_AI_MODE", "auto")
+    monkeypatch.setenv("LLM_API_KEY", "gsk_test_secret")
+    monkeypatch.setenv("LLM_BASE_URL", "https://api.groq.com/openai/v1")
+
+    monkeypatch.setenv("MODEL_NAME", "nonexistent/model")
+    monkeypatch.setattr(
+        httpx,
+        "AsyncClient",
+        lambda **kwargs: real_async_client(
+            transport=httpx.MockTransport(lambda req: httpx.Response(404, json={"error": {"code": "model_not_found"}})),
+            **kwargs,
+        ),
+    )
+    res_404 = client.post(
+        "/api/llm",
+        headers=AUTH_HEADERS,
+        json={
+            "workflow_id": "appointments-parse-intent",
+            "prompt_version": "intent_v6",
+            "system_prompt": "Parse.",
+            "user_prompt": "tomorrow",
+        },
+    )
+    assert res_404.status_code == 503
+    assert res_404.json()["code"] == "AI_UNAVAILABLE"
+    assert "nonexistent/model" in res_404.json()["error"]
+    assert "check MODEL_NAME" in res_404.json()["error"]
+
+    monkeypatch.setenv("MODEL_NAME", "openai/gpt-oss-120b")
+    monkeypatch.setattr(
+        httpx,
+        "AsyncClient",
+        lambda **kwargs: real_async_client(
+            transport=httpx.MockTransport(lambda req: httpx.Response(401, json={"error": {"code": "invalid_api_key"}})),
+            **kwargs,
+        ),
+    )
+    res_401 = client.post(
+        "/api/llm",
+        headers=AUTH_HEADERS,
+        json={
+            "workflow_id": "appointments-parse-intent",
+            "prompt_version": "intent_v6",
+            "system_prompt": "Parse.",
+            "user_prompt": "tomorrow",
+        },
+    )
+    assert res_401.status_code == 503
+    assert "check LLM_API_KEY" in res_401.json()["error"]
+
+
+
