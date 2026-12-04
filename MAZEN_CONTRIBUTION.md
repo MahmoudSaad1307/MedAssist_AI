@@ -36,7 +36,7 @@ Everything works in Arabic and English, right to left and left to right, in ligh
 
 | Page | Address | What it offers | Endpoints |
 |---|---|---|---|
-| Book Appointment | `/appointments/book` | request by text or voice, a short chat for missing details, best free times, all free times, booking with an optional reason | M1, M2, M3 |
+| Book Appointment | `/appointments/book` | request by text or voice, a short chat for missing details, best free times, all free times, booking | M1, M2, M3 |
 | My Appointments | `/appointments` | tabs, cancel, reschedule through the booking chat, the 24-hour reminder line | M4, M5, M6 |
 | Reminders Center | `/reminders` | the settings in use; Active, Upcoming and History tabs; Taken, Snooze, Confirm, Dismiss and Answer the check-in; lock-screen preview; a one-tap switch to the website's language; refreshes every 30 seconds | M7, M8, M9, M10 |
 | Reminder Preferences | `/reminders/preferences` | format with a live preview and 1–6 times; reminders follow the website's language | M7, M8 |
@@ -50,7 +50,7 @@ Everything works in Arabic and English, right to left and left to right, in ligh
 - **Flags don't depend on the AI.** A fixed rule flags "worse", "the same" and warning-sign words in English and Arabic, even when the AI is down. The AI may add a flag, never remove one.
 - **AI output is a draft.** Summaries say "AI draft, needs your review" until a doctor approves them. Patients never see flags or summaries.
 - **Lock-screen text is always generic.** Medicines and visit details appear only inside the app.
-- **Private text stays private.** The reason for a visit is stored but never logged. Logs carry ids only, never health details.
+- **Private text stays private.** Logs carry ids only, never health details. The booking page doesn't ask for a visit reason, since no doctor page would show it; M3's optional `reason_text` is still accepted, stored and never logged.
 - **Synthetic data only.** Keys live in a git-ignored `.env`.
 
 ## 5. Deliverables in the repository
@@ -65,7 +65,7 @@ Everything works in Arabic and English, right to left and left to right, in ligh
 | `mazen/postman/` | Collection for the team's shared Postman workspace |
 | `mazen/scripts/end_visit.py` | Demo helper: ends one visit now, so its check-in and reminder appear within a minute |
 | `mazen/docs/endpoints.md` | Handover notes for every endpoint, with real sample requests and responses |
-| `mazen/docs/manual-test-plan.pdf` | 112 hand tests for the website, in English and Arabic |
+| `mazen/docs/manual-test-plan.pdf` | 109 hand tests for the website, in English and Arabic |
 | `mazen/docs/reminders-issues-for-mahmoud.pdf` | Items for Mahmoud, and the changes made in his shared files, for his review |
 | `mazen/README.md` | How to run, test and connect the service, the AI settings, known limits and the open questions for the team |
 | `src/features/appointments/`, `reminders/`, `followups/` | The website pages above, with their API clients, models, mock data and tests |
@@ -80,7 +80,7 @@ uv run pytest            # 247 tests
 uvx ruff check .
 
 # The website
-npm test                 # 198 tests; 159 of them (21 files) cover these pages and the shared parts changed for them
+npm test                 # 207 tests; 168 of them (21 files) cover these pages and the shared parts changed for them
 npx tsc --noEmit -p .
 npm run lint
 npx playwright test      # 8 browser tests: smoke flows and accessibility scans
@@ -130,7 +130,6 @@ The whole scenario runs end to end, both through the stand-in gateway and throug
 - **Mahmoud:**
   - Deploy the service in the cloud (a Render web service from `mazen/Dockerfile`, on Neon's direct connection string, without `-pooler`, with `DATABASE_SCHEMA=mazen` and `TEAM_SCHEMA=public`). Then set `MAZEN_SERVICE_URL` and `MAZEN_SERVICE_KEY` on the gateway. M1–M13 are already `real` on `main` (commit `67311bd`), so until the service is deployed the live site's appointment, reminder and check-in pages show errors. The steps are under "With the team's gateway" in `mazen/README.md`.
   - Check the wording of contract 0.3.
-  - Show the patient's visit reason in the Daily Briefing (`agenda_items[].reason`, from `appointments.reason_text`).
   - Decide whether a new preference should change reminders not sent yet.
 - **Karim:**
   - Connect the real approval gate to M13's approval status (today through the service's `/followups-approval`).
