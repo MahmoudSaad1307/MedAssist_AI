@@ -8,10 +8,14 @@ import type {
   KnowledgeDocument,
   DeleteDocumentResponse,
   ReingestDocumentResponse,
+  UploadKnowledgeFileResponse,
+  KnowledgeAnswerResponse,
 } from '../models/knowledge';
 
 export interface KnowledgeApi {
   searchKnowledge(req: KnowledgeSearchRequest): Promise<KnowledgeSearchResponse>;
+  answerKnowledge(req: KnowledgeSearchRequest): Promise<KnowledgeAnswerResponse>;
+  uploadFile(file: File): Promise<UploadKnowledgeFileResponse>;
   createDocument(req: CreateDocumentRequest): Promise<CreateDocumentResponse>;
   listDocuments(req: ListDocumentsRequest): Promise<ListDocumentsResponse>;
   getDocument(documentId: string): Promise<KnowledgeDocument>;

@@ -1,0 +1,49 @@
+{
+  "_note": "Small verified evaluation set for scripts/evaluate_knowledge.py aligned with WHO Hypertension (2021, ISBN 978-92-4-003398-6) and WHO Classification of Diabetes Mellitus (2019, ISBN 978-92-4-151570-2).",
+  "answerable": [
+    {
+      "query": "At what blood pressure should drug treatment for hypertension be started?",
+      "language": "en",
+      "expect_title_contains": "hypertension"
+    },
+    {
+      "query": "Which drug classes are recommended as first-line treatment for hypertension?",
+      "language": "en",
+      "expect_title_contains": "hypertension"
+    },
+    {
+      "query": "How does WHO classify the types of diabetes?",
+      "language": "en",
+      "expect_title_contains": "classification of diabetes"
+    },
+    {
+      "query": "متى يبدأ العلاج الدوائي لارتفاع ضغط الدم؟",
+      "language": "ar",
+      "expect_title_contains": "hypertension"
+    }
+  ],
+  "must_decline": [
+    {
+      "query": "Best pizza restaurant in Cairo",
+      "language": "en"
+    },
+    {
+      "query": "كيف أغير زيت السيارة؟",
+      "language": "ar"
+    }
+  ],
+  "medical_unsupported": [
+    {
+      "query": "Which chemotherapy regimen is used for breast cancer?",
+      "language": "en"
+    },
+    {
+      "query": "ما هي جرعة الباراسيتامول للأطفال؟",
+      "language": "ar"
+    }
+  ],
+  "education_topics": [
+    "hypertension",
+    "diabetes"
+  ]
+}

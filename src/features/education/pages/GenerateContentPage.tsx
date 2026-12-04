@@ -2,6 +2,7 @@ import React, { useState } from 'react';
 import { Link, Navigate } from 'react-router-dom';
 import { Sparkles, CheckCircle2, ArrowRight } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
+import { useAuthStore } from '@/core/auth/auth.store';
 import { useDevStore } from '@/dev/dev-store';
 import ScrollAnimation from '@/shared/ui/ScrollAnimation';
 import GenerateForm from '../components/GenerateForm';
@@ -10,7 +11,9 @@ import type { GeneratedContentItem } from '../models/education';
 const GenerateContentPage: React.FC = () => {
   const { i18n } = useTranslation('common');
   const isAr = i18n.language === 'ar';
-  const { role } = useDevStore();
+  const { user } = useAuthStore();
+  const { role: devRole } = useDevStore();
+  const role = user?.role ?? devRole;
   const [generatedItems, setGeneratedItems] = useState<GeneratedContentItem[] | null>(null);
 
   // Guard: only doctor/admin
@@ -18,7 +21,7 @@ const GenerateContentPage: React.FC = () => {
     return <Navigate to="/education" replace />;
   }
 
-  const reviewerId = role === 'doctor' ? 'doc_003' : 'admin_001';
+  const reviewerId = user?.doctor_id || user?.user_id || (role === 'doctor' ? 'doc_003' : 'admin_001');
 
   const handleSuccess = (items: GeneratedContentItem[]) => {
     setGeneratedItems(items);

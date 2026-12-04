@@ -16,6 +16,18 @@ export function useKnowledgeSearch(req: KnowledgeSearchRequest, enabled = false)
   });
 }
 
+export function useKnowledgeAnswer() {
+  return useMutation({
+    mutationFn: (req: KnowledgeSearchRequest) => knowledgeApi.answerKnowledge(req),
+  });
+}
+
+export function useUploadKnowledgeFile() {
+  return useMutation({
+    mutationFn: (file: File) => knowledgeApi.uploadFile(file),
+  });
+}
+
 export function useDocuments(params: ListDocumentsRequest) {
   return useQuery({
     queryKey: knowledgeKeys.documentList(params),

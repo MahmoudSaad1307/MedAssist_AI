@@ -9,12 +9,24 @@ import type {
   KnowledgeDocument,
   DeleteDocumentResponse,
   ReingestDocumentResponse,
+  UploadKnowledgeFileResponse,
+  KnowledgeAnswerResponse,
 } from '../models/knowledge';
 import { apiClient } from '@/core/api/api-client';
 
 export class KnowledgeHttpApi implements KnowledgeApi {
   async searchKnowledge(req: KnowledgeSearchRequest): Promise<KnowledgeSearchResponse> {
-    return apiClient.post<KnowledgeSearchResponse>('/api/knowledge/search', req);
+    return apiClient.post<KnowledgeSearchResponse>('/api/knowledge/search', req, { timeoutMs: 30000 });
+  }
+
+  async answerKnowledge(req: KnowledgeSearchRequest): Promise<KnowledgeAnswerResponse> {
+    return apiClient.post<KnowledgeAnswerResponse>('/api/knowledge/answer', req, { timeoutMs: 60000 });
+  }
+
+  async uploadFile(file: File): Promise<UploadKnowledgeFileResponse> {
+    const formData = new FormData();
+    formData.append('file', file);
+    return apiClient.post<UploadKnowledgeFileResponse>('/api/files/upload', formData, { timeoutMs: 60000 });
   }
 
   async createDocument(req: CreateDocumentRequest): Promise<CreateDocumentResponse> {

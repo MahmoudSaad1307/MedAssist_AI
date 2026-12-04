@@ -1,5 +1,5 @@
 import React, { useState } from 'react';
-import { FileText, BookOpen } from 'lucide-react';
+import { FileText, BookOpen, ShieldAlert } from 'lucide-react';
 import type { PendingReviewItem } from '../models/education';
 
 interface ReviewPanelProps {
@@ -30,8 +30,8 @@ const ReviewPanel: React.FC<ReviewPanelProps> = ({
 
   return (
     <div className="rounded-xl border border-[var(--border-default)] bg-[var(--surface-card)] overflow-hidden">
-      {/* AI draft label — always visible */}
-      <div className="flex items-center gap-2 border-b border-amber-200 bg-amber-50 px-4 py-2.5 dark:border-amber-800/40 dark:bg-amber-900/20">
+          {/* AI draft label — always visible */}
+      <div className="flex flex-wrap items-center gap-2 border-b border-amber-200 bg-amber-50 px-4 py-2.5 dark:border-amber-800/40 dark:bg-amber-900/20">
         <span className="inline-flex items-center gap-1.5 rounded-full bg-amber-100 px-2.5 py-0.5 text-xs font-semibold text-amber-700 dark:bg-amber-900/40 dark:text-amber-300">
           <span className="h-1.5 w-1.5 rounded-full bg-amber-500" aria-hidden="true" />
           AI Draft — Needs Your Review
@@ -40,6 +40,23 @@ const ReviewPanel: React.FC<ReviewPanelProps> = ({
           Verify against the source passages before approving.
         </span>
       </div>
+
+      {/* Safety screen flags (blocking / review) */}
+      {item.safety_flags && item.safety_flags.length > 0 && (
+        <div className="border-b border-red-200 bg-red-50/70 px-4 py-3 space-y-1.5 dark:border-red-800/40 dark:bg-red-900/20">
+          <p className="text-xs font-semibold text-red-700 dark:text-red-300 flex items-center gap-1.5">
+            <ShieldAlert className="h-4 w-4" aria-hidden="true" />
+            Safety Screen Findings ({item.safety_flags.length})
+          </p>
+          <ul className="space-y-1 text-xs text-red-700 dark:text-red-300">
+            {item.safety_flags.map((flag, i) => (
+              <li key={`${flag.type}-${i}`}>
+                <span className="font-mono uppercase font-semibold">[{flag.severity}:{flag.type}]</span> {flag.text}
+              </li>
+            ))}
+          </ul>
+        </div>
+      )}
 
       {/* Mobile tabs */}
       <div className="flex border-b border-[var(--border-default)] lg:hidden">

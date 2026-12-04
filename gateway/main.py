@@ -27,7 +27,7 @@ from core.ownership import require_own_doctor, require_own_patient
 from clients.n8n_client import forward_to_n8n
 from core.security import api_key_middleware
 from core.time import CAIRO_TZ
-from routes import audit, approvals, auth, briefing, clinical, doctors, documents, embed, llm, patients, search, transcribe, tts
+from routes import audit, approvals, auth, briefing, clinical, doctors, documents, education, embed, knowledge, llm, patients, search, transcribe, tts
 
 
 async def _daily_briefing_scheduler_loop():
@@ -106,6 +106,10 @@ app.include_router(doctors.router)
 app.include_router(search.router)
 app.include_router(clinical.router)
 app.include_router(documents.router)
+
+# Register Medical Knowledge (N1–N6, X1) & Patient Education (N7–N10, X2)
+app.include_router(knowledge.router)
+app.include_router(education.router)
 
 
 # ── Mazen's Endpoints Proxy (M1–M13) ──
@@ -214,54 +218,3 @@ async def m13_doctor_followups(
         "followups-doctor-list",
         {"doctor_id": doctor_id, "status": status, "flagged_only": flagged_only, "limit": limit},
     )
-
-
-# ── Nourhan's Endpoints Proxy (N1–N10) ──
-@app.post("/api/knowledge/search")
-async def n1_knowledge_search(request: Request):
-    return await forward_to_n8n("knowledge-search", await request.json())
-
-
-@app.post("/api/knowledge/documents")
-async def n2_knowledge_doc_create(request: Request):
-    return await forward_to_n8n("knowledge-documents-create", await request.json())
-
-
-@app.get("/api/knowledge/documents")
-async def n3_knowledge_doc_list(status: str | None = None, topic: str | None = None, limit: int = 50):
-    return await forward_to_n8n("knowledge-documents-list", {"status": status, "topic": topic, "limit": limit})
-
-
-@app.get("/api/knowledge/documents/{document_id}")
-async def n4_knowledge_doc_get(document_id: str):
-    return await forward_to_n8n("knowledge-documents-get", {"document_id": document_id})
-
-
-@app.delete("/api/knowledge/documents/{document_id}")
-async def n5_knowledge_doc_delete(document_id: str):
-    return await forward_to_n8n("knowledge-documents-delete", {"document_id": document_id})
-
-
-@app.post("/api/knowledge/documents/{document_id}/reingest")
-async def n6_knowledge_doc_reingest(document_id: str):
-    return await forward_to_n8n("knowledge-documents-reingest", {"document_id": document_id})
-
-
-@app.get("/api/education")
-async def n7_education_list(audience: str = "patient", topic: str | None = None, language: str | None = None):
-    return await forward_to_n8n("education-list", {"audience": audience, "topic": topic, "language": language})
-
-
-@app.get("/api/education/pending")
-async def n10_education_pending(language: str | None = None, limit: int = 50):
-    return await forward_to_n8n("education-pending-list", {"language": language, "limit": limit})
-
-
-@app.get("/api/education/{content_id}")
-async def n8_education_get(content_id: str, audience: str = "patient"):
-    return await forward_to_n8n("education-get", {"content_id": content_id, "audience": audience})
-
-
-@app.post("/api/education/generate")
-async def n9_education_generate(request: Request):
-    return await forward_to_n8n("education-generate", await request.json())

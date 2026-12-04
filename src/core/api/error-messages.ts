@@ -39,6 +39,7 @@ export const CONTRACT_ERROR_FALLBACKS: Record<string, string> = {
   FILE_NOT_FOUND: 'The uploaded file could not be accessed from the gateway.',
   DOCUMENT_NOT_FOUND: 'The guideline document was not found.',
   DOCUMENT_IN_USE: 'This guideline cannot be deleted because published educational materials cite it.',
+  DUPLICATE_DOCUMENT: 'This exact document file has already been uploaded to the knowledge base.',
 
   // Education (N7–N10)
   CONTENT_NOT_FOUND: 'The educational article could not be found.',
