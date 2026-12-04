@@ -91,7 +91,7 @@ describe('Whose data the patient pages use', () => {
     await waitFor(() => expect(list).toHaveBeenCalledWith(expect.objectContaining({ patient_id: 'pat_007' })));
   });
 
-  it('booking books for the signed-in patient', async () => {
+  it('booking books for the signed-in patient, without asking for a visit reason', async () => {
     useAuthStore.setState({ user: PATIENT });
     const create = vi.spyOn(appointmentsApi, 'createAppointment').mockResolvedValue({
       appointment_id: 'apt_0100',
@@ -116,11 +116,10 @@ describe('Whose data the patient pages use', () => {
         onBackToSlots={vi.fn()}
       />
     );
+    expect(screen.queryByLabelText(/Reason for visit/)).not.toBeInTheDocument();
     fireEvent.click(screen.getByRole('button', { name: /Confirm & Book Appointment/ }));
     await waitFor(() =>
-      expect(create).toHaveBeenCalledWith(
-        expect.objectContaining({ patient_id: 'pat_007', slot_id: 'slot_20261210_0900_doc_003' })
-      )
+      expect(create).toHaveBeenCalledWith({ patient_id: 'pat_007', slot_id: 'slot_20261210_0900_doc_003' })
     );
   });
 

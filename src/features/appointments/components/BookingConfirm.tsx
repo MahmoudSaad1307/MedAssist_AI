@@ -4,9 +4,6 @@ import { useCreateAppointment } from '../api/appointments.queries';
 import { useDevStore } from '@/dev/dev-store';
 import { bookingDoctorName } from '../models/doctor-directory';
 import { Button } from '@/shared/ui/Button';
-import { Textarea } from '@/shared/ui/Textarea';
-import { VoiceInputButton } from '@/shared/ui/VoiceInputButton';
-import { appendSpokenText } from '@/shared/utils/speech-to-text';
 import { getErrorMessage } from '@/core/api/error-messages';
 import { ApiError } from '@/core/api/api-error';
 import { Calendar, Clock, User, Bell, AlertTriangle, ArrowLeft, CheckCircle2 } from 'lucide-react';
@@ -23,7 +20,6 @@ export const BookingConfirm: React.FC<BookingConfirmProps> = ({
   onSuccess,
   onBackToSlots,
 }) => {
-  const [reason, setReason] = useState('');
   const [error, setError] = useState<{ message: string; isSlotTaken: boolean } | null>(null);
   const { language } = useDevStore();
   const patientId = useCurrentPatientId();
@@ -55,10 +51,10 @@ export const BookingConfirm: React.FC<BookingConfirmProps> = ({
     setError(null);
 
     try {
+      // No visit reason: M3's reason_text is optional, and no doctor page would show it.
       const created = await createMutation.mutateAsync({
         patient_id: patientId,
         slot_id: slot.slot_id,
-        reason_text: reason.trim() || undefined,
       });
 
       onSuccess(created);
@@ -145,31 +141,6 @@ export const BookingConfirm: React.FC<BookingConfirmProps> = ({
             )}
           </span>
         </div>
-      </div>
-
-      {/* Visit reason input, typed or spoken */}
-      <div className="space-y-2">
-        <Textarea
-          label={isAr ? 'سبب الزيارة / الأعراض (اختياري)' : 'Reason for visit / symptoms (optional)'}
-          placeholder={
-            isAr
-              ? 'مثال: متابعة ضغط الدم وتجديد الروشتة'
-              : 'e.g. Follow-up blood pressure check and prescription renewal'
-          }
-          value={reason}
-          onChange={(e) => setReason(e.target.value)}
-          rows={3}
-          helperText={
-            isAr
-              ? 'التفاصيل المختصرة تساعد طبيبك على الاستعداد لزيارتك.'
-              : 'Brief details will help your doctor prepare for your visit.'
-          }
-        />
-        <VoiceInputButton
-          language={language}
-          disabled={createMutation.isPending}
-          onText={(spoken) => setReason((current) => appendSpokenText(current, spoken))}
-        />
       </div>
 
       {/* Error / Slot Taken state */}

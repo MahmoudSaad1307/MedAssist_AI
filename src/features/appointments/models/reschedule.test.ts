@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { canMoveTo, rescheduleSearch, visitDay } from './reschedule';
+import { canMoveTo, fromVisitOn, rescheduleSearch, visitDay } from './reschedule';
 import type { Appointment, ParseIntentResponse, SlotItem, TimeOfDay } from './appointment';
 
 /** Friday 4 December at 12:00 with Dr. Tarek. */
@@ -64,6 +64,38 @@ describe('rescheduleSearch: where to look for the new time', () => {
   it('nothing to search when every day asked for is before the visit', () => {
     const thursday = understood('Thu 3 Dec, morning', ['2026-12-03', '2026-12-03'], 'morning');
     expect(rescheduleSearch(thursday, VISIT)).toBeNull();
+  });
+
+  it("any day is the 7 days from the visit's day too, since M1's own start tomorrow", () => {
+    const anyDay = understood('Any day: Sat 28 Nov to Fri 4 Dec, evening', ['2026-11-28', '2026-12-04'], 'evening');
+    expect(rescheduleSearch(anyDay, VISIT)).toMatchObject({ date_from: '2026-12-04', date_to: '2026-12-10' });
+  });
+});
+
+describe('fromVisitOn: what the conversation may take when moving a visit', () => {
+  it('refuses days before the visit, and an exact time on its day no later than the visit', () => {
+    expect(fromVisitOn(understood('Thu 3 Dec, morning', ['2026-12-03', '2026-12-03'], 'morning'), VISIT)).toBe('before');
+    expect(fromVisitOn(understood('Fri 4 Dec at 11:00', ['2026-12-04', '2026-12-04'], 'morning'), VISIT)).toBe('before');
+    expect(fromVisitOn(understood('Fri 4 Dec at 12:00', ['2026-12-04', '2026-12-04'], 'afternoon'), VISIT)).toBe('before');
+  });
+
+  it('keeps later days and later times on its day as they are', () => {
+    const later = understood('Fri 4 Dec at 15:00', ['2026-12-04', '2026-12-04'], 'afternoon');
+    expect(fromVisitOn(later, VISIT)).toBe(later);
+    const sameDay = understood('Fri 4 Dec, any time', ['2026-12-04', '2026-12-04']);
+    expect(fromVisitOn(sameDay, VISIT)).toBe(sameDay);
+  });
+
+  it("starts days that reach past the visit at its day, so only those are said back", () => {
+    const week = understood('Thu 3 Dec to Wed 9 Dec, any time', ['2026-12-03', '2026-12-09']);
+    expect(fromVisitOn(week, VISIT)).toMatchObject({ intent: { date_from: '2026-12-04', date_to: '2026-12-09' } });
+  });
+
+  it('never refuses the earliest free times or any day: they search from the visit', () => {
+    const earliest = understood('As soon as possible: Thu 3 Dec to Wed 9 Dec, any time', ['2026-12-03', '2026-12-09']);
+    expect(fromVisitOn(earliest, VISIT)).toBe(earliest);
+    const anyDay = understood('Any day: Sat 28 Nov to Fri 4 Dec, evening', ['2026-11-28', '2026-12-04'], 'evening');
+    expect(fromVisitOn(anyDay, VISIT)).toBe(anyDay);
   });
 });
 
