@@ -80,6 +80,13 @@ export interface PendingSourcePassage {
   source: DocumentSource;
 }
 
+/** N10 safety flag */
+export interface EducationSafetyFlag {
+  type: string;
+  severity: string;
+  text: string;
+}
+
 /** N10 list item */
 export interface PendingReviewItem {
   content_id: string;
@@ -90,6 +97,9 @@ export interface PendingReviewItem {
   caption: string | null;
   alt_text: string | null;
   audio_transcript: string;
+  image?: { url: string; alt_text: string } | null;
+  audio_url?: string | null;
+  safety_flags?: EducationSafetyFlag[];
   source_passages: PendingSourcePassage[];
   created_at: string;
 }

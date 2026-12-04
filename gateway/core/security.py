@@ -41,7 +41,8 @@ def _is_public_request(request: Request) -> bool:
         path == "/api/doctors"
         or path.startswith("/api/doctors/")
         or path == "/api/education"
-        or path.startswith("/api/education/")
+        or (path.startswith("/api/education/") and path != "/api/education/pending")
+        or path.startswith("/api/knowledge/media/")
     ):
         return True
     return False

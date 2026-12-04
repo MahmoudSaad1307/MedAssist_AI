@@ -692,7 +692,52 @@ class StoreRepository:
                             now_str,
                         ),
                     )
-                    if entity_type == "patient_summary":
+                    if entity_type == "education_content":
+                        cur.execute(
+                            "SELECT review_status FROM education_content WHERE content_id = %s FOR UPDATE",
+                            (entity_id,),
+                        )
+                        edu_row = cur.fetchone()
+                        if not edu_row:
+                            raise AppError(404, "ENTITY_NOT_FOUND", f"education_content '{entity_id}' not found")
+                        if edu_row["review_status"] != "pending":
+                            raise AppError(409, "ALREADY_REVIEWED", f"education_content '{entity_id}' has already been reviewed")
+                        if review_status == "approved":
+                            cur.execute(
+                                "SELECT 1 FROM education_sources WHERE content_id = %s LIMIT 1",
+                                (entity_id,),
+                            )
+                            if not cur.fetchone():
+                                raise AppError(400, "INVALID_INPUT", "Educational content must cite at least one source before approval")
+                        ef = edited_fields or {}
+                        cur.execute(
+                            """
+                            UPDATE education_content
+                               SET title = COALESCE(%s, title),
+                                   text = COALESCE(%s, text),
+                                   caption = COALESCE(%s, caption),
+                                   image_alt_text = COALESCE(%s, image_alt_text),
+                                   audio_transcript = COALESCE(%s, audio_transcript),
+                                   review_status = %s,
+                                   reviewed_by = %s,
+                                   reviewed_at = %s,
+                                   review_reason = %s
+                             WHERE content_id = %s
+                            """,
+                            (
+                                ef.get("title"),
+                                ef.get("text"),
+                                ef.get("caption"),
+                                ef.get("alt_text"),
+                                ef.get("audio_transcript"),
+                                review_status,
+                                reviewer_id,
+                                now_str,
+                                reason if review_status == "rejected" else None,
+                                entity_id,
+                            ),
+                        )
+                    elif entity_type == "patient_summary":
                         if edited_fields and "summary" in edited_fields:
                             cur.execute(
                                 """
@@ -726,7 +771,37 @@ class StoreRepository:
             if key in _MEM_STORE["approvals"]:
                 raise AppError(409, "ALREADY_REVIEWED", f"{entity_type} '{entity_id}' has already been reviewed")
 
-            if entity_type == "patient_summary":
+            if entity_type == "education_content":
+                from services import knowledge_service as ks
+
+                with ks._MEM_LOCK:
+                    edu_map = ks._KNOWLEDGE_MEM_STORE.get("education", {})
+                    target = edu_map.get(entity_id)
+                    if not target:
+                        raise AppError(404, "ENTITY_NOT_FOUND", f"education_content '{entity_id}' not found")
+                    if target["review_status"] != "pending":
+                        raise AppError(409, "ALREADY_REVIEWED", f"education_content '{entity_id}' has already been reviewed")
+                    if review_status == "approved":
+                        has_src = any(s.get("content_id") == entity_id for s in ks._KNOWLEDGE_MEM_STORE.get("education_sources", []))
+                        if not has_src:
+                            raise AppError(400, "INVALID_INPUT", "Educational content must cite at least one source before approval")
+                    if edited_fields:
+                        if "title" in edited_fields:
+                            target["title"] = edited_fields["title"]
+                        if "text" in edited_fields:
+                            target["text"] = edited_fields["text"]
+                        if "caption" in edited_fields:
+                            target["caption"] = edited_fields["caption"]
+                        if "alt_text" in edited_fields:
+                            target["image_alt_text"] = edited_fields["alt_text"]
+                        if "audio_transcript" in edited_fields:
+                            target["audio_transcript"] = edited_fields["audio_transcript"]
+                    target["review_status"] = review_status
+                    target["reviewed_by"] = reviewer_id
+                    target["reviewed_at"] = now_str
+                    target["review_reason"] = reason if review_status == "rejected" else None
+                    target["updated_at"] = now_str
+            elif entity_type == "patient_summary":
                 target = _MEM_STORE["summaries"].get(entity_id)
                 if not target:
                     raise AppError(404, "ENTITY_NOT_FOUND", f"Summary '{entity_id}' not found")

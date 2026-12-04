@@ -9,6 +9,8 @@ import type {
   KnowledgeDocument,
   DeleteDocumentResponse,
   ReingestDocumentResponse,
+  UploadKnowledgeFileResponse,
+  KnowledgeAnswerResponse,
 } from '../models/knowledge';
 import { knowledgeMockApi } from './knowledge.mock';
 import { knowledgeHttpApi } from './knowledge.http';
@@ -18,6 +20,18 @@ class KnowledgeService implements KnowledgeApi {
   async searchKnowledge(req: KnowledgeSearchRequest): Promise<KnowledgeSearchResponse> {
     return executeApiCall('N1', () => knowledgeMockApi.searchKnowledge(req), () =>
       knowledgeHttpApi.searchKnowledge(req)
+    );
+  }
+
+  async answerKnowledge(req: KnowledgeSearchRequest): Promise<KnowledgeAnswerResponse> {
+    return executeApiCall('N1', () => knowledgeMockApi.answerKnowledge(req), () =>
+      knowledgeHttpApi.answerKnowledge(req)
+    );
+  }
+
+  async uploadFile(file: File): Promise<UploadKnowledgeFileResponse> {
+    return executeApiCall('N2', () => knowledgeMockApi.uploadFile(file), () =>
+      knowledgeHttpApi.uploadFile(file)
     );
   }
 

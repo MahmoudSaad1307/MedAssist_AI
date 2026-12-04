@@ -2,6 +2,7 @@ import React from 'react';
 import { useParams, Link } from 'react-router-dom';
 import { ArrowLeft, BookOpen, Lock } from 'lucide-react';
 import { QueryBoundary } from '@/shared/ui/QueryBoundary';
+import { useAuthStore } from '@/core/auth/auth.store';
 import { useDevStore } from '@/dev/dev-store';
 import { useEducationContent } from '../api/education.queries';
 import ContentText from '../components/ContentText';
@@ -14,7 +15,9 @@ import type { Audience } from '../models/education';
 
 const EducationDetailPage: React.FC = () => {
   const { contentId } = useParams<{ contentId: string }>();
-  const { role, language: appLang } = useDevStore();
+  const { user } = useAuthStore();
+  const { role: devRole, language: appLang } = useDevStore();
+  const role = user?.role ?? devRole;
 
   const audience: Audience = role === 'patient' ? 'patient' : 'doctor';
 

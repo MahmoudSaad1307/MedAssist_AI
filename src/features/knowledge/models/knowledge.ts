@@ -101,3 +101,30 @@ export interface ReingestDocumentResponse {
   status: 'uploaded';
 }
 
+// File Upload
+export interface UploadKnowledgeFileResponse {
+  file_url: string;
+  original_filename: string;
+  size_bytes: number;
+}
+
+// X1 Grounded Clinician Answer
+export interface AnswerCitationItem {
+  chunk_id: string;
+  score: number;
+  source: DocumentSource;
+  text?: string;
+}
+
+export interface KnowledgeAnswerResponse {
+  query: string;
+  answerable: boolean;
+  answer: string | null;
+  message: string | null;
+  citations: AnswerCitationItem[];
+  model: string | null;
+  prompt_version: string;
+  decline_reason: 'no_passages' | 'not_in_passages' | 'ai_unavailable' | null;
+  fallback?: boolean;
+}
+
