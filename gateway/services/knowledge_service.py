@@ -64,8 +64,10 @@ def reset_knowledge_memory_store() -> None:
     with _MEM_LOCK:
         _KNOWLEDGE_MEM_STORE["kdoc_seq"] = 0
         _KNOWLEDGE_MEM_STORE["chunk_seq"] = 0
+        _KNOWLEDGE_MEM_STORE["edu_seq"] = 0
         _KNOWLEDGE_MEM_STORE["documents"] = {}
         _KNOWLEDGE_MEM_STORE["chunks"] = {}
+        _KNOWLEDGE_MEM_STORE["education"] = {}
         _KNOWLEDGE_MEM_STORE["education_sources"] = []
     clear_query_cache()
 
