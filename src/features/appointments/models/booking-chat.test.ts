@@ -5,6 +5,7 @@ import {
   MAX_ANSWER_CHARS,
   answered,
   asSoonAsPossible,
+  beforeVisitText,
   chatRequest,
   earliestAnswer,
   isNotUnderstood,
@@ -14,6 +15,7 @@ import {
   noDayGiven,
   onlyNoPreference,
   saidAnyFor,
+  timeAnswer,
   unclearText,
   understoodText,
   type FollowUp,
@@ -308,6 +310,36 @@ describe('chatRequest: the request M1 reads next', () => {
     const sent = chatRequest('Hi', answers, 'en');
     expect(sent.length).toBe(300);
     expect(sent.endsWith(`Doctor or specialty: ${'3'.repeat(MAX_ANSWER_CHARS)}`)).toBe(true);
+  });
+});
+
+describe('Moving a visit to a day before it', () => {
+  const friday = (summary: string, time: TimeOfDay) =>
+    understood(summary, time, { specialty: null }, ['2026-12-04', '2026-12-04']);
+
+  it('says the day asked for is before the visit, in both languages', () => {
+    expect(beforeVisitText(friday('Fri 4 Dec, any time', 'any'), '2026-12-05T09:30:00+02:00', 'en')).toBe(
+      'Friday 4 December is before your current visit (Saturday 5 December, 09:30), and a visit can only move to a later time.'
+    );
+    expect(beforeVisitText(friday('Fri 4 Dec at 08:00', 'morning'), '2026-12-05T09:30:00+02:00', 'ar')).toBe(
+      'الجمعة 4 ديسمبر حوالي الساعة 08:00 قبل موعدك الحالي (السبت 5 ديسمبر، 09:30)، ويمكن نقل الموعد إلى وقت لاحق فقط.'
+    );
+  });
+
+  it('keeps the time asked for, so it needn\'t be asked again', () => {
+    expect(timeAnswer(friday('Fri 4 Dec, evening', 'evening'), 'en')).toEqual({ question: 'time', text: 'in the evening' });
+    expect(timeAnswer(friday('Fri 4 Dec at 16:00', 'afternoon'), 'ar')).toEqual({
+      question: 'time',
+      text: 'حوالي الساعة 16:00',
+    });
+    expect(timeAnswer(friday('Fri 4 Dec, any time', 'any'), 'en')).toBeNull();
+  });
+
+  it('M1 then reads only the answers, without the first message and its day', () => {
+    expect(
+      chatRequest('', [{ question: 'time', text: 'in the evening' }, { question: 'day', text: 'Sunday' }], 'en')
+    ).toBe('Visit time: in the evening. Visit day: Sunday');
+    expect(chatRequest('', [], 'en')).toBe('');
   });
 });
 

@@ -11,6 +11,7 @@ import {
   FOLLOW_UPS,
   MAX_ANSWER_CHARS,
   answered,
+  beforeVisitText,
   chatRequest,
   earliestAnswer,
   isNotUnderstood,
@@ -27,12 +28,21 @@ import {
   type QuickReply,
 } from '../models/booking-chat';
 import { clinicToday } from '../models/clinic-dates';
-import type { ParseIntentResponse } from '../models/appointment';
+import { fromVisitOn } from '../models/reschedule';
+import type { Appointment, ParseIntentResponse } from '../models/appointment';
 import { useCurrentPatientId } from '@/core/auth/current-patient';
 
 interface BookingChatProps {
   /** What the patient wrote first. */
   firstMessage: string;
+  /**
+   * What M1 reads of the first message: all of it, or nothing when its day was before the visit being moved (the
+   * time it asked for is then one of `answers`). Otherwise M1 might keep reading that day after the patient gives
+   * another.
+   */
+  firstRequest?: string;
+  /** Rescheduling: the visit being moved. A day before it is refused at once, never taken and confirmed. */
+  visit?: Pick<Appointment, 'start'>;
   /** What M1 made of it, or null when it found no day and no time. */
   result: ParseIntentResponse | null;
   /** The first thing to ask. */
@@ -68,6 +78,8 @@ const sentences = (...parts: string[]) => parts.filter(Boolean).join(' ');
  */
 export const BookingChat: React.FC<BookingChatProps> = ({
   firstMessage,
+  firstRequest = firstMessage,
+  visit,
   result,
   question,
   settled: settledBefore,
@@ -101,7 +113,6 @@ export const BookingChat: React.FC<BookingChatProps> = ({
   const [errorText, setErrorText] = useState<string | null>(null);
   const answerRef = useRef<HTMLInputElement>(null);
   const patientId = useCurrentPatientId();
-  const requestText = chatRequest(firstMessage, answers, language);
 
   // Each new question puts the cursor in the answer box.
   useEffect(() => {
@@ -113,7 +124,7 @@ export const BookingChat: React.FC<BookingChatProps> = ({
   const read = (sent: ChatAnswer[]) =>
     parseMutation.mutateAsync({
       patient_id: patientId,
-      text: chatRequest(firstMessage, sent, language),
+      text: chatRequest(firstRequest, sent, language),
       language,
       today: clinicToday(),
     });
@@ -143,7 +154,7 @@ export const BookingChat: React.FC<BookingChatProps> = ({
       setMisses(0);
       const next = nextFollowUp(understood, nowSettled);
       if (!next) {
-        onDone(understood, chatRequest(firstMessage, sent, language));
+        onDone(understood, chatRequest(firstRequest, sent, language));
         return;
       }
       setOpen(next);
@@ -167,10 +178,22 @@ export const BookingChat: React.FC<BookingChatProps> = ({
         return;
       }
       const sent = [...answers, { question: asked, text: words }];
-      const understood = await read(sent).catch((error: unknown) => {
+      let understood = await read(sent).catch((error: unknown) => {
         if (isNotUnderstood(error)) return null; // no day and no time in the whole request yet
         throw error;
       });
+      if (understood && visit) {
+        const later = fromVisitOn(understood, visit);
+        if (later === 'before') {
+          // Rescheduling to a day before the visit: say so and ask for another day. The answer isn't kept, so M1
+          // never reads that day again.
+          setOpen('day');
+          setMisses(0);
+          say(sentences(beforeVisitText(understood, visit.start, language), FOLLOW_UPS.day.question[language]));
+          return;
+        }
+        understood = later;
+      }
       const gained = understood ? newlyUnderstood(latest, understood, language) : [];
       if (understood && (answered(asked, understood) || gained.length > 0)) {
         // It answered the question, or told M1 something else new ("tomorrow" to the time question): say what was
@@ -322,7 +345,7 @@ export const BookingChat: React.FC<BookingChatProps> = ({
         type="button"
         variant="ghost"
         size="sm"
-        onClick={() => onEdit(requestText)}
+        onClick={() => onEdit(chatRequest(firstMessage, answers, language))}
         leftIcon={<ArrowLeft className="h-4 w-4 rtl:rotate-180" />}
       >
         {isAr ? 'تعديل الطلب' : 'Change my request'}

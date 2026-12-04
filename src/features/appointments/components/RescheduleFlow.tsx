@@ -141,6 +141,7 @@ const RescheduleSteps: React.FC<RescheduleStepsProps> = ({
       <div className="space-y-4 py-2">
         <IntentForm
           variant="reschedule"
+          visit={appointment}
           doctorChosen
           initialText={requestText}
           onSuccess={(result, text) => {
