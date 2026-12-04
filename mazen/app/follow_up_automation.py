@@ -398,6 +398,7 @@ def add_ai_summary(followup_id: str) -> None:
 
 @router.post("/followups-get", response_model=Checkin)
 def get_checkin(request: CheckinRequest):
+    reconcile_for_patient(request.patient_id)
     followup = find_patient_followup(request.followup_id, request.patient_id)
     # An answered check-in is returned read-only, even later on (contract M11).
     if followup["status"] != "answered" and followup["expires_at"] < now():
@@ -472,6 +473,7 @@ def submit_answers(request: ReplyRequest):
 
 @router.post("/followups-doctor-list", response_model=DoctorList)
 def list_for_doctor(request: DoctorListRequest):
+    reconcile_for_doctor(request.doctor_id)
     # The contract lists no "doctor not found" error here, so an unknown doctor simply has an empty list.
     rows = db.query(
         """SELECT f.*, p.patient_name
@@ -546,9 +548,14 @@ def record_doctor_review(request: DoctorReview):
 
 
 def create_followups(
-    current_time: datetime | None = None, only_appointment: str | None = None, remind_at: datetime | None = None
+    current_time: datetime | None = None,
+    only_appointment: str | None = None,
+    remind_at: datetime | None = None,
+    patient_id: str | None = None,
+    doctor_id: str | None = None,
 ) -> None:
-    """Every few minutes: when a booked visit has ended, mark it completed and send a check-in.
+    """Every few minutes (and on read for a patient/doctor): when a booked visit has ended, mark it completed and
+    send a check-in.
 
     ⚠ Not in the contract: nothing else creates follow-ups. Old unanswered check-ins become 'expired'.
     The demo script scripts/end_visit.py runs this at a pretend time just after one visit: only_appointment ends just
@@ -564,8 +571,10 @@ def create_followups(
                FROM doctor_slots s JOIN doctors d ON d.doctor_id = s.doctor_id
                WHERE s.slot_id = a.slot_id AND a.status = 'booked' AND s.end_at <= %(time)s
                  AND (%(only)s::text IS NULL OR a.appointment_id = %(only)s)
+                 AND (%(patient_id)s::text IS NULL OR a.patient_id = %(patient_id)s)
+                 AND (%(doctor_id)s::text IS NULL OR a.doctor_id = %(doctor_id)s)
                RETURNING a.appointment_id, a.patient_id, a.doctor_id, s.start_at, d.doctor_name, d.doctor_name_ar""",
-            {"time": current_time, "only": only_appointment},
+            {"time": current_time, "only": only_appointment, "patient_id": patient_id, "doctor_id": doctor_id},
         ).fetchall()
 
         for visit in finished_visits:
@@ -590,10 +599,23 @@ def create_followups(
                 log.info("Follow-up %s created for visit %s", followup["followup_id"], visit_id)
 
         conn.execute(
-            "UPDATE followups SET status = 'expired' WHERE status = 'pending' AND expires_at < %s",
-            [min(current_time, now())],
+            """UPDATE followups SET status = 'expired'
+               WHERE status = 'pending' AND expires_at < %(expiry_time)s
+                 AND (%(patient_id)s::text IS NULL OR patient_id = %(patient_id)s)
+                 AND (%(doctor_id)s::text IS NULL OR doctor_id = %(doctor_id)s)""",
+            {"expiry_time": min(current_time, now()), "patient_id": patient_id, "doctor_id": doctor_id},
         )
         close_finished_checkin_reminders(conn)
+
+
+def reconcile_for_patient(patient_id: str) -> None:
+    """Catch up overdue visit completions and check-in expirations for one patient before reading."""
+    create_followups(patient_id=patient_id)
+
+
+def reconcile_for_doctor(doctor_id: str) -> None:
+    """Catch up overdue visit completions and check-in expirations for one doctor before reading."""
+    create_followups(doctor_id=doctor_id)
 
 
 def close_finished_checkin_reminders(conn: Connection) -> None:

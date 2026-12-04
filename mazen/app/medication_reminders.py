@@ -24,7 +24,9 @@ from app.allowed_values import (
     ReminderStatus,
     ReminderType,
 )
+from app.config import settings
 from app.errors import AppError
+from app.follow_up_automation import reconcile_for_patient
 from app.patients import require_patient
 from app.reminder_format_router import (
     build_reminder,
@@ -104,6 +106,9 @@ class AnswerResult(BaseModel):
 @router.post("/reminders-list", response_model=ReminderList)
 def list_reminders(request: ListRemindersRequest):
     require_patient(request.patient_id)
+    reconcile_for_patient(request.patient_id)
+    if settings.run_jobs:
+        send_due_reminders(patient_id=request.patient_id)
     rows = db.query(
         """SELECT * FROM reminders
            WHERE patient_id = %(patient_id)s AND (%(status)s::text IS NULL OR status = %(status)s)
@@ -165,8 +170,8 @@ def generate_medication_reminders(current_time: datetime | None = None) -> None:
                     )
 
 
-def send_due_reminders(current_time: datetime | None = None) -> None:
-    """Every minute: reminders that are due (or whose snooze is over) become 'sent'.
+def send_due_reminders(current_time: datetime | None = None, patient_id: str | None = None) -> None:
+    """Every minute (and on read when jobs are active): reminders that are due (or whose snooze is over) become 'sent'.
 
     The contract has no push or email channel: 'sent' reminders appear in the patient's list (M9),
     and the page shows lock_screen_text on its simulated lock screen.
@@ -174,10 +179,13 @@ def send_due_reminders(current_time: datetime | None = None) -> None:
     current_time = current_time or now()
     sent = db.query(
         """UPDATE reminders SET status = 'sent', sent_at = %(now)s, snoozed_until = NULL
-           WHERE (status = 'pending' AND scheduled_at <= %(now)s)
-              OR (status = 'snoozed' AND snoozed_until <= %(now)s)
+           WHERE (%(patient_id)s::text IS NULL OR patient_id = %(patient_id)s)
+             AND (
+               (status = 'pending' AND scheduled_at <= %(now)s)
+               OR (status = 'snoozed' AND snoozed_until <= %(now)s)
+             )
            RETURNING reminder_id""",
-        {"now": current_time},
+        {"now": current_time, "patient_id": patient_id},
     )
     for reminder in sent:
         log.info("Reminder %s sent", reminder["reminder_id"])  # ids only, never the reminder text
