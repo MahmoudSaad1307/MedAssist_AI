@@ -46,6 +46,7 @@ Optional response fields added (existing fields unchanged):
 * N9 items: `image_url`, `audio_url`, `source` (`ai` or `fallback`), `safety_flags` (list of types); optional top-level `warnings`.
 * N8 (`audience=doctor` only) and N10: `safety_flags`. N10 also `image`, `audio_url`.
 * `knowledge-answer` when the AI is down: `fallback: true` and the found passages in `citations`.
+* `knowledge-answer` also returns `decline_reason` (`no_passages`, `not_in_passages`, `ai_unavailable`, or `null` when it answered), and uses prompt `answer_v2`.
 
 New error: **`409 DUPLICATE_DOCUMENT`** on N2 when the same file (SHA-256) is already stored; `details` names the existing `document_id`.
 

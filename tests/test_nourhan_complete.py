@@ -283,6 +283,46 @@ def test_evaluation_flags_a_missed_refusal():
     assert r["summary"]["offtopic_refusal_rate"] == 0.0 and r["misses"]
 
 
+def test_evaluation_does_not_count_an_ai_outage_as_a_refusal():
+    import evaluate_nourhan as ev
+
+    def call(method, path, body):  # LLM down: answer comes back answerable=false with fallback=true
+        if path.endswith("knowledge-search"):
+            return 200, {"answerable": True, "results": [{"source": {"title": "Kidney"}, "score": 0.5}]}, 5.0
+        if path.endswith("knowledge-answer"):
+            return 200, {"answerable": False, "answer": None, "citations": [], "fallback": True}, 5.0
+        return 404, {}, 1.0
+
+    r = ev.run_eval(call, {"medical_unsupported": [{"query": "metformin dose", "language": "en"}],
+                           "answerable": [{"query": "eGFR", "language": "en", "expect_title_contains": "kidney"}]})
+    s = r["summary"]
+    assert s["medical_unsupported_refusal_rate"] == 0.0 and s["grounded_answer_rate"] == 0.0
+    assert s["provider_errors"] == {"search": 0, "answer": 2}
+    assert "Provider errors" in ev.to_markdown(r) and "provider error (answer: AI fallback" in ev.to_markdown(r)
+
+
+def test_evaluation_says_why_an_answer_was_not_grounded():
+    import evaluate_nourhan as ev
+    answers = {
+        "declined": {"answerable": False, "answer": None, "citations": [], "decline_reason": "not_in_passages"},
+        "wrong doc": {"answerable": True, "answer": "x", "citations": [{"source": {"title": "Global report on diabetes"}}]},
+    }
+
+    def call(method, path, body):
+        if path.endswith("knowledge-search"):
+            return 200, {"answerable": True, "results": [{"source": {"title": "Kidney tests"}, "score": 0.5}]}, 5.0
+        if path.endswith("knowledge-answer"):
+            return 200, answers[body["query"]], 5.0
+        return 404, {}, 1.0
+
+    r = ev.run_eval(call, {"answerable": [{"query": q, "language": "en", "expect_title_contains": "kidney"}
+                                          for q in answers]})
+    md = ev.to_markdown(r)
+    assert r["summary"]["grounded_answer_rate"] == 0.0
+    assert "model said the passages do not answer it" in md
+    assert "cited other documents: Global report on diabetes" in md
+
+
 def test_golden_questions_file_is_complete():
     import json
     g = json.loads((ROOT / "corpus" / "golden_questions.json").read_text(encoding="utf-8"))

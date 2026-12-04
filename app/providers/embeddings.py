@@ -18,6 +18,7 @@ import httpx
 from app import metrics
 from app.config import settings
 from app.errors import ApiError, ai_unavailable
+from app.providers import retry
 
 log = logging.getLogger("medassist.embeddings")
 
@@ -31,8 +32,23 @@ class EmbeddingProviderError(Exception):
 
 
 def _post(url: str, payload: dict, headers: dict) -> dict:
-    with httpx.Client(timeout=settings.EMBEDDING_TIMEOUT_SECONDS) as client:
-        r = client.post(url, json=payload, headers=headers)
+    """POST with retries on rate limits (429), 5xx and timeouts/connection drops."""
+    attempt = 0
+    while True:
+        try:
+            with httpx.Client(timeout=settings.EMBEDDING_TIMEOUT_SECONDS) as client:
+                r = client.post(url, json=payload, headers=headers)
+        except httpx.TransportError as exc:
+            if attempt >= settings.PROVIDER_MAX_RETRIES:
+                raise
+            attempt += 1
+            retry.pause("Embeddings", attempt, exc.__class__.__name__)
+            continue
+        if r.status_code in retry.RETRYABLE_STATUS and attempt < settings.PROVIDER_MAX_RETRIES:
+            attempt += 1
+            retry.pause("Embeddings", attempt, f"HTTP {r.status_code}", {k.lower(): v for k, v in r.headers.items()})
+            continue
+        break
     if r.status_code >= 400:
         if r.status_code in (401, 403):
             log.error("Embedding provider rejected the key (HTTP %s). Check EMBEDDING_API_KEY.", r.status_code)

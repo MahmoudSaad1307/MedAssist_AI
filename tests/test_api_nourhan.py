@@ -103,6 +103,47 @@ def test_knowledge_answer_addition(client, docs):
                                                    "filters": {"organization": None, "topic": None, "year_from": None}})
     assert r.status_code == 200, r.text
     assert r.json()["answerable"] is True and r.json()["citations"]
+    assert r.json()["decline_reason"] is None and r.json()["prompt_version"] == "answer_v2"
+
+
+def test_knowledge_answer_reads_bracketed_chunk_ids_and_reports_a_decline(client, docs, monkeypatch):
+    import json
+    import re
+    from app.providers import llm
+    replies = []
+
+    def chat(messages, response_format, temperature, workflow_id):
+        ids = re.findall(r"\[(chunk_\d+)\]", messages[1]["content"])
+        return json.dumps(replies.pop(0)(ids)), "fake-model"
+
+    monkeypatch.setattr(llm, "_chat_completion", chat)
+    body = {"query": "What does a high HbA1c mean?", "language": "en",
+            "filters": {"organization": None, "topic": None, "year_from": None}}
+    # The model copies the brackets around the id: still matched, and cited once only.
+    replies.append(lambda ids: {"answerable": True, "answer": "Average sugar.", "used_chunk_ids": [f"[{ids[0]}]", ids[0]]})
+    r = client.post("/api/knowledge/answer", json=body)
+    assert r.json()["answerable"] is True and len(r.json()["citations"]) == 1
+    # The model finds the passages do not answer it -> the reason is reported.
+    replies.append(lambda ids: {"answerable": False, "answer": None, "used_chunk_ids": []})
+    r = client.post("/api/knowledge/answer", json=body)
+    assert r.json()["answerable"] is False and r.json()["decline_reason"] == "not_in_passages"
+
+
+def test_search_then_answer_embeds_the_question_once(client, docs, monkeypatch):
+    from app.providers import embeddings
+    from tests import fakes
+    calls = []
+
+    def counting(texts, kind):
+        calls.append(kind)
+        return fakes.fake_embed_raw(texts, kind)
+
+    monkeypatch.setattr(embeddings, "_embed_raw", counting)
+    body = {"query": "HbA1c average blood sugar months", "language": "en",
+            "filters": {"organization": None, "topic": None, "year_from": None}}
+    assert client.post("/webhook/knowledge-search", json=body).status_code == 200
+    assert client.post("/api/knowledge/answer", json=body).status_code == 200
+    assert calls == ["query"]
 
 
 # ------------------------------------------------------------------ N2-N6

@@ -44,6 +44,10 @@ class Settings(BaseSettings):
     LLM_TIMEOUT_SECONDS: float = 60.0
     LLM_MAX_INPUT_CHARS: int = 24000
     LLM_MAX_OUTPUT_TOKENS: int = 4096
+    # Rate limits (429) and short provider outages (5xx, timeouts) are retried with backoff.
+    # Groq's free tier has a small tokens-per-minute limit, so bursts (like the evaluation) hit 429.
+    PROVIDER_MAX_RETRIES: int = 3
+    PROVIDER_RETRY_MAX_WAIT_SECONDS: float = 20.0
 
     # --- Embeddings (multilingual) --------------------------------------
     EMBEDDING_PROVIDER: str = "jina"  # jina | cohere | openai

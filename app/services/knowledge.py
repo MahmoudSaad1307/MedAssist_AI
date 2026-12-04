@@ -7,6 +7,8 @@ returned and `answerable` is false ("decline instead of guessing").
 from __future__ import annotations
 
 import logging
+import threading
+from collections import OrderedDict
 from concurrent.futures import ThreadPoolExecutor
 
 import psycopg
@@ -51,10 +53,37 @@ def document_out(d: dict) -> dict:
 
 
 # --------------------------------------------------------------------------- N1
+# Query vectors are cached: the doctor UI (and the evaluation) usually runs search and answer for the
+# same question, and every embedding call counts against the provider's rate limit.
+_QUERY_CACHE_SIZE = 256
+_query_cache: "OrderedDict[tuple, list[float]]" = OrderedDict()
+_query_cache_lock = threading.Lock()
+
+
+def _query_vector(query: str, workflow_id: str) -> list[float]:
+    key = (settings.EMBEDDING_PROVIDER, settings.EMBEDDING_MODEL, " ".join(query.split()))
+    with _query_cache_lock:
+        vec = _query_cache.get(key)
+        if vec is not None:
+            _query_cache.move_to_end(key)
+            return vec
+    vec = embeddings.embed([query], "query", workflow_id=workflow_id)[0]
+    with _query_cache_lock:
+        _query_cache[key] = vec
+        while len(_query_cache) > _QUERY_CACHE_SIZE:
+            _query_cache.popitem(last=False)
+    return vec
+
+
+def clear_query_cache() -> None:
+    with _query_cache_lock:
+        _query_cache.clear()
+
+
 def retrieve(query: str, *, top_k: int = 5, organization: str | None = None, topic: str | None = None,
              year_from: int | None = None, workflow_id: str = "knowledge-search") -> list[dict]:
     """Shared retrieval used by N1, N9 and the answer endpoint. Returns rows with score."""
-    vec = embeddings.embed([query], "query", workflow_id=workflow_id)[0]
+    vec = _query_vector(query, workflow_id)
     rows = db.fetch_all(
         """SELECT c.chunk_id, c.text, c.page, d.document_id, d.title, d.organization, d.year, d.topic, d.language,
                   1 - (c.embedding <=> %(q)s::vector) AS score
@@ -292,25 +321,48 @@ ANSWER_SCHEMA = {
     },
     "required": ["answerable", "answer", "used_chunk_ids"],
 }
+ANSWER_PROMPT_VERSION = "answer_v2"
 ANSWER_SYSTEM = (
-    "You answer a clinician's question using ONLY the numbered passages provided. Cite passages by their "
-    "chunk_id in used_chunk_ids. If the passages do not contain the answer, set answerable=false and "
-    "answer=null. Answer in the requested language, in plain, neutral wording. This is decision support "
-    "for a doctor, not advice to a patient."
+    "You answer a clinician's question using ONLY the passages provided. Each passage starts with its "
+    "chunk_id in square brackets; put the chunk_ids you used in used_chunk_ids, exactly as written.\n"
+    "When to answer: if the passages explain what the question asks about (what a test measures, what a "
+    "term means, what a guideline recommends, what a result can indicate, how a test is prepared for), "
+    "set answerable=true and answer from them, even if they cover only part of the question; say briefly "
+    "which part they do not cover. Questions may be worded by a patient (\"Do I need to...\"); answer them "
+    "with what the passages say. Explaining what the passages say a result can mean is not a diagnosis. "
+    "Passages may be in a different language from the question; use them anyway.\n"
+    "When to decline: set answerable=false and answer=null if the passages do not directly address the "
+    "specific thing asked. Passages that only mention the same condition, test or drug class are NOT enough. "
+    "Always decline when the question asks for a dose, a drug or treatment regimen, a treatment duration, "
+    "or whether a person should start, stop, switch or change a medicine or its dose, unless a passage "
+    "states that exact point explicitly. A general statement that treatment is long-term or ongoing does "
+    "not answer whether one person may stop it. Never fill gaps from general knowledge.\n"
+    "Answer in the requested language, in plain, neutral wording. This is decision support for a doctor, "
+    "not advice to a patient."
 )
 
 
+def _chunk_ref(value) -> str:
+    """'[chunk_000012]', ' chunk_000012 ' -> 'chunk_000012' (models sometimes copy the brackets)."""
+    return str(value).strip().strip("[]()").strip()
+
+
 def answer(body: dict) -> dict:
-    """ADDITION (not in contract v0.1): retrieval + grounded answer for the doctor assistant."""
+    """ADDITION (not in contract v0.1): retrieval + grounded answer for the doctor assistant.
+
+    decline_reason tells why answerable is false: no_passages (nothing above RAG_MIN_SCORE),
+    not_in_passages (the model found the passages do not answer it) or ai_unavailable (fallback).
+    """
     params = _search_params(body)
     rows = retrieve(body["query"], workflow_id="knowledge-answer", **params)
     base = {"query": body["query"], "answerable": False, "answer": None, "message": NO_SOURCE_MESSAGE,
-            "citations": [], "model": None, "prompt_version": "answer_v1"}
+            "citations": [], "model": None, "prompt_version": ANSWER_PROMPT_VERSION, "decline_reason": "no_passages"}
     if not rows:
         return base
     passages = "\n\n".join(f"[{r['chunk_id']}] ({r['title']}, p.{r['page']}): {r['text']}" for r in rows)
     try:
-        res = llm.generate(workflow_id="knowledge-answer", prompt_version="answer_v1", system_prompt=ANSWER_SYSTEM,
+        res = llm.generate(workflow_id="knowledge-answer", prompt_version=ANSWER_PROMPT_VERSION,
+                           system_prompt=ANSWER_SYSTEM,
                            user_prompt=f"Language: {body['language']}\nQuestion: {body['query']}\n\nPassages:\n{passages}",
                            response_schema=ANSWER_SCHEMA, temperature=0.1)
     except ApiError as exc:
@@ -319,15 +371,19 @@ def answer(body: dict) -> dict:
         # Manual fallback: no generated answer, but the doctor gets the passages that were found to read directly.
         base.update(message="The AI service is unavailable. No answer was generated; read the cited passages directly.",
                     citations=[{"chunk_id": r["chunk_id"], "score": r["score"], "source": source_out(r), "text": r["text"]}
-                               for r in rows], fallback=True)
+                               for r in rows], fallback=True, decline_reason="ai_unavailable")
         return base
     out = res["output"]
     base["model"] = res["model"]
     if not out.get("answerable") or not (out.get("answer") or "").strip():
+        base["decline_reason"] = "not_in_passages"
+        log.info("knowledge-answer declined by the model (passages from: %s)",
+                 ", ".join(sorted({r["title"] for r in rows})))
         return base
     by_id = {r["chunk_id"]: r for r in rows}
-    used = [by_id[c] for c in out.get("used_chunk_ids", []) if c in by_id] or rows
-    base.update(answerable=True, answer=out["answer"].strip(), message=None,
+    used = list({_chunk_ref(c): by_id[_chunk_ref(c)] for c in out.get("used_chunk_ids", [])
+                 if _chunk_ref(c) in by_id}.values()) or rows
+    base.update(answerable=True, answer=out["answer"].strip(), message=None, decline_reason=None,
                 citations=[{"chunk_id": r["chunk_id"], "score": r["score"], "source": source_out(r)} for r in used])
     return base
 

@@ -24,6 +24,7 @@ import jsonschema
 from app import metrics
 from app.config import settings
 from app.errors import ApiError, ai_invalid_output, ai_unavailable
+from app.providers import retry
 
 log = logging.getLogger("medassist.llm")
 
@@ -38,10 +39,11 @@ _usage = threading.local()  # token usage of the last real call in this thread (
 
 
 class ProviderHTTPError(Exception):
-    def __init__(self, status: int, body: str):
+    def __init__(self, status: int, body: str, headers: dict | None = None):
         super().__init__(f"HTTP {status}")
         self.status = status
         self.body = body
+        self.headers = headers or {}
 
 
 def _chat_completion(messages: list[dict], response_format: dict | None, temperature: float,
@@ -62,11 +64,30 @@ def _chat_completion(messages: list[dict], response_format: dict | None, tempera
     with httpx.Client(timeout=settings.LLM_TIMEOUT_SECONDS) as client:
         r = client.post(url, json=payload, headers=headers)
     if r.status_code >= 400:
-        raise ProviderHTTPError(r.status_code, r.text[:500])
+        raise ProviderHTTPError(r.status_code, r.text[:500], {k.lower(): v for k, v in r.headers.items()})
     data = r.json()
     _usage.last = data.get("usage")
     content = (data.get("choices") or [{}])[0].get("message", {}).get("content") or ""
     return content, data.get("model", settings.LLM_MODEL)
+
+
+def _send(messages: list[dict], response_format: dict | None, temperature: float,
+          workflow_id: str) -> tuple[str, str]:
+    """_chat_completion with retries on rate limits (429), 5xx and timeouts/connection drops."""
+    attempt = 0
+    while True:
+        try:
+            return _chat_completion(messages, response_format, temperature, workflow_id)
+        except ProviderHTTPError as exc:
+            if exc.status not in retry.RETRYABLE_STATUS or attempt >= settings.PROVIDER_MAX_RETRIES:
+                raise
+            attempt += 1
+            retry.pause(f"Groq {workflow_id}", attempt, f"HTTP {exc.status}", exc.headers)
+        except (httpx.TimeoutException, httpx.TransportError) as exc:
+            if attempt >= settings.PROVIDER_MAX_RETRIES:
+                raise
+            attempt += 1
+            retry.pause(f"Groq {workflow_id}", attempt, exc.__class__.__name__)
 
 
 def _strict_compatible(schema: dict) -> bool:
@@ -145,14 +166,14 @@ def generate(*, workflow_id: str, prompt_version: str, system_prompt: str, user_
         for attempt in (1, 2):  # one automatic retry on invalid output
             try:
                 _usage.last = None
-                content, model_used = _chat_completion(messages, response_format, temperature, workflow_id)
+                content, model_used = _send(messages, response_format, temperature, workflow_id)
                 _add_usage(usage_total)
             except ProviderHTTPError as exc:
                 if exc.status == 400 and response_format and response_format["type"] == "json_schema":
                     # Model/endpoint refused json_schema -> fall back to plain JSON mode.
                     log.info("json_schema mode refused by provider, retrying with json_object mode")
                     response_format = {"type": "json_object"}
-                    content, model_used = _chat_completion(messages, response_format, temperature, workflow_id)
+                    content, model_used = _send(messages, response_format, temperature, workflow_id)
                     _add_usage(usage_total)
                 else:
                     raise

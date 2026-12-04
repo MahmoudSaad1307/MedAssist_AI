@@ -51,6 +51,10 @@ def fake_providers(monkeypatch):
     monkeypatch.setattr(embeddings, "_embed_raw", fakes.fake_embed_raw)
     monkeypatch.setattr(tts, "_tts_raw", fakes.fake_tts_raw)
     monkeypatch.setattr(stt, "_transcribe_raw", fakes.fake_transcribe_raw)
+    from app.providers import retry
+    monkeypatch.setattr(retry, "sleep", lambda secs: None)  # provider retries must not slow the tests
+    from app.services import knowledge
+    knowledge.clear_query_cache()  # each test sees the embedder it patched, not a vector cached by another test
     return fake_llm
 
 

@@ -83,6 +83,67 @@ def test_groq_errors_map_to_503(mock_http, status):
     assert e.value.status == 503 and e.value.code == "AI_UNAVAILABLE"
 
 
+def test_groq_rate_limit_is_retried_then_succeeds(mock_http, monkeypatch):
+    from app.providers import retry
+    waits = []
+    monkeypatch.setattr(retry, "sleep", waits.append)
+    calls = {"n": 0}
+
+    def handler(req):
+        calls["n"] += 1
+        if calls["n"] <= 2:
+            return httpx.Response(429, headers={"retry-after": "3"}, json={"error": "rate limit"})
+        return httpx.Response(200, json={"model": "m", "choices": [{"message": {"content": '{"ok": true}'}}]})
+
+    mock_http["handler"] = handler
+    res = llm.generate(workflow_id="t", prompt_version="v", system_prompt="s", user_prompt="u",
+                       response_schema=SCHEMA)
+    assert res["output"] == {"ok": True} and calls["n"] == 3
+    assert waits == [3.25, 3.25]  # the provider's retry-after is honoured
+
+
+def test_groq_retry_gives_up_and_never_retries_a_bad_key(mock_http, monkeypatch):
+    calls = {"n": 0}
+
+    def handler(req):
+        calls["n"] += 1
+        return httpx.Response(status["code"], json={"error": "x"})
+
+    status = {"code": 429}
+    mock_http["handler"] = handler
+    with pytest.raises(ApiError) as e:
+        llm.generate(workflow_id="t", prompt_version="v", system_prompt="s", user_prompt="u")
+    assert e.value.status == 503 and calls["n"] == settings.PROVIDER_MAX_RETRIES + 1
+
+    status["code"], calls["n"] = 401, 0
+    with pytest.raises(ApiError):
+        llm.generate(workflow_id="t", prompt_version="v", system_prompt="s", user_prompt="u")
+    assert calls["n"] == 1
+
+
+def test_retry_wait_reads_groq_reset_hints(monkeypatch):
+    from app.providers import retry
+    monkeypatch.setattr(settings, "PROVIDER_RETRY_MAX_WAIT_SECONDS", 20.0)
+    assert retry.wait_seconds(1, {"x-ratelimit-reset-tokens": "7.66s"}) == pytest.approx(7.91)
+    assert retry.wait_seconds(1, {"x-ratelimit-reset-requests": "1m30s"}) == 20.0  # capped
+    assert retry.wait_seconds(1, {"retry-after": "250ms"}) == pytest.approx(0.5)
+    assert [retry.wait_seconds(a) for a in (1, 2, 3)] == [1.0, 2.0, 4.0]
+
+
+def test_jina_rate_limit_is_retried(mock_http, monkeypatch):
+    monkeypatch.setattr(settings, "EMBEDDING_PROVIDER", "jina")
+    calls = {"n": 0}
+
+    def handler(req):
+        calls["n"] += 1
+        if calls["n"] == 1:
+            return httpx.Response(429, json={"detail": "rate limit"})
+        return httpx.Response(200, json={"data": [{"index": 0, "embedding": [0.1] * settings.EMBEDDING_DIM}]})
+
+    mock_http["handler"] = handler
+    assert len(embeddings.embed(["q"], "query", audit=False)[0]) == settings.EMBEDDING_DIM and calls["n"] == 2
+
+
 def test_jina_payload_and_dimension_check(mock_http, monkeypatch):
     monkeypatch.setattr(settings, "EMBEDDING_PROVIDER", "jina")
 
