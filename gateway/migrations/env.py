@@ -30,9 +30,10 @@ target_metadata = None
 
 def _database_url() -> str:
     direct = (os.getenv("DATABASE_URL_DIRECT") or "").strip()
-    if direct:
-        return direct
-    return load_settings().database_url or "postgresql://medassist:medassist_local@localhost:5432/medassist"
+    url = direct or load_settings().database_url or "postgresql://medassist:medassist_local@localhost:5432/medassist"
+    if url.startswith("postgres://"):
+        url = "postgresql://" + url[len("postgres://") :]
+    return url
 
 
 def _requested_schemas() -> list[str]:

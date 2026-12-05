@@ -175,7 +175,12 @@ def upgrade() -> None:
             created_at      TIMESTAMPTZ NOT NULL DEFAULT NOW(),
             reviewed_at     TIMESTAMPTZ
         );
-        CREATE UNIQUE INDEX IF NOT EXISTS idx_approvals_entity_unique ON approvals (entity_type, entity_id);
+        DO $$
+        BEGIN
+            CREATE UNIQUE INDEX IF NOT EXISTS idx_approvals_entity_unique ON approvals (entity_type, entity_id);
+        EXCEPTION WHEN unique_violation THEN
+            NULL;
+        END $$;
 
         CREATE TABLE IF NOT EXISTS appointments (
             appointment_id TEXT PRIMARY KEY,
@@ -328,6 +333,10 @@ def upgrade() -> None:
             processing_step TEXT NOT NULL DEFAULT 'queued',
             report_date     DATE
         );
+        ALTER TABLE medical_documents ADD COLUMN IF NOT EXISTS page_count INTEGER;
+        ALTER TABLE medical_documents ADD COLUMN IF NOT EXISTS error_message TEXT;
+        ALTER TABLE medical_documents ADD COLUMN IF NOT EXISTS processing_step TEXT NOT NULL DEFAULT 'queued';
+        ALTER TABLE medical_documents ADD COLUMN IF NOT EXISTS report_date DATE;
         CREATE INDEX IF NOT EXISTS idx_med_docs_patient ON medical_documents (patient_id, uploaded_at DESC);
         CREATE INDEX IF NOT EXISTS idx_med_docs_status ON medical_documents (status, processing_step);
 
@@ -370,6 +379,15 @@ def upgrade() -> None:
             confidence         DOUBLE PRECISION CHECK (confidence IS NULL OR confidence BETWEEN 0 AND 1),
             is_uncertain       BOOLEAN NOT NULL DEFAULT TRUE
         );
+        ALTER TABLE lab_extraction_results ADD COLUMN IF NOT EXISTS canonical_test_key TEXT;
+        ALTER TABLE lab_extraction_results ADD COLUMN IF NOT EXISTS report_date DATE;
+        ALTER TABLE lab_extraction_results ADD COLUMN IF NOT EXISTS value_text TEXT;
+        ALTER TABLE lab_extraction_results ADD COLUMN IF NOT EXISTS value_number DOUBLE PRECISION;
+        ALTER TABLE lab_extraction_results ADD COLUMN IF NOT EXISTS range_low DOUBLE PRECISION;
+        ALTER TABLE lab_extraction_results ADD COLUMN IF NOT EXISTS range_high DOUBLE PRECISION;
+        ALTER TABLE lab_extraction_results ADD COLUMN IF NOT EXISTS range_text TEXT;
+        ALTER TABLE lab_extraction_results ADD COLUMN IF NOT EXISTS confidence DOUBLE PRECISION;
+        ALTER TABLE lab_extraction_results ADD COLUMN IF NOT EXISTS is_uncertain BOOLEAN NOT NULL DEFAULT TRUE;
         CREATE INDEX IF NOT EXISTS idx_lab_ext_doc ON lab_extraction_results (document_id, review_status);
         CREATE INDEX IF NOT EXISTS idx_lab_ext_patient_test_date
             ON lab_extraction_results (patient_id, canonical_test_key, report_date);

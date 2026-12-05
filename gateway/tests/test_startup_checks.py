@@ -116,3 +116,26 @@ def test_local_development_with_defaults_is_not_blocked(monkeypatch):
     for name in ("MEDASSIST_ENV", "RENDER", "DATABASE_URL"):
         monkeypatch.delenv(name, raising=False)
     assert_secure_configuration({"MEDASSIST_STORAGE_MODE": "memory"})
+
+
+def test_ensure_database_migrated_skips_memory_and_runs_when_needed(monkeypatch):
+    from core import migrate as migrate_mod
+
+    monkeypatch.setenv("MEDASSIST_STORAGE_MODE", "memory")
+    assert migrate_mod.ensure_database_migrated() is False
+
+    monkeypatch.setenv("MEDASSIST_STORAGE_MODE", "supabase")
+    monkeypatch.setenv("DATABASE_URL", "postgresql://user:pass@localhost/db")
+
+    calls: list[str] = []
+    monkeypatch.setattr(migrate_mod, "_needs_upgrade", lambda head: True)
+    import alembic.command
+
+    monkeypatch.setattr(alembic.command, "upgrade", lambda cfg, rev: calls.append(rev))
+    assert migrate_mod.ensure_database_migrated() is True
+    assert calls == ["head"]
+
+    calls.clear()
+    monkeypatch.setattr(migrate_mod, "_needs_upgrade", lambda head: False)
+    assert migrate_mod.ensure_database_migrated() is True
+    assert calls == []

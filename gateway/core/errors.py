@@ -1,7 +1,10 @@
+import logging
 from typing import Optional, List
 from fastapi import FastAPI, Request, HTTPException
 from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse
+
+logger = logging.getLogger("medassist.errors")
 
 
 class AppError(Exception):
@@ -61,7 +64,9 @@ def register_exception_handlers(app: FastAPI) -> None:
 
     @app.exception_handler(Exception)
     async def unhandled_exception_handler(request: Request, exc: Exception):
-        # Never leak stack traces or PHI in error responses (Rule 2.4 & 2.7)
+        # Never leak stack traces or PHI in error responses (Rule 2.4 & 2.7),
+        # while still recording the failure for server operators.
+        logger.exception("Unhandled error on %s %s (%s)", request.method, request.url.path, exc.__class__.__name__)
         return JSONResponse(
             status_code=500,
             content={"error": "An unexpected internal error occurred", "code": "INTERNAL_ERROR"},

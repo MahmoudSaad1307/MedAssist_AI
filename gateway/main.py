@@ -1,6 +1,7 @@
 import asyncio
 from contextlib import asynccontextmanager
 from datetime import datetime
+import logging
 import os
 import sys
 
@@ -25,6 +26,7 @@ from clients.mazen_client import forward_to_mazen
 from core.deps import current_user
 from core.errors import AppError, register_exception_handlers
 from core.logging_config import configure_logging
+from core.migrate import ensure_database_migrated
 from core.ownership import require_own_doctor, require_own_patient
 from core.ratelimit import limiter, rate_limit_exceeded_handler
 from core.security import api_key_middleware
@@ -64,8 +66,11 @@ async def lifespan(app: FastAPI):
     if settings.database_url and settings.storage_mode != "memory":
         try:
             init_db_pool()
-        except Exception:
-            pass
+            ensure_database_migrated()
+        except Exception as exc:
+            logging.getLogger("medassist.startup").exception("Database initialization/migration failed: %s", exc.__class__.__name__)
+            if settings.is_production:
+                raise
     try:
         yield
     finally:

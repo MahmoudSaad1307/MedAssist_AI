@@ -31,6 +31,21 @@ def upgrade() -> None:
             created_at   TIMESTAMPTZ NOT NULL DEFAULT NOW(),
             CHECK (end_time > start_time)
         );
+        ALTER TABLE doctor_schedules ADD COLUMN IF NOT EXISTS weekday SMALLINT CHECK (weekday BETWEEN 0 AND 6);
+        ALTER TABLE doctor_schedules ADD COLUMN IF NOT EXISTS branch_id TEXT;
+        ALTER TABLE doctor_schedules ADD COLUMN IF NOT EXISTS created_at TIMESTAMPTZ NOT NULL DEFAULT NOW();
+        DO $$
+        BEGIN
+            IF EXISTS (
+                SELECT 1 FROM information_schema.columns
+                WHERE table_schema = current_schema()
+                  AND table_name = 'doctor_schedules'
+                  AND column_name = 'day_of_week'
+            ) THEN
+                UPDATE doctor_schedules SET weekday = day_of_week WHERE weekday IS NULL;
+                ALTER TABLE doctor_schedules ALTER COLUMN day_of_week DROP NOT NULL;
+            END IF;
+        END $$;
         CREATE INDEX IF NOT EXISTS idx_doctor_schedules_doctor ON doctor_schedules (doctor_id, weekday)
             WHERE is_active = TRUE;
 
