@@ -1,27 +1,46 @@
 # Verification status — Marwan: Files & Lab Results
 
-Last verified: 2026-11-21 (Vitest and Playwright results come from the owner's Windows machine, Node 22;
-tsc and eslint were also re-run in a Linux sandbox).
+Last updated: 2026-12-04. Results come from the owner's Windows machine (Node 22) unless noted.
+
+## Verified (before the F1–F3 wiring in the last section)
 
 | Check | Result |
 |---|---|
-| `npx tsc -b` (TypeScript 5.7.3) | pass |
-| `npx eslint .` | pass |
-| `npx vitest run` | **22 files, 111 tests passed** |
-| `npx playwright test` (chromium) | **31 passed** — axe (WCAG 2.0–2.2 A/AA, colour contrast on) for the 4 medical-records routes in EN/AR x light/dark; upload + retry; lab review, cited draft and approval (EN/AR); keyboard-only review; role-guard redirect; original smoke/a11y specs |
-| `npx vite build` | **not re-run after the final fixes — run it once and confirm** |
+| `npx tsc -b` after merging `origin/main` | pass (no output) |
+| `npx vitest run` after merging `origin/main` | **24 files, 120 tests passed** |
+| `npx eslint e2e` | pass |
+| `npx playwright test` (chromium) | **31 passed on 2026-11-21, before the merge.** Not re-run since `main` introduced `ProtectedRoute` and the auth store. The medical-records axe specs were updated to sign in as the demo doctor (`medassist_auth_user` / `medassist_auth_token`); that change is **unverified**. |
+| `npx vite build` | **not re-run** after the final fixes |
+| `npx eslint .` | fails only on `beshoy/lib/transcribe.code.js` (top-level `return`, comes from `main`, not from this branch) |
+
+## Written but not yet run (F1–F3 wiring)
+
+Added after the last verified run, without a compiler or test runner available:
+
+- `api/medical-records.gateway.ts` (mappers, fail-closed wrapper, XHR upload with progress)
+- `api/medical-records.http.ts` (F1, F2, F3 real), `api/medical-records.service.ts` (endpoint IDs F1/F2/F3)
+- `api/use-open-original-document.ts` (authenticated original-file viewer, real only when F3 is `real`)
+- `api/use-active-patient-id.ts`, plus `MedicalDocumentsPage` and `UploadPanel` using it
+- `source.opened` message in `medicalRecordsLab.json` (EN/AR) and `SourceViewer.tsx`
+- `api/medical-records.http.test.ts` rewritten (mapping, fail-closed 503, upload progress/cancel/errors)
+
+Run `npx tsc -b && npx eslint src e2e && npx vitest run` before relying on any of it.
+All F endpoints still default to `mock` in `endpoints.config.ts`, so default behaviour is unchanged.
+
+## What is real and what is mock
+
+- F1 upload, F2 list, F3 get and the original-file viewer have a real HTTP path (set the endpoint to `real` in the Dev Panel).
+- Extractions, review, trends, explanations and retry run on the stateful mock only: the gateway has no matching endpoints, and F5/F7 differ from the UI contract.
+- See `F1-F7_GAP_ANALYSIS.md` for the safety problems found in the gateway and migration, and the open questions for Mahmoud, Karim and Nourhan.
+- n8n workflows: authored and statically checked only. Import, Docker, Postgres, Postman and the end-to-end smoke test have not been run (`n8n/N8N_REPORT.md`).
 
 ## Still manual
-See `TASK3_MANUAL_CHECKS.md`: real screen readers (NVDA/VoiceOver), 200 % zoom/reflow, visual RTL review, mobile viewport.
 
-## Mock-only (nothing is live)
-Every Marwan capability runs on the stateful mock through `executeApiCall`. No endpoint is registered in
-`src/core/api/endpoints.config.ts`. Blocked on: upload transport (Mahmoud), approval entity type + status read (Karim),
-test/unit canonicalisation, original-file access, audit (S5), real authentication/authorisation, `VITE_API_KEY` exposure.
+See `TASK3_MANUAL_CHECKS.md`: real screen readers (NVDA/VoiceOver), 200 % zoom/reflow, visual RTL review, mobile viewport, and opening a real original file once F3 is live.
 
 ## Shared files changed (need teammates' sign-off)
-src/styles/index.css (`@custom-variant dark`), src/styles/tokens.css (`--text-muted`), src/app/layout/Sidebar.tsx,
-src/shared/ui/Button.tsx, src/shared/ui/Skeleton.tsx, src/dev/DevPanel.tsx, src/features/home/pages/HomePage.tsx,
-src/app/router.tsx (role guard), playwright.config.ts, e2e/a11y.spec.ts, src/core/i18n/*, package.json.
-See `SHARED_CHANGES_APPLIED.md` and `FINAL_REPORT.md` (FINAL_REPORT predates the later test runs; this file is current).
-Note: 30+ other places in the app still use white text on teal-600 (3.66:1); only Button and the Dev Panel were changed.
+
+`src/styles/index.css` (`@custom-variant dark`), `src/styles/tokens.css` (`--text-muted`), `src/shared/ui/Button.tsx`, `src/shared/ui/Skeleton.tsx`,
+`src/dev/DevPanel.tsx`, `src/features/home/pages/HomePage.tsx`, `src/features/_registry/feature-registry.ts`, `src/core/i18n/*`, `package.json`, `playwright.config.ts`, `e2e/a11y.spec.ts`.
+See `SHARED_CHANGES_APPLIED.md`. Note: 30+ other places in the app still use white text on teal-600 (3.66:1); only Button and the Dev Panel were changed.
+`PatientLabsPage.tsx` came from `main` and was rewritten to read validated observations instead of a hard-coded array.
