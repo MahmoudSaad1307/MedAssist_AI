@@ -42,6 +42,8 @@ yarn-debug.log*
 yarn-error.log*
 pnpm-debug.log*
 
+# Local test failure log
+vitest-error.log
 # Python & Gateway runtime cache
 __pycache__/
 *.pyc

@@ -1,0 +1,95 @@
+{
+  "title": "Medical records",
+  "description": "Organize medical documents and review extracted laboratory results.",
+  "categories": {
+    "laboratory": "Laboratory",
+    "imaging": "Imaging",
+    "medication": "Medication",
+    "clinical_history": "Clinical history"
+  },
+  "documentStatus": {
+    "uploaded": "Uploaded",
+    "processing": "Processing",
+    "needs_review": "Needs review",
+    "validated": "Validated",
+    "failed": "Failed"
+  },
+  "reviewStatus": {
+    "pending": "Pending review",
+    "verified": "Doctor verified",
+    "corrected": "Corrected, awaiting verification",
+    "flagged": "Flagged"
+  },
+  "rangeStatus": {
+    "below_range": "Below reference range",
+    "within_range": "Within reference range",
+    "above_range": "Above reference range",
+    "unknown": "Range unavailable"
+  },
+  "explanationStatus": {
+    "pending": "AI draft, awaiting doctor approval",
+    "approved": "Doctor approved",
+    "rejected": "Rejected"
+  },
+  "actions": {
+    "upload": "Upload document",
+    "retry": "Retry processing",
+    "verify": "Verify extraction",
+    "correct": "Save correction",
+    "flag": "Flag for review",
+    "generateExplanation": "Generate explanation",
+    "approve": "Approve explanation",
+    "reject": "Reject explanation",
+    "cancelUpload": "Cancel upload"
+  },
+  "labels": {
+    "fileName": "File name",
+    "fileSize": "File size",
+    "uploadedAt": "Uploaded at",
+    "pageCount": "Pages",
+    "sourcePage": "Source page",
+    "sourceExcerpt": "Original source excerpt",
+    "extractedValue": "Extracted value",
+    "referenceRange": "Reference range",
+    "confidence": "Extraction confidence",
+    "uncertain": "Needs additional review",
+    "patient": "Patient",
+    "testName": "Test name",
+    "unit": "Unit",
+    "value": "Value",
+    "low": "Lower bound",
+    "high": "Upper bound",
+    "reviewReason": "Review reason",
+    "sources": "Sources",
+    "observedOn": "Observed on"
+  },
+  "messages": {
+    "syntheticOnly": "Synthetic demonstration data only.",
+    "decisionSupportOnly": "This information supports review and does not provide a diagnosis, prescription, or treatment recommendation.",
+    "doctorReviewRequired": "A doctor must verify extracted values before they can be used in an explanation.",
+    "draftNotPatientVisible": "This explanation remains a draft until a doctor approves it.",
+    "noDocuments": "No medical documents were found.",
+    "noExtractions": "No extracted results are available for this document.",
+    "noValidatedObservations": "No doctor-verified observations are available.",
+    "noExplanation": "No explanation has been generated for this document.",
+    "uploadInProgress": "Document upload is in progress.",
+    "uploadCancelled": "Document upload was cancelled.",
+    "uncertainAcknowledgementRequired": "Acknowledge the extraction uncertainty before verifying this result.",
+    "mixedUnitsNotCharted": "Results with different units cannot be shown as one trend.",
+    "processingFailed": "Document processing could not be completed."
+  },
+  "errors": {
+    "invalidInput": "Check the supplied information and try again.",
+    "unsupportedFileType": "Choose a PDF, PNG, or JPG file.",
+    "documentNotFound": "The requested document could not be found.",
+    "resultNotFound": "The requested extraction could not be found.",
+    "versionConflict": "This result changed. Refresh it before reviewing again.",
+    "noSourcesFound": "No validated observations and references are available.",
+    "liveUnavailable": "Live medical-records integration is not configured."
+  },
+  "format": {
+    "page": "Page {{count}}",
+    "items": "{{count}} items",
+    "progress": "{{progress}}% uploaded"
+  }
+}

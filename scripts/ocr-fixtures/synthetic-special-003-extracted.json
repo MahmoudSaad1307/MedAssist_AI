@@ -1,0 +1,33 @@
+{
+  "report_id": "synthetic_special_003",
+  "tests": [
+    {
+      "test_name": "Total cholesterol",
+      "canonical_test_key": "total_cholesterol",
+      "value_text": "185",
+      "value_number": 185,
+      "unit": "mg/dL",
+      "reference_range": {
+        "low": null,
+        "high": 200,
+        "text": "<200 mg/dL"
+      },
+      "source_page": 1,
+      "source_excerpt": "Total cholesterol 185 mg/dL; reference <200"
+    },
+    {
+      "test_name": "Urine nitrite",
+      "canonical_test_key": "urine_nitrite",
+      "value_text": "Negative",
+      "value_number": null,
+      "unit": null,
+      "reference_range": {
+        "low": null,
+        "high": null,
+        "text": "Negative"
+      },
+      "source_page": 1,
+      "source_excerpt": "Urine nitrite Negative"
+    }
+  ]
+}

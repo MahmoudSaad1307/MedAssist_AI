@@ -192,6 +192,10 @@ export const featureRegistry: FeatureConfig[] = [
         lazy: () => import('@/features/medical-records/pages/MedicalDocumentsPage'),
       },
       {
+        path: 'document/:documentId',
+        lazy: () => import('@/features/medical-records/pages/DocumentDetailPage'),
+      },
+      {
         path: 'lab-review',
         lazy: () => import('@/features/medical-records/pages/LabReportReviewPage'),
       },

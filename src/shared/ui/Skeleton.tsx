@@ -20,7 +20,7 @@ export const Skeleton: React.FC<SkeletonProps> = ({ className, ...props }) => {
 
 export const CardSkeleton: React.FC<{ count?: number }> = ({ count = 3 }) => {
   return (
-    <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4" aria-label="Loading content...">
+    <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4" role="status" aria-label="Loading content...">
       {Array.from({ length: count }).map((_, idx) => (
         <div
           key={idx}

@@ -128,7 +128,7 @@ export const DevPanel: React.FC = () => {
         type="button"
         onClick={toggleDevPanel}
         aria-label="Toggle Developer Panel"
-        className="fixed bottom-4 end-4 z-50 flex items-center gap-2 rounded-full bg-neutral-900 px-3.5 py-2.5 text-xs font-semibold text-white shadow-xl transition hover:bg-neutral-800 focus-ring dark:bg-teal-600 dark:hover:bg-teal-500 border border-neutral-700/50"
+        className="fixed bottom-4 end-4 z-50 flex items-center gap-2 rounded-full bg-neutral-900 px-3.5 py-2.5 text-xs font-semibold text-white shadow-xl transition hover:bg-neutral-800 focus-ring dark:bg-teal-700 dark:hover:bg-teal-800 border border-neutral-700/50"
       >
         <Wrench className="h-4 w-4 text-teal-400 dark:text-white" />
         <span>Dev Panel</span>

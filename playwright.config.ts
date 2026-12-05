@@ -12,6 +12,7 @@ export default defineConfig({
   },
   use: {
     baseURL: 'http://localhost:3000',
+    locale: 'en-US',
     trace: 'on-first-retry',
   },
   projects: [
@@ -24,6 +25,8 @@ export default defineConfig({
     command: 'npm run dev',
     url: 'http://localhost:3000',
     reuseExistingServer: !process.env.CI,
+    // The app defaults to Arabic when VITE_DEFAULT_LANGUAGE is unset; the smoke tests assert English text.
+    env: { VITE_DEFAULT_LANGUAGE: 'en' },
     timeout: 30000,
   },
 });
