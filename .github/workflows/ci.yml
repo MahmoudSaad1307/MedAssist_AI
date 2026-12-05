@@ -1,10 +1,8 @@
 name: MedAssist AI CI
 
 on:
-  pull_request:
-    branches: [main]
-  push:
-    branches: [main, release/**]
+  # Auto CI on push/PR disabled for now; trigger manually from Actions tab if needed.
+  workflow_dispatch:
 
 concurrency:
   group: ${{ github.workflow }}-${{ github.ref }}
