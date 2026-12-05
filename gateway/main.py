@@ -26,8 +26,9 @@ from core.errors import AppError, register_exception_handlers
 from core.ownership import require_own_doctor, require_own_patient
 from clients.n8n_client import forward_to_n8n
 from core.security import api_key_middleware
+from core.startup_checks import assert_secure_configuration
 from core.time import CAIRO_TZ
-from routes import audit, approvals, auth, briefing, clinical, doctors, documents, education, embed, knowledge, llm, patients, search, transcribe, tts
+from routes import audit, approvals, auth, briefing, clinical, doctors, documents, education, embed, knowledge, lab_explanations, llm, patients, search, transcribe, tts
 
 
 async def _daily_briefing_scheduler_loop():
@@ -51,6 +52,8 @@ async def _daily_briefing_scheduler_loop():
 
 @asynccontextmanager
 async def lifespan(app: FastAPI):
+    # Fails the start-up (instead of serving patient data) when production still uses the public dev secrets.
+    assert_secure_configuration()
     task = asyncio.create_task(_daily_briefing_scheduler_loop())
     try:
         yield
@@ -106,6 +109,7 @@ app.include_router(doctors.router)
 app.include_router(search.router)
 app.include_router(clinical.router)
 app.include_router(documents.router)
+app.include_router(lab_explanations.router)
 
 # Register Medical Knowledge (N1–N6, X1) & Patient Education (N7–N10, X2)
 app.include_router(knowledge.router)

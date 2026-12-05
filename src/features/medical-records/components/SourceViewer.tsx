@@ -15,7 +15,9 @@ export const SourceViewer: React.FC<SourceViewerProps> = ({ documentId, page, ex
       {t('source.openPage', { page })}
     </Button>
     <p role="status" aria-live="polite" className="text-xs text-[var(--text-secondary)]">
-      {openOriginal.isSuccess ? t('source.unavailable') : openOriginal.isError ? t('source.unavailable') : t('source.originalNote')}
+      {openOriginal.isSuccess
+        ? (openOriginal.data?.available ? t('source.opened') : t('source.unavailable'))
+        : openOriginal.isError ? t('source.unavailable') : t('source.originalNote')}
     </p>
   </section>;
 };

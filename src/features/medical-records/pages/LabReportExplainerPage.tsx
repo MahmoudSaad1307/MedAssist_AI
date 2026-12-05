@@ -2,16 +2,16 @@ import React, { useMemo, useState } from 'react';
 import { Link, useSearchParams } from 'react-router-dom';
 import { useTranslation } from 'react-i18next';
 import { ApiError } from '@/core/api/api-error';
+import { getErrorMessage } from '@/core/api/error-messages';
 import { EmptyState } from '@/shared/ui/EmptyState';
 import { ErrorState } from '@/shared/ui/ErrorState';
 import { useDecideExplanation, useDocument, useExplanation, useGenerateExplanation, useTrend, useValidatedObservations } from '../api/medical-records.queries';
+import { useActivePatientId } from '../api/use-active-patient-id';
 import { canChartAsOneSeries } from '../models/lab-logic';
 import type { ValidatedObservation } from '../models/medical-records';
 import { LabTrendChart } from '../components/LabTrendChart';
 import { ReferenceRangeBar } from '../components/ReferenceRangeBar';
 import { ExplanationDraftCard } from '../components/ExplanationDraftCard';
-
-const PATIENT_ID = 'patient_demo_001';
 
 const TrendSeries: React.FC<{ observations: ValidatedObservation[]; seriesName: string }> = ({ observations, seriesName }) => {
   const { t } = useTranslation('medicalRecordsLab');
@@ -31,8 +31,10 @@ const LabReportExplainerPage: React.FC = () => {
   const { t: shared } = useTranslation('medicalRecords');
   const [searchParams, setSearchParams] = useSearchParams();
   const [decisionError, setDecisionError] = useState('');
+  const patientId = useActivePatientId();
+  const language = i18n.language === 'ar' ? 'ar' : 'en';
   const documentId = searchParams.get('documentId') ?? '';
-  const observationsQuery = useValidatedObservations(PATIENT_ID);
+  const observationsQuery = useValidatedObservations(patientId);
   const observations = useMemo(() => observationsQuery.data?.items ?? [], [observationsQuery.data?.items]);
   const grouped = useMemo(() => {
     const groups = new Map<string, ValidatedObservation[]>();
@@ -45,7 +47,7 @@ const LabReportExplainerPage: React.FC = () => {
   const availableDocuments = useMemo(() => [...new Map(observations.map((item) => [item.document_id, item])).values()], [observations]);
   const selectedDocumentId = availableDocuments.some((item) => item.document_id === documentId) ? documentId : availableDocuments[0]?.document_id ?? '';
   const selectedDocumentQuery = useDocument(selectedDocumentId, Boolean(selectedDocumentId));
-  const explanationQuery = useExplanation(PATIENT_ID, selectedDocumentId, Boolean(selectedDocumentId));
+  const explanationQuery = useExplanation(patientId, selectedDocumentId, Boolean(selectedDocumentId), language);
   const generateMutation = useGenerateExplanation();
   const decideMutation = useDecideExplanation();
   const explanation = explanationQuery.data ?? null;
@@ -58,7 +60,7 @@ const LabReportExplainerPage: React.FC = () => {
       await decideMutation.mutateAsync({ explanation_id: explanation.explanation_id, decision, reason });
       await explanationQuery.refetch();
     } catch (error) {
-      setDecisionError(t('explainer.decisionFailed'));
+      setDecisionError(error instanceof ApiError && error.code === 'EXPLANATION_STALE' ? getErrorMessage(error) : t('explainer.decisionFailed'));
       throw error;
     }
   };
@@ -96,7 +98,8 @@ const LabReportExplainerPage: React.FC = () => {
         </select>
         {selectedDocumentQuery.data && <p className="text-xs text-[var(--text-secondary)]">{selectedDocumentQuery.data.file_name}</p>}
         {decisionError && <p role="alert" className="text-sm text-rose-700">{decisionError}</p>}
-        {explanationQuery.isLoading ? <p role="status">{t('states.loadingExplanation')}</p> : explanationQuery.isError ? <ErrorState error={explanationQuery.error} title={t('states.errorTitle')} onRetry={() => void explanationQuery.refetch()} /> : <ExplanationDraftCard explanation={explanation} generating={generateMutation.isPending} deciding={decideMutation.isPending} noSources={noSources} audience="doctor" onGenerate={() => { if (selectedDocumentId) generateMutation.mutate({ patient_id: PATIENT_ID, document_id: selectedDocumentId, language: i18n.language === 'ar' ? 'ar' : 'en' }); }} onDecide={decide} />}
+        {generateMutation.isError && !noSources && <p role="alert" className="text-sm text-rose-700">{getErrorMessage(generateMutation.error)}</p>}
+        {explanationQuery.isLoading ? <p role="status">{t('states.loadingExplanation')}</p> : explanationQuery.isError ? <ErrorState error={explanationQuery.error} title={t('states.errorTitle')} onRetry={() => void explanationQuery.refetch()} /> : <ExplanationDraftCard explanation={explanation} generating={generateMutation.isPending} deciding={decideMutation.isPending} noSources={noSources} audience="doctor" onGenerate={() => { if (selectedDocumentId) generateMutation.mutate({ patient_id: patientId, document_id: selectedDocumentId, language }); }} onDecide={decide} />}
       </section>
     </>}
   </div>;

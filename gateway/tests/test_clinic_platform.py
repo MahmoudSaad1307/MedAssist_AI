@@ -152,19 +152,25 @@ def test_document_upload_serve_and_jwt_reviewer_identity():
     assert app_res.status_code == 200
     assert app_res.json()["reviewed_by"] == "doc_003"
 
-    # 3. Lab review (F5) also derives reviewer_id from JWT session
-    rev = client.post(
-        f"/api/labs/{doc_id}/review",
-        headers=doc_headers,
-        json={
-            "patient_id": "pat_001",
-            "reviewer_id": "spoofed_doctor_999",
-            "decisions": [{"result_id": "res_1", "decision": "validate", "verified_value": 6.4}],
-        },
+    # 3. Lab review (F5) derives reviewer_id from the JWT session. A body-supplied reviewer_id is
+    #    not accepted at all (extra fields are rejected), so it cannot be spoofed.
+    from services.medical_records import repository as lab_repo
+
+    lab_repo._RESULTS_MEM[doc_id] = [{
+        "result_id": "res_1", "document_id": doc_id, "patient_id": "pat_001", "test_name": "HbA1c",
+        "canonical_test_key": "hba1c", "report_date": "2026-11-06", "value_text": "6.4",
+        "value_number": 6.4, "unit": "%", "range_low": 4.0, "range_high": 5.6, "range_text": None,
+        "source_page": 1, "source_excerpt": "HbA1c 6.4 %", "confidence": 0.9, "is_uncertain": False,
+    }]
+    review_body = {"patient_id": "pat_001", "result_id": "res_1", "expected_version": 1, "decision": "verify"}
+    spoofed = client.post(
+        f"/api/labs/{doc_id}/review", headers=doc_headers, json={**review_body, "reviewer_id": "spoofed_doctor_999"}
     )
+    assert spoofed.status_code == 400
+    rev = client.post(f"/api/labs/{doc_id}/review", headers=doc_headers, json=review_body)
     assert rev.status_code == 200
-    assert rev.json()["reviewer_id"] == "doc_003"
-    assert rev.json()["synced_observations"] == 1
+    assert rev.json()["review"]["status"] == "verified"
+    assert rev.json()["review"]["reviewed_by"] == "doc_003"
 
     # 4. Audio upload works and returns audio_url
     aud = client.post(

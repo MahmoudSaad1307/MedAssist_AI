@@ -4,14 +4,17 @@ import { useTranslation } from 'react-i18next';
 import { Button } from '@/shared/ui/Button';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/shared/ui/Select';
 import { useUploadDocument } from '../api/medical-records.queries';
+import { DEMO_PATIENT_ID } from '../api/use-active-patient-id';
 import type { MedicalDocumentCategory } from '../models/medical-records';
 import { validateMedicalDocument } from '../models/medical-document-validation';
 
 interface UploadPanelProps {
   onUploaded?: (documentId: string) => void;
+  /** Patient the document belongs to. Defaults to the synthetic demo patient (mock mode). */
+  patientId?: string;
 }
 
-export function UploadPanel({ onUploaded }: UploadPanelProps) {
+export function UploadPanel({ onUploaded, patientId = DEMO_PATIENT_ID }: UploadPanelProps) {
   const { t } = useTranslation('medicalRecordsDocs');
   const { t: tShared } = useTranslation('medicalRecords');
   const inputId = useId();
@@ -74,7 +77,7 @@ export function UploadPanel({ onUploaded }: UploadPanelProps) {
     setValidationError(null);
     setAnnouncement(t('upload.started'));
     upload.mutate(
-      { file, patient_id: 'patient_demo_001', category },
+      { file, patient_id: patientId, category },
       {
         onSuccess: (document) => {
           setAnnouncement(t('upload.complete'));
