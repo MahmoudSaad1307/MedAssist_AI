@@ -3,7 +3,7 @@ import { useParams, Link } from 'react-router-dom';
 import { ArrowLeft, BookOpen, Lock } from 'lucide-react';
 import { QueryBoundary } from '@/shared/ui/QueryBoundary';
 import { useAuthStore } from '@/core/auth/auth.store';
-import { useDevStore } from '@/dev/dev-store';
+import { usePreferencesStore } from '@/core/preferences/preferences.store';
 import { useEducationContent } from '../api/education.queries';
 import ContentText from '../components/ContentText';
 import ContentImage from '../components/ContentImage';
@@ -16,8 +16,8 @@ import type { Audience } from '../models/education';
 const EducationDetailPage: React.FC = () => {
   const { contentId } = useParams<{ contentId: string }>();
   const { user } = useAuthStore();
-  const { role: devRole, language: appLang } = useDevStore();
-  const role = user?.role ?? devRole;
+  const appLang = usePreferencesStore((state) => state.language);
+  const role = user?.role ?? 'patient';
 
   const audience: Audience = role === 'patient' ? 'patient' : 'doctor';
 

@@ -4,7 +4,10 @@ import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import i18n from '@/core/i18n/i18n';
 import { IntentConfirm } from './IntentConfirm';
 import { appointmentsApi } from '../api/appointments.service';
-import { doctorsForSpecialty } from '../models/doctor-directory';
+import { MOCK_DOCTORS_FULL, MOCK_SPECIALTIES } from '@/features/clinic/mocks/clinic.data';
+import { doctorsForSpecialty, mapClinicDoctorsToBookingDoctors } from '../models/doctor-directory';
+
+const TEST_BOOKING_DOCTORS = mapClinicDoctorsToBookingDoctors(MOCK_DOCTORS_FULL, MOCK_SPECIALTIES);
 import type { ParsedIntent, SlotItem } from '../models/appointment';
 
 const slot = (start: string, end: string): SlotItem => ({
@@ -52,7 +55,7 @@ function renderStep2({
         initialIntent={INTENT}
         rawText="tomorrow at 10:00 with an internal medicine doctor"
         preferredMinutes={preferredMinutes}
-        specialtyDoctors={doctorsForSpecialty('Internal Medicine')}
+        specialtyDoctors={doctorsForSpecialty('Internal Medicine', TEST_BOOKING_DOCTORS)}
         onConfirm={onConfirm}
         onBack={vi.fn()}
         onPickSlot={onPickSlot}

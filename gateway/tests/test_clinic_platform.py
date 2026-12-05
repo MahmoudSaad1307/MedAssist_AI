@@ -98,10 +98,14 @@ def test_safety_rules_and_timeline_privacy():
     assert safety.status_code == 200
     assert safety.json()["priority"] == "urgent"
 
-    # Patient timeline excludes internal alert events
-    pat_tl = client.get("/api/patients/pat_003/timeline", headers={"Authorization": f"Bearer {pat_token}"})
+    # Patient can read their own timeline (excluding internal alert events)
+    pat_tl = client.get("/api/patients/pat_001/timeline", headers={"Authorization": f"Bearer {pat_token}"})
     assert pat_tl.status_code == 200
     assert all(e["type"] != "alert" for e in pat_tl.json()["events"])
+
+    # Patient CANNOT read another patient's timeline -> 403 FORBIDDEN
+    other_tl = client.get("/api/patients/pat_003/timeline", headers={"Authorization": f"Bearer {pat_token}"})
+    assert other_tl.status_code == 403
 
     # Doctor timeline includes alert events
     doc_tl = client.get("/api/patients/pat_003/timeline", headers={"Authorization": f"Bearer {doc_token}"})

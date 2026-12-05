@@ -1,9 +1,9 @@
 import React from 'react';
-import { useDevStore } from '@/dev/dev-store';
+import { usePreferencesStore } from '@/core/preferences/preferences.store';
 import type { Appointment } from '../models/appointment';
 import { Card, CardContent } from '@/shared/ui/Card';
 import { StatusBadge } from '@/shared/ui/StatusBadge';
-import { bookingDoctorName } from '../models/doctor-directory';
+import { useBookingDoctors, bookingDoctorName } from '../models/doctor-directory';
 import { Button } from '@/shared/ui/Button';
 import { Calendar, Clock, Bell, User, CalendarClock, Ban } from 'lucide-react';
 
@@ -28,7 +28,8 @@ export const AppointmentCard: React.FC<AppointmentCardProps> = ({
   onReschedule,
   className,
 }) => {
-  const { language } = useDevStore();
+  const { language } = usePreferencesStore();
+  const { data: bookingDoctors = [] } = useBookingDoctors();
   const isAr = language === 'ar';
 
   // Format dates in Egypt local time (+02:00)
@@ -66,7 +67,7 @@ export const AppointmentCard: React.FC<AppointmentCardProps> = ({
             </div>
             <div>
               <h3 className="text-sm sm:text-base font-bold text-[var(--text-primary)]">
-                {bookingDoctorName(appointment.doctor_id, isAr) ?? appointment.doctor_name}
+                {bookingDoctorName(appointment.doctor_id, isAr, bookingDoctors) ?? appointment.doctor_name}
               </h3>
               <span className="text-[11px] font-mono text-[var(--text-muted)]">
                 ID: {appointment.appointment_id}

@@ -104,6 +104,13 @@ export const router = createBrowserRouter([
     ],
   },
 
+  // ── 2b. Hidden Password + TOTP Internal Operations Console ──
+  {
+    path: '/internal',
+    lazy: async () => ({ Component: (await import('@/internal/InternalConsoleRoute')).default }),
+    errorElement: <RootErrorBoundary />,
+  },
+
   // ── 3. Authenticated Clinic Portals (Patient, Doctor, Admin) ──
   {
     element: (

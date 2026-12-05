@@ -57,17 +57,100 @@ export const CONTRACT_ERROR_FALLBACKS: Record<string, string> = {
   UNKNOWN_ERROR: 'An error occurred while processing your request. Please try again.',
 };
 
+const SERVICE_DIAGNOSTIC_CODES = new Set([
+  'AI_UNAVAILABLE',
+  'AI_INVALID_OUTPUT',
+  'TTS_UNAVAILABLE',
+  'STT_UNAVAILABLE',
+  'TIMEOUT',
+  'INTERNAL_ERROR',
+]);
+
+const GENERIC_AI_MESSAGES = new Set([
+  'ai service is unavailable',
+  'ai is down',
+  'unknown api error',
+  'unexpected failure',
+]);
+
+function describeAiFailureReason(rawMessage: string, isAr: boolean): string | null {
+  const lower = rawMessage.toLowerCase();
+  if (lower.includes('not configured') || lower.includes('not set')) {
+    return isAr
+      ? `مفتاح الـ AI غير مُعرّف: ${rawMessage}`
+      : `AI API key is not set: ${rawMessage}`;
+  }
+  if (
+    lower.includes('rate limit') ||
+    lower.includes('429') ||
+    lower.includes('quota') ||
+    lower.includes('exceeded')
+  ) {
+    return isAr
+      ? `تم تجاوز حد الاستخدام (Rate Limit / Quota): ${rawMessage}`
+      : `AI rate limit or quota exceeded: ${rawMessage}`;
+  }
+  if (
+    lower.includes('rejected') ||
+    lower.includes('authentication failed') ||
+    lower.includes('invalid_api_key') ||
+    lower.includes('401') ||
+    lower.includes('403')
+  ) {
+    return isAr
+      ? `تم رفض مفتاح الـ AI (غير صالح أو منتهي): ${rawMessage}`
+      : `AI API key rejected or invalid: ${rawMessage}`;
+  }
+  if (lower.includes('not found') || lower.includes('404') || lower.includes('model_name')) {
+    return isAr
+      ? `نموذج الـ AI المطلوب غير موجود: ${rawMessage}`
+      : `Configured AI model not found: ${rawMessage}`;
+  }
+  return null;
+}
+
 /**
  * Returns a human-friendly, translated error message for any error.
- * Translates the code via i18n ("errors.<CODE>") or falls back gracefully.
- * Never displays raw HTTP/database dumps or technical stack traces.
+ * Preserves actionable backend AI diagnostics (missing key, rate limit, rejected key,
+ * unreachable gateway) instead of hiding them behind a generic fallback string.
  */
 export function getErrorMessage(error: unknown): string {
+  const isAr = i18n.language === 'ar';
+
   if (error instanceof ApiError) {
+    if (error.status === 0) {
+      const detail = error.message?.trim();
+      const base = isAr
+        ? 'تعذر الاتصال بخادم الباك إند (Gateway غير متصل أو لا يرد). تأكد من تشغيل الخادم.'
+        : 'Cannot reach the backend gateway (server offline or connection refused). Ensure the backend is running.';
+      return detail && !detail.toLowerCase().startsWith('network connection failed')
+        ? `${base} (${detail})`
+        : base;
+    }
+
+    const rawMsg = error.message?.trim() || '';
+    if (SERVICE_DIAGNOSTIC_CODES.has(error.code) && rawMsg) {
+      const specific = describeAiFailureReason(rawMsg, isAr);
+      if (specific) {
+        return specific;
+      }
+    }
+
     // Check if i18n has a translated string for this error code
     const translated = i18n.t(`errors:${error.code}`, {
-      defaultValue: CONTRACT_ERROR_FALLBACKS[error.code] || error.message || CONTRACT_ERROR_FALLBACKS.UNKNOWN_ERROR,
+      defaultValue: CONTRACT_ERROR_FALLBACKS[error.code] || rawMsg || CONTRACT_ERROR_FALLBACKS.UNKNOWN_ERROR,
     });
+
+    if (
+      SERVICE_DIAGNOSTIC_CODES.has(error.code) &&
+      rawMsg &&
+      !GENERIC_AI_MESSAGES.has(rawMsg.toLowerCase()) &&
+      rawMsg !== CONTRACT_ERROR_FALLBACKS[error.code] &&
+      rawMsg !== translated
+    ) {
+      return `${translated} (${rawMsg})`;
+    }
+
     return translated;
   }
 

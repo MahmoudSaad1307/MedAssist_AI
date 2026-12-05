@@ -120,3 +120,13 @@ CREATE TABLE followup_answers (
     audio_url    TEXT,
     PRIMARY KEY (followup_id, question_id)
 );
+
+-- Clinical check-in reference questions required in all environments (local, staging, production).
+INSERT INTO followup_questions (question_id, language, position, text, type, choices) VALUES
+    ('q1', 'en', 1, 'How are you feeling compared to your last visit?', 'choice',
+     '[{"value": "better", "label": "Better"}, {"value": "same", "label": "The same"}, {"value": "worse", "label": "Worse"}]'),
+    ('q1', 'ar', 1, 'كيف تشعر مقارنة بزيارتك الأخيرة؟', 'choice',
+     '[{"value": "better", "label": "أفضل"}, {"value": "same", "label": "كما هو"}, {"value": "worse", "label": "أسوأ"}]'),
+    ('q2', 'en', 2, 'Is there anything else you want your doctor to know?', 'free', '[]'),
+    ('q2', 'ar', 2, 'هل هناك أي شيء آخر تريد أن يعرفه طبيبك؟', 'free', '[]')
+ON CONFLICT (question_id, language) DO NOTHING;

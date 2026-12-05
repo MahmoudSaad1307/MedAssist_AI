@@ -1,4 +1,5 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
+import { waitFor } from '@testing-library/react';
 import { medicalRecordsHttpApi } from './medical-records.http';
 import { mapGatewayDocument, mapGatewayDocumentList } from './medical-records.gateway';
 
@@ -471,6 +472,7 @@ type ProgressHandler = (event: { lengthComputable: boolean; loaded: number; tota
 
 class FakeXhr {
   static last: FakeXhr | null = null;
+  static onSend: ((instance: FakeXhr) => void) | null = null;
   upload: { onprogress: ProgressHandler | null } = { onprogress: null };
   onload: (() => void) | null = null;
   onerror: (() => void) | null = null;
@@ -480,6 +482,7 @@ class FakeXhr {
   statusText = '';
   responseText = '';
   timeout = 0;
+  withCredentials = false;
   method = '';
   url = '';
   body: unknown = null;
@@ -494,51 +497,81 @@ class FakeXhr {
   send(body: unknown) {
     this.body = body;
     FakeXhr.last = this;
+    FakeXhr.onSend?.(this);
   }
   abort() {
     this.onabort?.();
   }
 }
 
-function startUpload(extra: { on_progress?: (progress: number) => void; signal?: AbortSignal } = {}) {
+async function startUpload(extra: { on_progress?: (progress: number) => void; signal?: AbortSignal } = {}) {
   vi.stubGlobal('XMLHttpRequest', FakeXhr);
+  const fetchMock = vi.fn(async (url: string, init?: RequestInit) => {
+    if (String(url).endsWith('/api/uploads/init')) {
+      return jsonResponse(
+        {
+          document_id: 'docm_abc123',
+          object_path: 'documents/pat_001/docm_abc123/cbc.pdf',
+          storage_backend: 'local',
+          upload_url: 'http://localhost:8000/api/uploads/direct/documents/pat_001/docm_abc123/cbc.pdf',
+          headers: { 'Content-Type': 'application/pdf' },
+        },
+        201
+      );
+    }
+    if (String(url).endsWith('/api/uploads/complete')) {
+      return jsonResponse(gatewayRecord, 200);
+    }
+    throw new Error(`Unexpected fetch url=${url} body=${String(init?.body)}`);
+  });
+  vi.stubGlobal('fetch', fetchMock);
+  let captured: FakeXhr | undefined;
+  FakeXhr.onSend = (instance) => {
+    captured = instance;
+  };
   FakeXhr.last = null;
+
   const promise = medicalRecordsHttpApi.uploadDocument({
     file: new File(['%PDF-1.4'], 'cbc.pdf', { type: 'application/pdf' }),
     patient_id: 'pat_001',
     category: 'clinical_history',
     ...extra,
   });
-  // The cast stops TypeScript from narrowing `last` to `null` after the assignment above;
-  // XMLHttpRequest.send() sets it during uploadDocument().
-  const xhr = FakeXhr.last as FakeXhr | null;
-  if (!xhr) throw new Error('Upload did not start a request.');
-  return { promise, xhr };
+
+  await waitFor(() => {
+    if (!captured) throw new Error('Waiting for FakeXhr.send()');
+  });
+  return { promise, xhr: captured!, fetchMock };
 }
 
 describe('medical records HTTP adapter (F1 upload)', () => {
-  it('posts multipart form data with the gateway spelling, reports progress and maps the response', async () => {
+  it('runs direct signed upload with gateway spelling, reports progress and maps the response', async () => {
     const progress: number[] = [];
-    const { promise, xhr } = startUpload({ on_progress: (value) => progress.push(value) });
+    const { promise, xhr, fetchMock } = await startUpload({ on_progress: (value) => progress.push(value) });
 
     xhr.upload.onprogress?.({ lengthComputable: true, loaded: 50, total: 100 });
-    xhr.status = 201;
-    xhr.responseText = JSON.stringify(gatewayRecord);
+    xhr.status = 200;
+    xhr.responseText = JSON.stringify({ status: 'uploaded' });
     xhr.onload?.();
 
     await expect(promise).resolves.toEqual(expectedDocument);
-    expect(progress).toEqual([50]);
-    expect(xhr.method).toBe('POST');
-    expect(xhr.url.endsWith('/api/documents/upload')).toBe(true);
-    const form = xhr.body as FormData;
-    expect(form.get('patient_id')).toBe('pat_001');
-    expect(form.get('category')).toBe('clinical-history');
-    expect(form.get('title')).toBe('cbc.pdf');
-    expect(form.get('file')).toBeInstanceOf(File);
+    expect(progress).toEqual([2, 47.5, 100]);
+    expect(xhr.method).toBe('PUT');
+    expect(xhr.url.endsWith('/api/uploads/direct/documents/pat_001/docm_abc123/cbc.pdf')).toBe(true);
+    expect(xhr.body).toBeInstanceOf(File);
+
+    const initCall = fetchMock.mock.calls.find(([u]) => String(u).endsWith('/api/uploads/init'));
+    const initPayload = JSON.parse(String(initCall?.[1]?.body));
+    expect(initPayload).toMatchObject({
+      patient_id: 'pat_001',
+      file_name: 'cbc.pdf',
+      content_type: 'application/pdf',
+      category: 'clinical-history',
+    });
   });
 
   it('keeps the gateway error code when the upload is rejected', async () => {
-    const { promise, xhr } = startUpload();
+    const { promise, xhr } = await startUpload();
     xhr.status = 400;
     xhr.responseText = JSON.stringify({ error: 'File exceeds maximum 20 MB limit', code: 'INVALID_INPUT' });
     xhr.onload?.();
@@ -546,14 +579,14 @@ describe('medical records HTTP adapter (F1 upload)', () => {
   });
 
   it('fails closed with 503 on a network error instead of faking a successful upload', async () => {
-    const { promise, xhr } = startUpload();
+    const { promise, xhr } = await startUpload();
     xhr.onerror?.();
     await expect(promise).rejects.toMatchObject({ status: 503 });
   });
 
   it('rejects with an AbortError when the user cancels', async () => {
     const controller = new AbortController();
-    const { promise } = startUpload({ signal: controller.signal });
+    const { promise } = await startUpload({ signal: controller.signal });
     controller.abort();
     const error = await promise.catch((caught: unknown) => caught);
     expect(error).toBeInstanceOf(DOMException);

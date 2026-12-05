@@ -28,12 +28,8 @@ def process_approval(request: Request, req: ApprovalRequest):
     else:
         claims = require_roles(request, "doctor", "admin")
 
-    # Derive reviewer_id from the verified JWT session when present;
-    # only fall back to request body for internal X-MedAssist-Key service calls.
-    if claims is not None:
-        reviewer_id = claims.get("doctor_id") or claims["sub"]
-    else:
-        reviewer_id = (req.reviewer_id or "").strip()
+    # Derive reviewer_id from the verified JWT session.
+    reviewer_id = claims.get("doctor_id") or claims["sub"]
 
     if not entity_type:
         raise AppError(400, "INVALID_INPUT", "entity_type is required")

@@ -1,8 +1,8 @@
 import React, { useState } from 'react';
 import type { SlotItem, Appointment } from '../models/appointment';
 import { useCreateAppointment } from '../api/appointments.queries';
-import { useDevStore } from '@/dev/dev-store';
-import { bookingDoctorName } from '../models/doctor-directory';
+import { usePreferencesStore } from '@/core/preferences/preferences.store';
+import { useBookingDoctors, bookingDoctorName } from '../models/doctor-directory';
 import { Button } from '@/shared/ui/Button';
 import { getErrorMessage } from '@/core/api/error-messages';
 import { ApiError } from '@/core/api/api-error';
@@ -21,11 +21,12 @@ export const BookingConfirm: React.FC<BookingConfirmProps> = ({
   onBackToSlots,
 }) => {
   const [error, setError] = useState<{ message: string; isSlotTaken: boolean } | null>(null);
-  const { language } = useDevStore();
+  const { language } = usePreferencesStore();
+  const { data: bookingDoctors = [] } = useBookingDoctors();
   const patientId = useCurrentPatientId();
   const isAr = language === 'ar';
   const createMutation = useCreateAppointment();
-  const doctorName = bookingDoctorName(slot.doctor_id, isAr) ?? slot.doctor_name;
+  const doctorName = bookingDoctorName(slot.doctor_id, isAr, bookingDoctors) ?? slot.doctor_name;
 
   const formatDate = (isoStr: string) => {
     return new Intl.DateTimeFormat(isAr ? 'ar-EG-u-nu-latn' : 'en-GB', {

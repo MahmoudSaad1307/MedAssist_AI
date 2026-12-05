@@ -5,8 +5,13 @@
     bookable_doctors()    the doctors patients can book now (M1 gives this list to the AI, the slot job uses it)
 """
 
+import logging
+
 from app import db
+from app.config import settings
 from app.team import team_doctors
+
+log = logging.getLogger(__name__)
 
 # Every specialty a doctor here has: English name (what M1 sends in intent.specialty) -> Arabic name.
 SPECIALTIES = {
@@ -39,7 +44,14 @@ def sync_doctors() -> None:
     the team marks as not accepting bookings, stops taking bookings: their past appointments and follow-ups stay,
     but their free slots are removed and the slot job adds no new ones.
     """
-    doctors = team_doctors() or [dict(doctor, accepting_bookings=True) for doctor in DEMO_DOCTORS]
+    doctors = team_doctors()
+    if doctors is None:
+        if settings.is_production:
+            log.warning("TEAM_SCHEMA doctors unavailable in production; skipping DEMO_DOCTORS fallback")
+            return
+        doctors = [dict(doctor, accepting_bookings=True) for doctor in DEMO_DOCTORS]
+    elif not doctors and not settings.is_production:
+        doctors = [dict(doctor, accepting_bookings=True) for doctor in DEMO_DOCTORS]
     with db.transaction() as conn:
         conn.execute(
             """ALTER TABLE doctors

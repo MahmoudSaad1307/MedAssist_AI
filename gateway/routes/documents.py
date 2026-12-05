@@ -8,6 +8,7 @@ from fastapi.responses import Response
 from pydantic import BaseModel, ConfigDict, Field, ValidationError
 from clients.storage_client import download_object, upload_object
 from core.errors import AppError
+from core.flags import get_runtime_flags
 from core.security import require_roles
 from core.time import now_cairo_iso
 from database import get_db_cursor
@@ -21,6 +22,7 @@ from services.medical_records.lab_logic import (
     validate_upload,
 )
 from services.medical_records.processing import process_document
+from worker import enqueue_document_processing
 
 router = APIRouter(prefix="/api", tags=["Documents & Labs (F1–F7)"])
 logger = logging.getLogger(__name__)
@@ -115,6 +117,8 @@ async def f1_upload_document(
     title: Optional[str] = Form(None),
 ):
     claims = _signed_in(require_roles(request, "patient", "doctor", "admin"))
+    if not get_runtime_flags().get("uploads_enabled", True):
+        raise AppError(503, "SERVICE_DISABLED", "Document uploads are temporarily disabled")
     if not patient_id.strip():
         raise AppError(400, "INVALID_INPUT", "patient_id is required")
     if _is_foreign_patient(claims, patient_id.strip()):
@@ -142,7 +146,9 @@ async def f1_upload_document(
     object_path = f"documents/{patient_id.strip()}/{doc_id}/{safe_name}"
 
     uploaded = await upload_object(object_path, data, content_type)
-    gateway_base = os.getenv("GATEWAY_BASE_URL", "http://localhost:8000").rstrip("/")
+    from core.settings import load_settings
+
+    gateway_base = (load_settings().gateway_base_url or "http://localhost:8000").rstrip("/")
     file_url = f"{gateway_base}/api/files/{doc_id}"
     uploaded_at = now_cairo_iso()
     actor = claims.get("doctor_id") or claims["sub"]
@@ -201,8 +207,8 @@ async def f1_upload_document(
         entity_id=doc_id,
     )
 
-    # Processing runs after the response is sent. The client polls F3 for status.
-    background_tasks.add_task(process_document, doc_id, actor)
+    # Processing runs after the response is sent (Procrastinate worker in prod, BackgroundTasks locally).
+    enqueue_document_processing(doc_id, actor, background_tasks=background_tasks)
 
     return _public_document(record)
 
@@ -213,7 +219,7 @@ async def upload_audio_recording(
     file: UploadFile = File(...),
     patient_id: Optional[str] = Form(None),
 ):
-    claims = require_roles(request, "patient", "doctor", "admin")
+    claims = _signed_in(require_roles(request, "patient", "doctor", "admin"))
     data = await file.read()
     if not data:
         raise AppError(400, "INVALID_INPUT", "Uploaded audio file is empty")
@@ -224,11 +230,16 @@ async def upload_audio_recording(
     safe_name = _sanitize_filename(file.filename or "recording.wav")
     ext = os.path.splitext(safe_name)[1] or ".wav"
     content_type = (file.content_type or "audio/wav").strip()
-    owner = (patient_id or (claims.get("patient_id") if claims else None) or "shared").strip()
+    if claims.get("role") == "patient":
+        owner = claims.get("patient_id") or claims["sub"]
+        if patient_id and patient_id.strip() != owner:
+            raise AppError(403, "FORBIDDEN", "Patients may only upload audio for their own record")
+    else:
+        owner = (patient_id or "shared").strip()
     object_path = f"audio/{owner}/{audio_id}{ext}"
 
     uploaded = await upload_object(object_path, data, content_type)
-    actor = (claims.get("sub") if claims else owner) or "service"
+    actor = claims["sub"]
     StoreRepository.write_audit(
         actor=actor,
         action="audio_uploaded",
@@ -373,7 +384,7 @@ async def f4_analyze_lab_report(document_id: str, request: Request, background_t
     if doc["status"] not in ("uploaded", "failed"):
         raise AppError(409, "ALREADY_ANALYZED", "This document has already been analyzed")
 
-    background_tasks.add_task(process_document, document_id, actor)
+    enqueue_document_processing(document_id, actor, background_tasks=background_tasks)
     return _public_document({**doc, "status": "processing", "processing_step": "queued", "error_message": None})
 
 

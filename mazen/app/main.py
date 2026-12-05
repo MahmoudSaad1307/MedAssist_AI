@@ -1,6 +1,6 @@
 """MedAssist AI, Mazen's service: appointments, reminders and follow-ups (endpoints M1–M13).
 
-The gateway calls these endpoints with exactly the shapes in api-contract.md Part 3.
+The gateway calls these endpoints with X-MedAssist-Key.
 Start it with:  uv run uvicorn app.main:app --port 8100 --workers 1
 """
 
@@ -8,7 +8,7 @@ import logging
 import secrets
 from contextlib import asynccontextmanager
 
-from fastapi import Depends, FastAPI, Header
+from fastapi import Depends, FastAPI, Header, Request
 
 from app import (
     appointment_automation,
@@ -37,8 +37,9 @@ def check_key(x_medassist_key: str | None = Header(default=None)) -> None:
 async def lifespan(app: FastAPI):
     db.check_database_url(settings.database_url, settings.database_schema)
     db.check_team_schema(settings.database_schema, settings.team_schema)
-    db.ensure_schema(settings.database_url, settings.database_schema)  # shared database: its own schema, once
-    db.migrate(settings.database_url, settings.database_schema)  # table changes this database hasn't had yet
+    direct_url = settings.effective_direct_database_url
+    db.ensure_schema(direct_url, settings.database_schema, seed_demo=not settings.is_production)
+    db.migrate(direct_url, settings.database_schema)
     db.open_pool()
     db.verify_schema(settings.database_schema)
     sync_doctors()
@@ -53,7 +54,17 @@ async def lifespan(app: FastAPI):
 app = FastAPI(title="MedAssist AI: Mazen's service (M1–M13)", lifespan=lifespan)
 add_error_handlers(app)
 
-# One router per workflow from the team plan.
+
+@app.middleware("http")
+async def schema_context_middleware(request: Request, call_next):
+    use_sandbox = request.headers.get("x-medassist-sandbox", "").strip() == "1"
+    db.set_active_schema("sandbox" if use_sandbox else None)
+    try:
+        return await call_next(request)
+    finally:
+        db.set_active_schema(None)
+
+
 for workflow in (appointment_automation, reminder_format_router, medication_reminders, follow_up_automation):
     app.include_router(workflow.router, dependencies=[Depends(check_key)])
 

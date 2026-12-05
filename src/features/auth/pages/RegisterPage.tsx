@@ -2,10 +2,11 @@ import React, { useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import { UserPlus, AlertCircle } from 'lucide-react';
 import { useAuthStore } from '@/core/auth/auth.store';
-import { useDevStore } from '@/dev/dev-store';
+import { getErrorMessage } from '@/core/api/error-messages';
+import { usePreferencesStore } from '@/core/preferences/preferences.store';
 
 const RegisterPage: React.FC = () => {
-  const { language } = useDevStore();
+  const { language } = usePreferencesStore();
   const isAr = language === 'ar';
   const { register } = useAuthStore();
   const navigate = useNavigate();
@@ -22,8 +23,8 @@ const RegisterPage: React.FC = () => {
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     setError(null);
-    if (password.length < 6) {
-      setError(isAr ? 'يجب أن تتكون كلمة المرور من ٦ أحرف على الأقل' : 'Password must be at least 6 characters');
+    if (password.length < 8) {
+      setError(isAr ? 'يجب أن تتكون كلمة المرور من ٨ أحرف على الأقل' : 'Password must be at least 8 characters');
       return;
     }
     setLoading(true);
@@ -39,7 +40,7 @@ const RegisterPage: React.FC = () => {
       });
       navigate('/portal/patient', { replace: true });
     } catch (err) {
-      setError(err instanceof Error ? err.message : isAr ? 'تعذر إنشاء الحساب' : 'Registration failed');
+      setError(getErrorMessage(err));
     } finally {
       setLoading(false);
     }
@@ -133,7 +134,7 @@ const RegisterPage: React.FC = () => {
             type="password"
             dir="ltr"
             required
-            minLength={6}
+            minLength={8}
             value={password}
             onChange={(e) => setPassword(e.target.value)}
             placeholder="••••••••"

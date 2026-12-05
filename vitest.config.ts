@@ -3,6 +3,9 @@ import react from '@vitejs/plugin-react';
 import path from 'node:path';
 
 export default defineConfig({
+  define: {
+    __MOCKS_ENABLED__: true,
+  },
   plugins: [react()],
   resolve: {
     alias: {

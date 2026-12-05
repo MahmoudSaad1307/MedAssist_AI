@@ -1,6 +1,6 @@
 import React, { useState } from 'react';
 import { useDocuments } from '../api/knowledge.queries';
-import { useDevStore } from '@/dev/dev-store';
+import { usePreferencesStore } from '@/core/preferences/preferences.store';
 import { QueryBoundary } from '@/shared/ui/QueryBoundary';
 import { DocumentMetadataForm } from '../components/DocumentMetadataForm';
 import { DocumentRow } from '../components/DocumentRow';
@@ -27,7 +27,7 @@ const STATUS_LABELS_AR: Record<DocumentPipelineStatus | 'all', string> = {
 };
 
 const DocumentsAdminPage: React.FC = () => {
-  const { language } = useDevStore();
+  const { language } = usePreferencesStore();
   const isAr = language === 'ar';
 
   const [showUploadForm, setShowUploadForm] = useState(false);

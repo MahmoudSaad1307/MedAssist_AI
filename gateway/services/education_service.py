@@ -291,7 +291,12 @@ def _generate_checked(
     return fields, raw, model, flags
 
 
-def _fallback_item(rows: List[Dict[str, Any]], topic: str, language: str) -> Optional[Tuple[Dict[str, Any], List[Dict[str, str]]]]:
+def _fallback_item(
+    rows: List[Dict[str, Any]],
+    topic: str,
+    language: str,
+    reason: Optional[str] = None,
+) -> Optional[Tuple[Dict[str, Any], List[Dict[str, str]]]]:
     same = [r for r in rows if r.get("language") == language]
     if not same:
         return None
@@ -317,11 +322,12 @@ def _fallback_item(rows: List[Dict[str, Any]], topic: str, language: str) -> Opt
         "audio_transcript": text,
         "key_points": media.derive_key_points(text),
     }
+    reason_suffix = f" ({reason})" if reason else ""
     flags = [
         {
             "type": "fallback_extractive_draft",
             "severity": "review",
-            "text": "The AI service was unavailable: this text is copied from the sources and needs a doctor to rewrite it.",
+            "text": f"The AI service was unavailable{reason_suffix}: this text is copied from the sources and needs a doctor to rewrite it.",
         }
     ]
     return fields, flags
@@ -390,7 +396,7 @@ def generate_content(body: Dict[str, Any]) -> Dict[str, Any]:
         if not (exc.status_code in (502, 503) and fallback_enabled):
             raise
         ai_error = exc
-        fb = _fallback_item(rows, topic, primary_lang)
+        fb = _fallback_item(rows, topic, primary_lang, exc.error)
         if fb:
             versions[primary_lang] = {
                 "fields": fb[0],
@@ -399,8 +405,9 @@ def generate_content(body: Dict[str, Any]) -> Dict[str, Any]:
                 "model": "fallback-extractive",
                 "source": "fallback",
             }
+            warnings.append(f"{primary_lang}: {exc.error} — saved extractive fallback draft instead.")
         else:
-            warnings.append(f"{primary_lang}: AI unavailable and the sources are not in this language")
+            warnings.append(f"{primary_lang}: {exc.error} (sources are not in this language)")
 
     primary_fields = versions.get(primary_lang, {}).get("fields")
     for lang in languages[1:]:
@@ -443,7 +450,7 @@ def generate_content(body: Dict[str, Any]) -> Dict[str, Any]:
                     raise
                 ai_error = ai_error or exc
 
-        fb = _fallback_item(rows, topic, lang)
+        fb = _fallback_item(rows, topic, lang, ai_error.error if ai_error else None)
         if fb:
             versions[lang] = {
                 "fields": fb[0],
@@ -452,8 +459,11 @@ def generate_content(body: Dict[str, Any]) -> Dict[str, Any]:
                 "model": "fallback-extractive",
                 "source": "fallback",
             }
+            reason = ai_error.error if ai_error else "AI service is unavailable"
+            warnings.append(f"{lang}: {reason} — saved extractive fallback draft instead.")
         else:
-            warnings.append(f"{lang}: AI unavailable, version not created (try again later)")
+            reason = ai_error.error if ai_error else "AI unavailable"
+            warnings.append(f"{lang}: {reason}, version not created (try again later)")
 
     if not versions:
         raise ai_error or AppError(503, "AI_UNAVAILABLE", "AI service is unavailable")

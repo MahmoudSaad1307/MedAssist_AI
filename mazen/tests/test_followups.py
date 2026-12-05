@@ -13,7 +13,7 @@ from app.follow_up_automation import (
     retry_missing_summaries,
 )
 from app.timeutil import now
-from gateway_stub import main as stub
+from tests import _gateway_test_stub as stub
 from tests.helpers import (
     answer_checkin,
     book,

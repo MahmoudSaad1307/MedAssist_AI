@@ -15,10 +15,12 @@ from datetime import datetime, time, timedelta
 from typing import Literal
 
 from fastapi import APIRouter
-from psycopg import Connection
+import psycopg
+from psycopg import Connection, sql
 from pydantic import BaseModel, Field, ValidationError, field_validator
 
 from app import db, gateway
+from app.config import settings
 from app.allowed_values import (
     AnswerChoice,
     FollowupStatus,
@@ -147,10 +149,16 @@ def load_questions(language: str) -> list[dict]:
     )
 
 
-def alert_doctor(followup_id: str, doctor_id: str) -> None:
-    """⚠ Karim's alert service has no agreed shape yet. Until it does, the flagged item at the top
-    of the doctor's list (M13) is the alert. Ids only in the log."""
+def alert_doctor(followup_id: str, doctor_id: str, patient_id: str = "", flag_reason: str | None = None) -> None:
+    """Create a real doctor alert via gateway /internal-svc/alerts in addition to logging."""
     log.warning("Doctor alert: follow-up %s for doctor %s is flagged", followup_id, doctor_id)
+    if patient_id and settings.gateway_url:
+        gateway.alert_doctor(
+            patient_id=patient_id,
+            doctor_id=doctor_id,
+            followup_id=followup_id,
+            flag_reason=flag_reason,
+        )
 
 
 # ---------- The fixed safety rule ----------
@@ -454,7 +462,12 @@ def submit_answers(request: ReplyRequest):
 
     # 2. Tell the doctor right away when the rule flagged it, before (and without) the AI.
     if flagged:
-        alert_doctor(request.followup_id, followup["doctor_id"])
+        alert_doctor(
+            request.followup_id,
+            followup["doctor_id"],
+            patient_id=request.patient_id,
+            flag_reason=flag_reason,
+        )
     gateway.audit(request.patient_id, "followup_answered", "followups-reply", "followup", request.followup_id)
 
     # 3. The AI summary. If the AI is down this raises 503 AI_UNAVAILABLE as the contract says;
@@ -547,6 +560,25 @@ def record_doctor_review(request: DoctorReview):
 # ---------- Jobs ----------
 
 
+def _resolve_visit_id(conn: Connection, visit: dict) -> str:
+    """Resolve real visit_id from TEAM_SCHEMA.visits when available, fallback only if absent."""
+    if settings.team_schema:
+        try:
+            row = conn.execute(
+                sql.SQL(
+                    """SELECT visit_id FROM {}
+                       WHERE appointment_id = %s
+                       ORDER BY visited_at DESC LIMIT 1"""
+                ).format(sql.SQL("{}.{}").format(sql.Identifier(settings.team_schema), sql.Identifier("visits"))),
+                [visit["appointment_id"]],
+            ).fetchone()
+            if row is not None and row.get("visit_id"):
+                return row["visit_id"]
+        except psycopg.Error:
+            log.debug("Could not query TEAM_SCHEMA.visits; falling back to derived visit_id")
+    return visit["appointment_id"].replace("apt_", "visit_")
+
+
 def create_followups(
     current_time: datetime | None = None,
     only_appointment: str | None = None,
@@ -578,8 +610,7 @@ def create_followups(
         ).fetchall()
 
         for visit in finished_visits:
-            # ⚠ Stand-in visit id until Mahmoud's visits table exists: apt_0001 -> visit_0001
-            visit_id = visit["appointment_id"].replace("apt_", "visit_")
+            visit_id = _resolve_visit_id(conn, visit)
             followup = conn.execute(
                 """INSERT INTO followups (patient_id, doctor_id, appointment_id, visit_id, expires_at)
                    VALUES (%s, %s, %s, %s, %s)

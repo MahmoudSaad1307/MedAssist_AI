@@ -1,12 +1,13 @@
 from typing import Any, Dict, List, Optional
 from fastapi import APIRouter, Request
 from pydantic import BaseModel, ConfigDict
-from clients.n8n_client import forward_to_n8n, should_proxy_to_n8n
 from core.errors import AppError
+from core.ownership import require_patient_access
 from core.security import require_roles
 from core.time import now_cairo_iso
 from repositories.clinic_store import ClinicRepository
 from repositories.store import StoreRepository
+from services import clinical_ai
 
 router = APIRouter(prefix="/api", tags=["Clinical Safety, Symptoms, Notes & Timeline"])
 
@@ -123,71 +124,33 @@ def _evaluate_safety_rules(text: str, vitals: Dict[str, float]) -> Dict[str, Any
 
 @router.post("/symptoms/extract")
 async def extract_symptoms(request: Request, req: SymptomExtractRequest):
-    require_roles(request, "patient", "doctor", "admin")
-    if not req.text.strip():
-        raise AppError(400, "INVALID_INPUT", "Symptom text is required")
-
-    if should_proxy_to_n8n():
-        return await forward_to_n8n(
-            "symptoms-extract",
-            {
-                "patient_id": req.patient_id,
-                "text": req.text.strip(),
-                "language": req.language,
-                "visit_id": req.visit_id,
-            },
-        )
-
-    # Deterministic structured extraction fallback + missing-info detection
-    symptoms = [
-        {
-            "symptom": req.text.strip()[:80],
-            "duration": "غير محدد في الوصف",
-            "severity": "متوسطة",
-            "pattern": "متكرر",
-        }
-    ]
-    questions = []
-    if not any(w in req.text for w in ["يوم", "أيام", "ساعة", "أسبوع", "day", "hour"]):
-        questions.append("منذ متى بدأت هذه الأعراض تحديداً؟")
-    if not any(w in req.text for w in ["خفيف", "متوسط", "شديد", "mild", "severe"]):
-        questions.append("ما مدى شدة الأعراض من ١ إلى ١٠؟")
-
-    return {
-        "patient_id": req.patient_id,
-        "symptoms": symptoms,
-        "missing_information": ["مدة الأعراض", "الشدة"] if questions else [],
-        "follow_up_questions": questions,
-        "requires_clinician_review": True,
-    }
+    require_patient_access(request, req.patient_id)
+    return await clinical_ai.extract_symptoms(
+        patient_id=req.patient_id,
+        text=req.text,
+        language=req.language,
+        visit_id=req.visit_id,
+    )
 
 
 @router.post("/symptoms/confirm", status_code=201)
 async def confirm_symptoms(request: Request, req: SymptomConfirmRequest):
-    user = require_roles(request, "patient", "doctor", "admin")
-
-    if should_proxy_to_n8n():
-        return await forward_to_n8n(
-            "symptoms-confirm",
-            {
-                "patient_id": req.patient_id,
-                "confirmed_text": req.confirmed_text,
-                "symptoms": req.symptoms,
-                "vitals": req.vitals or {},
-                "visit_id": req.visit_id,
-                "language": req.language,
-            },
-        )
-
+    user = require_patient_access(request, req.patient_id)
     safety = _evaluate_safety_rules(req.confirmed_text, req.vitals or {})
+
+    patient_name = req.patient_id
+    try:
+        patient_name = StoreRepository.get_patient(req.patient_id).get("full_name") or req.patient_id
+    except AppError:
+        pass
 
     if safety["priority"] in ("elevated", "urgent"):
         ClinicRepository.add_alert(
             {
                 "source": "symptom-intake",
                 "patient_id": req.patient_id,
-                "patient_name": req.patient_id,
-                "doctor_id": "doc_003",
+                "patient_name": patient_name,
+                "doctor_id": user.get("doctor_id") if user.get("role") == "doctor" else None,
                 "priority": safety["priority"],
                 "reason_ar": f"{safety['label_ar']}: {req.confirmed_text[:100]}",
                 "reason_en": "AI-generated flag, clinician review required",
@@ -199,15 +162,28 @@ async def confirm_symptoms(request: Request, req: SymptomConfirmRequest):
             "entity_type": "symptom_report",
             "entity_id": f"sym_{req.patient_id}",
             "patient_id": req.patient_id,
-            "patient_name": req.patient_id,
+            "patient_name": patient_name,
             "title_ar": "تقرير أعراض المريض (بانتظار مراجعة الطبيب)",
             "preview_ar": req.confirmed_text,
             "source_label_ar": "بلاغ المريض",
         }
     )
 
+    clinical_ai.persist_ai_analysis_draft(
+        analysis_id=review_item["item_id"],
+        patient_id=req.patient_id,
+        visit_id=req.visit_id,
+        doctor_id=user.get("doctor_id") if user.get("role") == "doctor" else None,
+        kind="symptom_report",
+        language=req.language,
+        raw_text=req.confirmed_text,
+        result={"symptoms": req.symptoms, "safety": safety},
+        flagged=safety["priority"] in ("elevated", "urgent"),
+        prompt_version="symptoms_extract_v1",
+    )
+
     StoreRepository.write_audit(
-        actor=user["sub"] if user else req.patient_id,
+        actor=user["sub"],
         action="symptom_report_confirmed",
         workflow_id="symptom-intake",
         entity_type="symptom_report",
@@ -221,78 +197,30 @@ async def confirm_symptoms(request: Request, req: SymptomConfirmRequest):
 async def generate_clinical_note(request: Request, req: NoteGenerateRequest):
     user = require_roles(request, "doctor", "admin")
     notes_text = (req.raw_notes or req.rough_notes or "").strip()
-    if not notes_text:
-        raise AppError(400, "INVALID_INPUT", "raw_notes is required")
-
-    doctor_id = (user.get("doctor_id") or user["sub"]) if user else (req.doctor_id or "doc_003")
-
-    if should_proxy_to_n8n():
-        return await forward_to_n8n(
-            "notes-generate",
-            {
-                "patient_id": req.patient_id,
-                "visit_id": req.visit_id,
-                "doctor_id": doctor_id,
-                "rough_notes": notes_text,
-                "raw_notes": notes_text,
-                "language": req.language,
-            },
-        )
-
-    missing = []
-    if "ضغط" not in notes_text and "bp" not in notes_text.lower():
-        missing.append("قياس ضغط الدم")
-    if "حرارة" not in notes_text and "temp" not in notes_text.lower():
-        missing.append("درجة الحرارة")
-
-    return {
-        "patient_id": req.patient_id,
-        "draft": {
-            "chief_complaint": notes_text[:120],
-            "history": notes_text,
-            "vitals": "غير متاح في الملاحظات المدخلة" if missing else "مسجل في الملاحظات",
-            "assessment": "مسودة للمراجعة — يعتمد التقييم النهائي على الطبيب المعالج فقط.",
-            "plan": "بانتظار استكمال الخطة العلاجية واعتماد الطبيب.",
-        },
-        "missing_information": missing,
-        "approval_status": "draft",
-        "model": "qwen2.5:7b",
-        "prompt_version": "note_v1",
-    }
+    doctor_id = user.get("doctor_id") or user["sub"]
+    return await clinical_ai.generate_clinical_note(
+        patient_id=req.patient_id,
+        raw_notes=notes_text,
+        language=req.language,
+        visit_id=req.visit_id,
+        doctor_id=doctor_id,
+    )
 
 
 @router.post("/missing-info")
 async def detect_missing_info(request: Request, req: MissingInfoRequest):
-    require_roles(request, "patient", "doctor", "admin")
-    if not req.text.strip():
-        raise AppError(400, "INVALID_INPUT", "text is required")
-
-    if should_proxy_to_n8n():
-        return await forward_to_n8n(
-            "missing-info-detect",
-            {
-                "patient_id": req.patient_id,
-                "text": req.text.strip(),
-                "language": req.language,
-                "visit_id": req.visit_id,
-            },
-        )
-
-    questions = []
-    if not any(w in req.text for w in ["يوم", "أيام", "ساعة", "أسبوع", "day", "hour"]):
-        questions.append("منذ متى بدأت هذه الأعراض تحديداً؟")
-    if not any(w in req.text for w in ["خفيف", "متوسط", "شديد", "mild", "severe"]):
-        questions.append("ما مدى شدة الأعراض من ١ إلى ١٠؟")
-    return {
-        "patient_id": req.patient_id,
-        "missing_information": ["مدة الأعراض", "الشدة"] if questions else [],
-        "questions": questions,
-    }
+    require_patient_access(request, req.patient_id)
+    return await clinical_ai.detect_missing_info(
+        patient_id=req.patient_id,
+        text=req.text,
+        language=req.language,
+        visit_id=req.visit_id,
+    )
 
 
 @router.post("/safety/check")
 def safety_check(request: Request, req: SafetyCheckRequest):
-    require_roles(request, "patient", "doctor", "admin")
+    require_patient_access(request, req.patient_id)
     return _evaluate_safety_rules(req.text, req.vitals)
 
 
@@ -304,8 +232,8 @@ def list_alerts(request: Request, status: Optional[str] = None):
 
 @router.post("/alerts/{alert_id}/resolve")
 def resolve_alert(alert_id: str, request: Request):
-    user = require_roles(request, "doctor")
-    reviewer = user.get("doctor_id") or user["sub"] if user else "doc_003"
+    user = require_roles(request, "doctor", "admin")
+    reviewer = user.get("doctor_id") or user["sub"]
     updated = ClinicRepository.resolve_alert(alert_id, "resolved", reviewer)
     StoreRepository.write_audit(
         actor=reviewer,
@@ -326,7 +254,7 @@ def list_rules(request: Request):
 @router.put("/rules/{rule_id}")
 def update_rule(rule_id: str, request: Request, req: UpdateRuleRequest):
     user = require_roles(request, "doctor", "admin")
-    reviewer = user["sub"] if user else "admin"
+    reviewer = user["sub"]
     updated = ClinicRepository.update_rule(rule_id, req.threshold, req.is_active, reviewer)
     StoreRepository.write_audit(
         actor=reviewer,
@@ -352,7 +280,7 @@ def decide_review_item(item_id: str, request: Request, req: ReviewDecisionReques
     if req.decision == "reject" and not (req.reason and req.reason.strip()):
         raise AppError(400, "INVALID_INPUT", "reason is required when rejecting")
 
-    reviewer = user.get("doctor_id") or user["sub"] if user else "doc_003"
+    reviewer = user.get("doctor_id") or user["sub"]
     res = ClinicRepository.decide_review_item(item_id, req.decision, reviewer, req.edited_text)
     StoreRepository.write_audit(
         actor=reviewer,
@@ -366,8 +294,8 @@ def decide_review_item(item_id: str, request: Request, req: ReviewDecisionReques
 
 @router.get("/patients/{patient_id}/timeline")
 def get_patient_timeline(patient_id: str, request: Request, event_type: Optional[str] = None):
-    user = require_roles(request, "patient", "doctor", "admin")
-    role = user.get("role") if user else "doctor"
+    user = require_patient_access(request, patient_id)
+    role = user["role"]
     patient = StoreRepository.get_patient(patient_id)
 
     events: List[Dict[str, Any]] = []

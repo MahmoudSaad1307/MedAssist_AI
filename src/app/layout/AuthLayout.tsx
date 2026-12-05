@@ -2,11 +2,11 @@ import React from 'react';
 import { Link, Outlet } from 'react-router-dom';
 import { useTranslation } from 'react-i18next';
 import { Activity, ShieldCheck, ArrowRight, Globe } from 'lucide-react';
-import { useDevStore, type AppLanguage } from '@/dev/dev-store';
+import { usePreferencesStore, type AppLanguage } from '@/core/preferences/preferences.store';
 
 export const AuthLayout: React.FC = () => {
   const { t, i18n } = useTranslation('common');
-  const { language, setLanguage } = useDevStore();
+  const { language, setLanguage } = usePreferencesStore();
   const isAr = language === 'ar';
 
   const handleLanguageToggle = () => {

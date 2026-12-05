@@ -4,7 +4,7 @@ import { Button } from '@/shared/ui/Button';
 import { VoiceInputButton } from '@/shared/ui/VoiceInputButton';
 import { appendSpokenText } from '@/shared/utils/speech-to-text';
 import { useParseIntent } from '../api/appointments.queries';
-import { useDevStore } from '@/dev/dev-store';
+import { usePreferencesStore } from '@/core/preferences/preferences.store';
 import { getErrorMessage } from '@/core/api/error-messages';
 import { Sparkles, ArrowRight, AlertCircle, Bot } from 'lucide-react';
 import { BookingChat } from './BookingChat';
@@ -22,6 +22,7 @@ import {
   type ChatAnswer,
   type FollowUp,
 } from '../models/booking-chat';
+import { useBookingDoctors } from '../models/doctor-directory';
 import { clinicToday } from '../models/clinic-dates';
 import { fromVisitOn } from '../models/reschedule';
 import type { Appointment, ParseIntentResponse } from '../models/appointment';
@@ -61,11 +62,12 @@ export const IntentForm: React.FC<IntentFormProps> = ({
   const [text, setText] = useState(initialText);
   const [errorText, setErrorText] = useState<string | null>(null);
   const [chat, setChat] = useState<OpenChat | null>(null);
-  const { language } = useDevStore();
+  const { language } = usePreferencesStore();
   const patientId = useCurrentPatientId();
   const isAr = language === 'ar';
   const moving = variant === 'reschedule';
   const parseMutation = useParseIntent();
+  useBookingDoctors();
 
   const quickPresets = moving
     ? isAr

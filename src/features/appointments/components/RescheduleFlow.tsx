@@ -22,7 +22,7 @@ import { useRescheduleAppointment } from '../api/appointments.queries';
 import { appointmentKeys } from '../api/appointments.keys';
 import { requestedMinutes } from '../models/best-slots';
 import { asSoonAsPossible } from '../models/booking-chat';
-import { bookingDoctorName } from '../models/doctor-directory';
+import { useBookingDoctors, bookingDoctorName } from '../models/doctor-directory';
 import { canMoveTo, rescheduleSearch } from '../models/reschedule';
 
 interface RescheduleFlowProps {
@@ -66,8 +66,9 @@ export const RescheduleFlow: React.FC<RescheduleFlowProps> = ({
 }) => {
   const { i18n } = useTranslation('common');
   const isAr = i18n.language === 'ar';
+  const { data: bookingDoctors = [] } = useBookingDoctors();
   if (!appointment) return null;
-  const doctor = bookingDoctorName(appointment.doctor_id, isAr) ?? appointment.doctor_name;
+  const doctor = bookingDoctorName(appointment.doctor_id, isAr, bookingDoctors) ?? appointment.doctor_name;
 
   return (
     <Dialog open={isOpen} onOpenChange={(open) => !open && onClose()}>

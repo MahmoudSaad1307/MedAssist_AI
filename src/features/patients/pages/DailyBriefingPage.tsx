@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import { Link } from 'react-router-dom';
 import {
   ArrowLeft,
@@ -9,23 +9,48 @@ import {
   CheckCircle2,
   UserCheck,
 } from 'lucide-react';
+import { useQuery } from '@tanstack/react-query';
 import { QueryBoundary } from '@/shared/ui/QueryBoundary';
 import { AudioPlayer } from '@/shared/ui/AudioPlayer';
 import { TranscriptView } from '@/shared/ui/TranscriptView';
 import { formatBilingualMedicineTranscript } from '@/shared/utils/bilingual-medicine';
-import { useDevStore } from '@/dev/dev-store';
+import { useAuthStore } from '@/core/auth/auth.store';
+import { usePreferencesStore } from '@/core/preferences/preferences.store';
+import { clinicApi } from '@/features/clinic/api/clinic.api';
 import { useDailyBriefing } from '../api/patients.queries';
 import type { RecordLanguage } from '../models/patient';
 
 const DailyBriefingPage: React.FC = () => {
-  const { language: appLang } = useDevStore();
+  const { user } = useAuthStore();
+  const appLang = usePreferencesStore((state) => state.language);
   const [selectedLang, setSelectedLang] = useState<RecordLanguage>(appLang);
-  const [doctorId, setDoctorId] = useState('doc_003');
+  const [doctorId, setDoctorId] = useState(user?.doctor_id ?? '');
 
-  const briefingQuery = useDailyBriefing({
-    doctor_id: doctorId,
-    language: selectedLang,
+  const doctorsQuery = useQuery({
+    queryKey: ['clinic', 'doctors', 'briefing'] as const,
+    queryFn: () => clinicApi.getDoctors(),
+    staleTime: 5 * 60 * 1000,
   });
+  const doctorList = doctorsQuery.data;
+
+  useEffect(() => {
+    if (!doctorId) {
+      if (user?.doctor_id) {
+        setDoctorId(user.doctor_id);
+      } else if (doctorList && doctorList.length > 0 && doctorList[0]) {
+        setDoctorId(doctorList[0].doctor_id);
+      }
+    }
+  }, [doctorId, user?.doctor_id, doctorList]);
+  const doctors = doctorList ?? [];
+
+  const briefingQuery = useDailyBriefing(
+    {
+      doctor_id: doctorId,
+      language: selectedLang,
+    },
+    Boolean(doctorId)
+  );
 
   const isAr = selectedLang === 'ar';
 
@@ -48,15 +73,19 @@ const DailyBriefingPage: React.FC = () => {
             aria-label="Select doctor for daily briefing"
             className="rounded-xl border border-[var(--border-default)] bg-[var(--surface-card)] px-3 py-1.5 text-xs font-semibold text-[var(--text-primary)] focus-ring"
           >
-            <option value="doc_003">
-              {isAr ? 'د. طارق منصور التجريبي (الباطنة العامة)' : 'Dr. Tarek Mansour (Internal Medicine)'}
-            </option>
-            <option value="doc_004">
-              {isAr ? 'د. سارة التجريبية (أمراض القلب)' : 'Dr. Sarah Demo (Cardiology)'}
-            </option>
-            <option value="doc_005">
-              {isAr ? 'د. أحمد حسن التجريبي (الغدد الصماء)' : 'Dr. Ahmed Demo (Endocrinology)'}
-            </option>
+            {doctors.length === 0 ? (
+              <option value={doctorId}>
+                {doctorId || (isAr ? 'اختر الطبيب' : 'Select doctor')}
+              </option>
+            ) : (
+              doctors.map((doc) => (
+                <option key={doc.doctor_id} value={doc.doctor_id}>
+                  {isAr
+                    ? `${doc.full_name} (${doc.specialty})`
+                    : `${doc.full_name_en} (${doc.specialty})`}
+                </option>
+              ))
+            )}
           </select>
 
           <div className="flex items-center gap-1 rounded-xl bg-[var(--surface-card)] p-1 border border-[var(--border-default)]">

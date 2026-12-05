@@ -13,7 +13,7 @@ import {
 import { Button } from '@/shared/ui/Button';
 import { AlertCircle, Trash2 } from 'lucide-react';
 import { useCancelAppointment } from '../api/appointments.queries';
-import { bookingDoctorName } from '../models/doctor-directory';
+import { useBookingDoctors, bookingDoctorName } from '../models/doctor-directory';
 import { useToast } from '@/shared/ui/use-toast';
 import { getErrorMessage } from '@/core/api/error-messages';
 
@@ -30,12 +30,13 @@ export const CancelDialog: React.FC<CancelDialogProps> = ({
 }) => {
   const { i18n } = useTranslation('common');
   const isAr = i18n.language === 'ar';
+  const { data: bookingDoctors = [] } = useBookingDoctors();
   const { toast } = useToast();
   const cancelMutation = useCancelAppointment();
   const [errorText, setErrorText] = useState<string | null>(null);
 
   if (!appointment) return null;
-  const doctorName = bookingDoctorName(appointment.doctor_id, isAr) ?? appointment.doctor_name;
+  const doctorName = bookingDoctorName(appointment.doctor_id, isAr, bookingDoctors) ?? appointment.doctor_name;
 
   const handleConfirmCancel = async () => {
     setErrorText(null);

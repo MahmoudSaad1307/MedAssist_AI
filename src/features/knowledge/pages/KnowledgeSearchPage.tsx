@@ -75,8 +75,8 @@ const KnowledgeSearchPage: React.FC = () => {
           </div>
           <p className="text-xs text-[var(--text-secondary)] mt-0.5">
             {isAr
-              ? 'استرجاع دقيق من الأبحاث الطبية المعتمدة والإرشادات السريرية للمؤسسات الصحية (N1)'
-              : 'Grounded vector retrieval across verified medical literature and institutional guidelines (N1)'}
+              ? 'استرجاع دقيق من الأبحاث الطبية المعتمدة والإرشادات السريرية للمؤسسات الصحية'
+              : 'Grounded vector retrieval across verified medical literature and institutional guidelines'}
           </p>
         </div>
 

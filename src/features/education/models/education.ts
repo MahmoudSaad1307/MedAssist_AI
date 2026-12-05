@@ -66,11 +66,14 @@ export interface GeneratedContentItem {
   content_id: string;
   language: ContentLanguage;
   review_status: ReviewStatus;
+  source?: 'ai' | 'fallback';
+  safety_flags?: string[];
 }
 
 /** N9 response */
 export interface GenerateContentResponse {
   items: GeneratedContentItem[];
+  warnings?: string[];
 }
 
 /** N10 source passage (embeds PassageItem inline) */

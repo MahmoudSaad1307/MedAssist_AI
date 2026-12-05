@@ -1,7 +1,7 @@
 import React, { useId, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import type { ParsedIntent, ParseIntentResponse, SlotItem, TimeOfDay } from '../models/appointment';
-import { BOOKING_DOCTORS, type BookingDoctor } from '../models/doctor-directory';
+import { useBookingDoctors, type BookingDoctor } from '../models/doctor-directory';
 import { clockText, partOfDay } from '../models/best-slots';
 import { BestSlots } from './BestSlots';
 import { Button } from '@/shared/ui/Button';
@@ -49,6 +49,7 @@ export const IntentConfirm: React.FC<IntentConfirmProps> = ({
 }) => {
   const { i18n } = useTranslation('common');
   const isAr = i18n.language === 'ar';
+  const { data: bookingDoctors = [] } = useBookingDoctors();
   const [intent, setIntent] = useState<ParsedIntent>({ ...initialIntent });
   const [adjusting, setAdjusting] = useState(false);
   const adjustId = useId();
@@ -222,7 +223,7 @@ export const IntentConfirm: React.FC<IntentConfirmProps> = ({
                   <SelectItem value="all">
                     {isAr ? 'أي طبيب متاح' : 'Any Available Doctor'}
                   </SelectItem>
-                  {BOOKING_DOCTORS.map((doc) => (
+                  {bookingDoctors.map((doc) => (
                     <SelectItem key={doc.id} value={doc.id}>
                       {isAr
                         ? `${doc.name_ar} (${doc.specialty_ar})`

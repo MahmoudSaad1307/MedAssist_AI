@@ -33,11 +33,6 @@ export const featureRegistry: FeatureConfig[] = [
         lazy: () => import('@/features/patients/pages/DailyBriefingPage'),
       },
       {
-        path: 'gateway',
-        roles: ['patient', 'doctor', 'admin'],
-        lazy: () => import('@/features/patients/pages/AutomationGatewayPage'),
-      },
-      {
         path: ':patientId',
         lazy: () => import('@/features/patients/pages/PatientDetailPage'),
       },

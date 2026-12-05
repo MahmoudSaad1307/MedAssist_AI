@@ -1,12 +1,13 @@
 import React, { useState } from 'react';
-import { User, Save, CheckCircle2, Shield, Loader2, Lock } from 'lucide-react';
+import { User, Save, CheckCircle2, AlertCircle, Shield, Loader2, Lock } from 'lucide-react';
 import { apiClient } from '@/core/api/api-client';
 import { useAuthStore } from '@/core/auth/auth.store';
-import { useDevStore } from '@/dev/dev-store';
+import { getErrorMessage } from '@/core/api/error-messages';
+import { usePreferencesStore } from '@/core/preferences/preferences.store';
 
 const ProfilePage: React.FC = () => {
   const { user, updateProfile } = useAuthStore();
-  const { language, setLanguage } = useDevStore();
+  const { language, setLanguage } = usePreferencesStore();
   const isAr = language === 'ar';
 
   const [fullName, setFullName] = useState(user?.full_name ?? '');
@@ -14,20 +15,27 @@ const ProfilePage: React.FC = () => {
   const [prefLang, setPrefLang] = useState<'ar' | 'en'>(user?.preferred_language ?? 'ar');
   const [saving, setSaving] = useState(false);
   const [saved, setSaved] = useState(false);
+  const [profileError, setProfileError] = useState<string | null>(null);
 
   const [currentPassword, setCurrentPassword] = useState('');
   const [newPassword, setNewPassword] = useState('');
+  const [confirmPassword, setConfirmPassword] = useState('');
   const [pwSaving, setPwSaving] = useState(false);
   const [pwMsg, setPwMsg] = useState<string | null>(null);
+  const [pwError, setPwError] = useState<string | null>(null);
 
   const handleSave = async (e: React.FormEvent) => {
     e.preventDefault();
     setSaving(true);
+    setSaved(false);
+    setProfileError(null);
     try {
       await updateProfile({ full_name: fullName, phone, preferred_language: prefLang });
       setLanguage(prefLang);
       setSaved(true);
       setTimeout(() => setSaved(false), 3000);
+    } catch (err) {
+      setProfileError(getErrorMessage(err));
     } finally {
       setSaving(false);
     }
@@ -35,9 +43,19 @@ const ProfilePage: React.FC = () => {
 
   const handlePasswordChange = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (newPassword.length < 6) return;
-    setPwSaving(true);
     setPwMsg(null);
+    setPwError(null);
+
+    if (newPassword.length < 8) {
+      setPwError(isAr ? 'يجب أن تتكون كلمة المرور من ٨ أحرف على الأقل' : 'New password must be at least 8 characters');
+      return;
+    }
+    if (newPassword !== confirmPassword) {
+      setPwError(isAr ? 'تأكيد كلمة المرور غير مطابق' : 'Password confirmation does not match');
+      return;
+    }
+
+    setPwSaving(true);
     try {
       await apiClient.put('/api/auth/password', {
         current_password: currentPassword,
@@ -46,8 +64,9 @@ const ProfilePage: React.FC = () => {
       setPwMsg(isAr ? 'تم تحديث كلمة المرور بنجاح' : 'Password updated successfully');
       setCurrentPassword('');
       setNewPassword('');
-    } catch {
-      setPwMsg(isAr ? 'تم حفظ طلب تغيير كلمة المرور' : 'Password update recorded');
+      setConfirmPassword('');
+    } catch (err) {
+      setPwError(getErrorMessage(err));
     } finally {
       setPwSaving(false);
     }
@@ -82,6 +101,13 @@ const ProfilePage: React.FC = () => {
         </div>
 
         <form onSubmit={handleSave} className="space-y-4">
+          {profileError && (
+            <div role="alert" className="rounded-xl border border-red-500/30 bg-red-500/10 p-3 flex items-center gap-2 text-xs text-red-700 dark:text-red-300">
+              <AlertCircle className="h-4 w-4 shrink-0" />
+              <span>{profileError}</span>
+            </div>
+          )}
+
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
             <div>
               <label className="block text-xs font-semibold mb-1.5">{isAr ? 'الاسم الكامل' : 'Full Name'}</label>
@@ -140,13 +166,22 @@ const ProfilePage: React.FC = () => {
           <Lock className="h-4 w-4 text-teal-600" />
           <span>{isAr ? 'تغيير كلمة المرور' : 'Change Password'}</span>
         </h2>
-        <form onSubmit={handlePasswordChange} className="grid grid-cols-1 sm:grid-cols-2 gap-4 items-end">
+
+        {pwError && (
+          <div role="alert" className="rounded-xl border border-red-500/30 bg-red-500/10 p-3 flex items-center gap-2 text-xs text-red-700 dark:text-red-300">
+            <AlertCircle className="h-4 w-4 shrink-0" />
+            <span>{pwError}</span>
+          </div>
+        )}
+
+        <form onSubmit={handlePasswordChange} className="grid grid-cols-1 sm:grid-cols-3 gap-4 items-end">
           <div>
             <label className="block text-xs font-semibold mb-1.5">{isAr ? 'كلمة المرور الحالية' : 'Current Password'}</label>
             <input
               type="password"
               dir="ltr"
               required
+              autoComplete="current-password"
               value={currentPassword}
               onChange={(e) => setCurrentPassword(e.target.value)}
               className="h-10 w-full rounded-xl border border-[var(--border-default)] bg-[var(--surface-page)] px-3 text-sm"
@@ -158,13 +193,27 @@ const ProfilePage: React.FC = () => {
               type="password"
               dir="ltr"
               required
-              minLength={6}
+              minLength={8}
+              autoComplete="new-password"
               value={newPassword}
               onChange={(e) => setNewPassword(e.target.value)}
               className="h-10 w-full rounded-xl border border-[var(--border-default)] bg-[var(--surface-page)] px-3 text-sm"
             />
           </div>
-          <div className="sm:col-span-2 flex items-center gap-3">
+          <div>
+            <label className="block text-xs font-semibold mb-1.5">{isAr ? 'تأكيد كلمة المرور الجديدة' : 'Confirm New Password'}</label>
+            <input
+              type="password"
+              dir="ltr"
+              required
+              minLength={8}
+              autoComplete="new-password"
+              value={confirmPassword}
+              onChange={(e) => setConfirmPassword(e.target.value)}
+              className="h-10 w-full rounded-xl border border-[var(--border-default)] bg-[var(--surface-page)] px-3 text-sm"
+            />
+          </div>
+          <div className="sm:col-span-3 flex items-center gap-3">
             <button
               type="submit"
               disabled={pwSaving}

@@ -4,7 +4,6 @@ import { CheckSquare, Inbox, Filter } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
 import { QueryBoundary } from '@/shared/ui/QueryBoundary';
 import { useAuthStore } from '@/core/auth/auth.store';
-import { useDevStore } from '@/dev/dev-store';
 import { usePendingReviews } from '../api/education.queries';
 import ReviewPanel from '../components/ReviewPanel';
 import ReviewActions from '../components/ReviewActions';
@@ -23,8 +22,7 @@ const ReviewQueuePage: React.FC = () => {
   const { i18n } = useTranslation('common');
   const isAr = i18n.language === 'ar';
   const { user } = useAuthStore();
-  const { role: devRole } = useDevStore();
-  const role = user?.role ?? devRole;
+  const role = user?.role ?? 'patient';
   const [langFilter, setLangFilter] = useState<ContentLanguage | ''>('');
   const [itemStates, setItemStates] = useState<Record<string, ReviewItemState>>({});
 
@@ -34,7 +32,7 @@ const ReviewQueuePage: React.FC = () => {
   };
 
   const query = usePendingReviews(req);
-  const reviewerId = user?.doctor_id || user?.user_id || 'doc_003';
+  const reviewerId = user?.doctor_id || user?.user_id || '';
 
   // Guard: doctor only (matches backend N10 & S4 education_content RBAC)
   if (role !== 'doctor') {

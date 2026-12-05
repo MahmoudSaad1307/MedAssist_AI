@@ -133,9 +133,17 @@ def test_nothing_is_generated_without_a_verified_result(seeded):
     assert seeded.queries == [] and seeded.prompts == []
 
 
-def test_retrieval_is_off_by_default_so_nothing_is_written_from_model_knowledge(seeded):
+def test_retrieval_off_mode_blocks_generation_and_empty_kb_fails_closed(seeded, monkeypatch):
     knowledge_client.set_search_override(None)
     verify()
+
+    # Empty knowledge base fails closed (422 NO_SOURCES_FOUND) without generating from model weights
+    res_empty = generate()
+    assert res_empty.status_code in (422, 503)
+    assert seeded.prompts == [] and fetch().json() is None
+
+    # Explicit kill-switch MEDASSIST_KNOWLEDGE_MODE=off returns 503 KNOWLEDGE_UNAVAILABLE
+    monkeypatch.setenv("MEDASSIST_KNOWLEDGE_MODE", "off")
     res = generate()
     assert res.status_code == 503 and res.json()["code"] == "KNOWLEDGE_UNAVAILABLE"
     assert seeded.prompts == [] and fetch().json() is None
@@ -201,11 +209,11 @@ def test_a_patient_sees_nothing_until_a_doctor_approves(seeded):
 def test_patients_and_service_keys_cannot_generate_or_decide(seeded):
     verify()
     assert generate(hdrs=PATIENT).status_code == 403
-    assert generate(hdrs=KEY).status_code == 403  # a bare service key is not a person
+    assert generate(hdrs=KEY).status_code == 401  # a bare service key is not authenticated
     draft = generate().json()
     assert decide(draft["explanation_id"], hdrs=PATIENT).status_code == 403
-    assert decide(draft["explanation_id"], hdrs=KEY).status_code == 403
-    assert fetch(hdrs=KEY).status_code == 403
+    assert decide(draft["explanation_id"], hdrs=KEY).status_code == 401
+    assert fetch(hdrs=KEY).status_code == 401
 
 
 def test_edit_replaces_the_text_and_approves_in_one_step(seeded):

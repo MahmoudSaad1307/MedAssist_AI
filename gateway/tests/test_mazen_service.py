@@ -20,7 +20,12 @@ from clients import mazen_client  # noqa: E402
 from repositories.store import reset_memory_store  # noqa: E402
 from core.auth_utils import create_access_token  # noqa: E402
 
-AUTH_HEADERS = {"X-MedAssist-Key": "dev_local_gateway_key_secret_123"}
+PATIENT_HEADERS = {
+    "Authorization": f"Bearer {create_access_token({'sub': 'usr_pat_001', 'role': 'patient', 'patient_id': 'pat_001'})}"
+}
+DOCTOR_HEADERS = {
+    "Authorization": f"Bearer {create_access_token({'sub': 'usr_doc_003', 'role': 'doctor', 'doctor_id': 'doc_003'})}"
+}
 SERVICE = "http://mazen-service:8100"
 client = TestClient(app)
 _RealAsyncClient = httpx.AsyncClient
@@ -54,7 +59,7 @@ def test_m1_to_m13_go_to_mazens_service_with_the_contract_body_and_key(monkeypat
     res = client.get(
         "/api/appointments/slots",
         params={"date_from": "2026-12-05", "date_to": "2026-12-11", "doctor_id": "doc_003"},
-        headers=AUTH_HEADERS,
+        headers=PATIENT_HEADERS,
     )
 
     assert res.status_code == 200
@@ -72,7 +77,7 @@ def test_the_services_errors_come_back_unchanged(monkeypatch):
     calls = service_answers(monkeypatch, lambda request: httpx.Response(409, json=taken))
 
     res = client.post(
-        "/api/appointments", json={"patient_id": "pat_001", "slot_id": "slot_x", "reason_text": None}, headers=AUTH_HEADERS
+        "/api/appointments", json={"patient_id": "pat_001", "slot_id": "slot_x", "reason_text": None}, headers=PATIENT_HEADERS
     )
 
     assert res.status_code == 409
@@ -85,24 +90,17 @@ def test_a_service_that_cannot_be_reached_is_503(monkeypatch):
         raise httpx.ConnectError("connection refused", request=request)
 
     service_answers(monkeypatch, down)
-    res = client.get("/api/reminders", params={"patient_id": "pat_001"}, headers=AUTH_HEADERS)
+    res = client.get("/api/reminders", params={"patient_id": "pat_001"}, headers=PATIENT_HEADERS)
     assert res.status_code == 503
     assert res.json()["code"] == "AI_UNAVAILABLE"
 
 
-def test_without_the_service_url_they_still_go_to_n8n(monkeypatch):
-    monkeypatch.delenv("MAZEN_SERVICE_URL")
-    forwarded = []
+def test_without_the_service_url_returns_service_unavailable(monkeypatch):
+    monkeypatch.delenv("MAZEN_SERVICE_URL", raising=False)
+    res = client.get("/api/appointments", params={"patient_id": "pat_001"}, headers=PATIENT_HEADERS)
 
-    async def fake_n8n(webhook_path, payload):
-        forwarded.append((webhook_path, payload))
-        return JSONResponse(status_code=200, content={"items": [], "total": 0})
-
-    monkeypatch.setattr(mazen_client, "forward_to_n8n", fake_n8n)
-    res = client.get("/api/appointments", params={"patient_id": "pat_001"}, headers=AUTH_HEADERS)
-
-    assert res.status_code == 200
-    assert forwarded == [("appointments-list", {"patient_id": "pat_001", "status": None})]
+    assert res.status_code == 503
+    assert res.json()["code"] == "SERVICE_UNAVAILABLE"
 
 
 # ---------- S4 for follow-up summaries ----------
@@ -113,7 +111,7 @@ def review(decision="approve", entity_id="fu_0007", **extra):
         "/api/approvals",
         json={"entity_type": "followup_summary", "entity_id": entity_id, "decision": decision,
               "reviewer_id": "doc_003", "edited_fields": None, "reason": None, **extra},
-        headers=AUTH_HEADERS,
+        headers=DOCTOR_HEADERS,
     )
 
 
@@ -240,6 +238,10 @@ def test_the_admin_and_internal_service_calls_may_use_any(monkeypatch):
 
     assert client.get("/api/appointments", params={"patient_id": "pat_001"}, headers=admin).status_code == 200
     assert client.get("/api/doctor/followups", params={"doctor_id": "doc_004"}, headers=admin).status_code == 200
-    # The key alone, without a login: the website's demo logins and other services.
-    assert client.get("/api/reminders", params={"patient_id": "pat_001"}, headers=AUTH_HEADERS).status_code == 200
-    assert len(calls) == 3
+    # Bare X-MedAssist-Key without user login must be rejected with 401
+    assert client.get(
+        "/api/reminders",
+        params={"patient_id": "pat_001"},
+        headers={"X-MedAssist-Key": "dev_local_gateway_key_secret_123"},
+    ).status_code == 401
+    assert len(calls) == 2

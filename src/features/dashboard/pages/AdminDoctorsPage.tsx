@@ -1,12 +1,13 @@
 import React, { useEffect, useState } from 'react';
 import { Plus, Stethoscope, CheckCircle2 } from 'lucide-react';
 import { apiClient } from '@/core/api/api-client';
-import { useDevStore } from '@/dev/dev-store';
+import { getErrorMessage } from '@/core/api/error-messages';
+import { usePreferencesStore } from '@/core/preferences/preferences.store';
 import { clinicApi } from '@/features/clinic/api/clinic.api';
 import type { DoctorProfile, Specialty } from '@/features/clinic/mocks/clinic.data';
 
 const AdminDoctorsPage: React.FC = () => {
-  const { language } = useDevStore();
+  const { language } = usePreferencesStore();
   const isAr = language === 'ar';
   const [doctors, setDoctors] = useState<DoctorProfile[]>([]);
   const [specialties, setSpecialties] = useState<Specialty[]>([]);
@@ -17,14 +18,20 @@ const AdminDoctorsPage: React.FC = () => {
   const [titleAr, setTitleAr] = useState('استشاري');
   const [fee, setFee] = useState('400');
   const [savedMsg, setSavedMsg] = useState<string | null>(null);
+  const [errorMsg, setErrorMsg] = useState<string | null>(null);
 
   useEffect(() => {
-    clinicApi.getDoctors().then(setDoctors).catch(() => {});
-    clinicApi.getSpecialties().then(setSpecialties).catch(() => {});
+    Promise.all([clinicApi.getDoctors(), clinicApi.getSpecialties()])
+      .then(([docs, specs]) => {
+        setDoctors(docs);
+        setSpecialties(specs);
+      })
+      .catch((err) => setErrorMsg(getErrorMessage(err)));
   }, []);
 
   const handleCreate = async (e: React.FormEvent) => {
     e.preventDefault();
+    setErrorMsg(null);
     const spec = specialties.find((s) => s.specialty_id === specialtyId);
     try {
       const created = await apiClient.post<DoctorProfile>('/api/admin/doctors', {
@@ -35,34 +42,13 @@ const AdminDoctorsPage: React.FC = () => {
         consultation_fee: Number(fee) || 350,
       });
       setDoctors((prev) => [created, ...prev]);
-    } catch {
-      const localDoc: DoctorProfile = {
-        doctor_id: `doc_${Date.now()}`,
-        full_name: fullName,
-        full_name_en: fullName,
-        specialty: spec?.name_ar ?? 'الباطنة العامة',
-        specialty_id: specialtyId,
-        branch_id: 'branch_cairo',
-        title_ar: titleAr,
-        title_en: 'Specialist',
-        bio_ar: '',
-        bio_en: '',
-        qualifications_ar: '',
-        experience_years: 5,
-        consultation_fee: Number(fee) || 350,
-        languages: ['ar'],
-        rating_avg: 5.0,
-        rating_count: 0,
-        is_accepting_bookings: true,
-        next_available_slot: 'غداً • ١٠:٠٠ ص',
-        working_days_ar: 'السبت – الأربعاء',
-      };
-      setDoctors((prev) => [localDoc, ...prev]);
+      setFullName('');
+      setShowAdd(false);
+      setSavedMsg(isAr ? 'تمت إضافة الطبيب بنجاح' : 'Doctor added successfully');
+      setTimeout(() => setSavedMsg(null), 3000);
+    } catch (err) {
+      setErrorMsg(getErrorMessage(err));
     }
-    setFullName('');
-    setShowAdd(false);
-    setSavedMsg(isAr ? 'تمت إضافة الطبيب بنجاح' : 'Doctor added successfully');
-    setTimeout(() => setSavedMsg(null), 3000);
   };
 
   return (
@@ -83,6 +69,12 @@ const AdminDoctorsPage: React.FC = () => {
           <span>{isAr ? 'إضافة طبيب جديد' : 'Add Doctor'}</span>
         </button>
       </div>
+
+      {errorMsg && (
+        <div role="alert" className="rounded-xl border border-rose-500/30 bg-rose-500/10 p-3 text-xs font-semibold text-rose-700 dark:text-rose-300">
+          {errorMsg}
+        </div>
+      )}
 
       {savedMsg && (
         <div className="rounded-xl bg-emerald-500/10 border border-emerald-500/30 p-3 flex items-center gap-2 text-xs font-bold text-emerald-700 dark:text-emerald-300">

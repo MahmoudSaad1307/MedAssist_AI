@@ -1,8 +1,11 @@
 import re
-from fastapi import APIRouter
+from fastapi import APIRouter, Depends, Request
 from pydantic import BaseModel, ConfigDict
 from typing import Optional, Dict, Any
+from core.deps import roles
 from core.errors import AppError
+from core.ownership import require_patient_access
+from core.ratelimit import limiter
 from clients.ollama_client import generate_llm_completion
 from clients.tts_engine import synthesize_sections
 from repositories.store import StoreRepository
@@ -83,7 +86,7 @@ def build_deidentified_clinical_prompt(patient: Dict[str, Any], language: str) -
 
 
 @router.post("", status_code=201)
-def register_patient(req: RegisterPatientRequest):
+def register_patient(req: RegisterPatientRequest, user: dict = Depends(roles("doctor", "admin"))):
     if not req.full_name or not req.full_name.strip():
         raise AppError(400, "INVALID_INPUT", "full_name is required")
     if not req.date_of_birth or not DATE_RE.match(req.date_of_birth):
@@ -106,7 +109,7 @@ def register_patient(req: RegisterPatientRequest):
     )
 
     StoreRepository.write_audit(
-        actor="clinical_staff",
+        actor=user.get("doctor_id") or user["sub"],
         action="patient_registered",
         workflow_id="patient-registration",
         entity_type="patient",
@@ -117,14 +120,15 @@ def register_patient(req: RegisterPatientRequest):
 
 
 @router.get("")
-def list_patients(search: Optional[str] = None, limit: int = 50):
+def list_patients(search: Optional[str] = None, limit: int = 50, _user: dict = Depends(roles("doctor", "admin"))):
     if limit < 1 or limit > 100:
         raise AppError(400, "INVALID_INPUT", "limit must be between 1 and 100")
     return StoreRepository.list_patients(search=search, limit=limit)
 
 
 @router.get("/{patient_id}")
-def get_patient(patient_id: str, language: Optional[str] = None):
+def get_patient(patient_id: str, request: Request, language: Optional[str] = None):
+    require_patient_access(request, patient_id)
     pat = StoreRepository.get_patient(patient_id)
     lang = language if language in ("ar", "en") else pat["language"]
     pat["latest_summary"] = StoreRepository.get_latest_summary(patient_id, lang)
@@ -132,7 +136,9 @@ def get_patient(patient_id: str, language: Optional[str] = None):
 
 
 @router.post("/{patient_id}/summary", status_code=201)
-async def summarize_patient(patient_id: str, req: SummarizePatientRequest):
+@limiter.limit("30/minute")
+async def summarize_patient(patient_id: str, request: Request, req: SummarizePatientRequest):
+    user = require_patient_access(request, patient_id)
     if req.language not in ("ar", "en"):
         raise AppError(400, "INVALID_INPUT", "language must be 'ar' or 'en'")
 
@@ -164,7 +170,7 @@ async def summarize_patient(patient_id: str, req: SummarizePatientRequest):
     )
 
     StoreRepository.write_audit(
-        actor="gateway_ai",
+        actor=user["sub"],
         action="patient_summary_drafted",
         workflow_id="patient-summarization",
         entity_type="patient_summary",
@@ -177,7 +183,9 @@ async def summarize_patient(patient_id: str, req: SummarizePatientRequest):
 
 
 @router.post("/{patient_id}/readaloud")
-def generate_readaloud(patient_id: str, req: ReadAloudRequest):
+@limiter.limit("30/minute")
+def generate_readaloud(patient_id: str, request: Request, req: ReadAloudRequest):
+    user = require_patient_access(request, patient_id)
     if req.language not in ("ar", "en"):
         raise AppError(400, "INVALID_INPUT", "language must be 'ar' or 'en'")
 
@@ -200,7 +208,7 @@ def generate_readaloud(patient_id: str, req: ReadAloudRequest):
     )
 
     StoreRepository.write_audit(
-        actor="patient_portal",
+        actor=user["sub"],
         action="readaloud_generated",
         workflow_id="record-readaloud",
         entity_type="patient_summary",

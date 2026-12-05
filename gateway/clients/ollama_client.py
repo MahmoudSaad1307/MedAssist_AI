@@ -102,9 +102,17 @@ def _deterministic_clinical_fallback(
             }
 
         if "date_from" in props and "date_to" in props:
+            from datetime import date, timedelta
+            from core.time import CAIRO_TZ
+            from datetime import datetime
+
+            today = datetime.now(CAIRO_TZ).date()
+            days_until_sat = (5 - today.weekday()) % 7 or 7
+            start = today + timedelta(days=days_until_sat)
+            end = start + timedelta(days=6)
             return {
-                "date_from": "2026-11-09",
-                "date_to": "2026-11-15",
+                "date_from": start.isoformat(),
+                "date_to": end.isoformat(),
                 "time_of_day": "morning",
             }
 
@@ -130,8 +138,8 @@ def _deterministic_clinical_fallback(
 
 
 def _get_cloud_llm_config() -> Optional[Tuple[str, str, str]]:
-    """Return (api_key, base_url, model_name) when LLM_API_KEY is configured."""
-    api_key = os.getenv("LLM_API_KEY", "").strip()
+    """Return (api_key, base_url, model_name) when LLM_API_KEY (or GROQ_API_KEY) is configured."""
+    api_key = os.getenv("LLM_API_KEY", "").strip() or os.getenv("GROQ_API_KEY", "").strip()
     if not api_key:
         return None
     base_url = (os.getenv("LLM_BASE_URL", "").strip() or DEFAULT_LLM_BASE_URL).rstrip("/")
@@ -325,7 +333,11 @@ async def generate_llm_completion(
     if len(user_prompt) > 20000:
         raise AppError(400, "INPUT_TOO_LONG", "user_prompt exceeds maximum length of 20000 characters")
 
-    forced_mode = os.getenv("MEDASSIST_AI_FORCE_ERROR")
+    from core.flags import get_runtime_flags
+    from core.settings import load_settings
+
+    is_prod = load_settings().env == "production"
+    forced_mode = os.getenv("MEDASSIST_AI_FORCE_ERROR") if not is_prod else None
     if forced_mode == "503":
         raise AppError(503, "AI_UNAVAILABLE", "AI service is down or unreachable")
     if forced_mode == "504":
@@ -334,6 +346,10 @@ async def generate_llm_completion(
         raise AppError(502, "AI_INVALID_OUTPUT", "AI answer did not match the required format after retry")
 
     ai_mode = os.getenv("MEDASSIST_AI_MODE", "auto").strip().lower()
+    flag_provider = str(get_runtime_flags().get("ai_provider") or "auto").strip().lower()
+    if flag_provider in ("groq", "local", "ollama") and not (is_prod and flag_provider == "local"):
+        if ai_mode != "local" or not is_prod:
+            ai_mode = flag_provider
     model_name = get_llm_model_name()
     start_time = time.perf_counter()
 
@@ -355,9 +371,10 @@ async def generate_llm_completion(
                 start_time=start_time,
             )
         if ai_mode != "local":
-            _log_llm(f"workflow={workflow_id} LLM_API_KEY not set (ai_mode={ai_mode}); trying Ollama/local fallback")
+            _log_llm(f"workflow={workflow_id} LLM_API_KEY not set (ai_mode={ai_mode}); trying Ollama")
 
     # Try calling live Ollama first if mode is 'ollama' or 'auto'
+    ollama_failure: Optional[str] = None
     if ai_mode in ("ollama", "auto"):
         payload: Dict[str, Any] = {
             "model": model_name,
@@ -378,11 +395,13 @@ async def generate_llm_completion(
                     resp = await client.post(f"{get_ollama_base_url()}/api/chat", json=payload)
             except httpx.TimeoutException as exc:
                 _log_llm(f"workflow={workflow_id} Ollama timeout url={get_ollama_base_url()}")
+                ollama_failure = f"Ollama at {get_ollama_base_url()} timed out"
                 if ai_mode == "ollama":
-                    raise AppError(504, "TIMEOUT", f"Ollama at {get_ollama_base_url()} timed out") from exc
+                    raise AppError(504, "TIMEOUT", ollama_failure) from exc
                 break
             except httpx.RequestError as exc:
                 _log_llm(f"workflow={workflow_id} Ollama unreachable ({type(exc).__name__}) url={get_ollama_base_url()}")
+                ollama_failure = f"Ollama at {get_ollama_base_url()} is unreachable"
                 if ai_mode == "ollama":
                     raise AppError(
                         503,
@@ -393,8 +412,9 @@ async def generate_llm_completion(
 
             if resp.status_code != 200:
                 _log_llm(f"workflow={workflow_id} Ollama HTTP {resp.status_code} url={get_ollama_base_url()}")
+                ollama_failure = f"Ollama returned HTTP {resp.status_code}"
                 if ai_mode == "ollama":
-                    raise AppError(503, "AI_UNAVAILABLE", f"Ollama returned HTTP {resp.status_code}")
+                    raise AppError(503, "AI_UNAVAILABLE", ollama_failure)
                 break
 
             content_str = resp.json().get("message", {}).get("content", "")
@@ -415,7 +435,15 @@ async def generate_llm_completion(
                         "AI output did not match the required JSON schema after retry",
                     ) from exc
 
-    # Deterministic grounded execution when running without local Ollama daemon
+    if ai_mode != "local" or is_prod:
+        detail = f" ({ollama_failure})" if ollama_failure else ""
+        raise AppError(
+            503,
+            "AI_UNAVAILABLE",
+            f"AI provider is not configured (set LLM_API_KEY){detail}",
+        )
+
+    # Deterministic grounded execution ONLY when MEDASSIST_AI_MODE=local (tests/offline dev)
     output = _deterministic_clinical_fallback(workflow_id, user_prompt, response_schema)
     if response_schema:
         try:
@@ -444,10 +472,13 @@ async def generate_embeddings_vectors(texts: List[str]) -> Dict[str, Any]:
         if len(t) > 2000:
             raise AppError(400, "INVALID_INPUT", f"texts[{idx}] exceeds maximum length of 2000 characters")
 
-    if os.getenv("MEDASSIST_AI_FORCE_ERROR") == "503":
+    from core.settings import load_settings
+
+    is_prod = load_settings().env == "production"
+    if not is_prod and os.getenv("MEDASSIST_AI_FORCE_ERROR") == "503":
         raise AppError(503, "AI_UNAVAILABLE", "Embedding service is down")
 
-    ai_mode = os.getenv("MEDASSIST_AI_MODE", "auto")
+    ai_mode = os.getenv("MEDASSIST_AI_MODE", "auto").strip().lower()
     model_name = get_embed_model_name()
     dimensions = 768
 
@@ -461,27 +492,24 @@ async def generate_embeddings_vectors(texts: List[str]) -> Dict[str, Any]:
                         json={"model": model_name, "prompt": text},
                     )
                     if resp.status_code != 200:
-                        if ai_mode == "ollama":
-                            raise AppError(503, "AI_UNAVAILABLE", "Ollama embedding endpoint failed")
-                        vectors = []
-                        break
+                        raise AppError(503, "AI_UNAVAILABLE", "Embedding endpoint failed")
                     vec = resp.json().get("embedding", [])
                     if not vec:
-                        vectors = []
-                        break
+                        raise AppError(503, "AI_UNAVAILABLE", "Empty embedding returned")
                     dimensions = len(vec)
                     vectors.append(vec)
-            if len(vectors) == len(texts):
-                return {
-                    "vectors": vectors,
-                    "model": model_name,
-                    "dimensions": dimensions,
-                }
+            return {
+                "vectors": vectors,
+                "model": model_name,
+                "dimensions": dimensions,
+            }
         except httpx.RequestError as exc:
-            if ai_mode == "ollama":
-                raise AppError(503, "AI_UNAVAILABLE", "Embedding service is unreachable") from exc
+            raise AppError(503, "AI_UNAVAILABLE", "Embedding service is unreachable") from exc
 
-    # Deterministic normalized 768-d vectors for local testing
+    if is_prod or ai_mode != "local":
+        raise AppError(503, "AI_UNAVAILABLE", "Embedding service is not configured")
+
+    # Deterministic normalized 768-d vectors ONLY for explicit offline local tests
     det_vectors: List[List[float]] = []
     for text in texts:
         seed = sum(ord(c) for c in text)

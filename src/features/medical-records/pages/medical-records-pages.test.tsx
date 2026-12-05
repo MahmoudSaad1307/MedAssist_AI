@@ -7,7 +7,7 @@ import { MemoryRouter, Route, Routes } from 'react-router-dom';
 import axe from 'axe-core';
 import i18n from '@/core/i18n/i18n';
 import { ApiError } from '@/core/api/api-error';
-import { useDevStore } from '@/dev/dev-store';
+import { useMockSettingsStore } from '@/core/api/mock-settings.store';
 import { medicalRecordsApi } from '../api/medical-records.service';
 import type { MedicalDocument } from '../models/medical-records';
 import MedicalDocumentsPage from './MedicalDocumentsPage';
@@ -43,7 +43,7 @@ function renderFeature(ui: ReactElement, initialPath = '/') {
 }
 
 beforeEach(async () => {
-  useDevStore.setState({ latencyMs: 0 });
+  useMockSettingsStore.setState({ latencyMs: 0 });
   await i18n.changeLanguage('en');
   document.documentElement.dir = 'ltr';
 });
@@ -51,7 +51,7 @@ beforeEach(async () => {
 afterEach(async () => {
   cleanup();
   vi.restoreAllMocks();
-  useDevStore.setState({ latencyMs: 450 });
+  useMockSettingsStore.setState({ latencyMs: 450 });
   await i18n.changeLanguage('en');
   document.documentElement.dir = 'ltr';
 });

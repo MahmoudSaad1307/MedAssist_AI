@@ -1,5 +1,4 @@
 import type { AppointmentsApi } from './appointments.api';
-import { appointmentsMockApi } from './appointments.mock';
 import { appointmentsHttpApi } from './appointments.http';
 import { executeApiCall } from '@/core/api/mock-runner';
 import type {
@@ -16,53 +15,38 @@ import type {
   RescheduleAppointmentRequest,
 } from '../models/appointment';
 
+function run<T>(endpointId: string, mock: (api: AppointmentsApi) => Promise<T>, http: () => Promise<T>): Promise<T> {
+  if (!__MOCKS_ENABLED__) {
+    return http();
+  }
+  return executeApiCall(endpointId, async () => {
+    const { appointmentsMockApi } = await import('./appointments.mock');
+    return mock(appointmentsMockApi);
+  }, http);
+}
+
 export const appointmentsApi: AppointmentsApi = {
   parseIntent(request: ParseIntentRequest): Promise<ParseIntentResponse> {
-    return executeApiCall(
-      'M1',
-      () => appointmentsMockApi.parseIntent(request),
-      () => appointmentsHttpApi.parseIntent(request)
-    );
+    return run('M1', (api) => api.parseIntent(request), () => appointmentsHttpApi.parseIntent(request));
   },
 
   listSlots(request: SlotsRequest): Promise<SlotsResponse> {
-    return executeApiCall(
-      'M2',
-      () => appointmentsMockApi.listSlots(request),
-      () => appointmentsHttpApi.listSlots(request)
-    );
+    return run('M2', (api) => api.listSlots(request), () => appointmentsHttpApi.listSlots(request));
   },
 
   createAppointment(request: CreateAppointmentRequest): Promise<Appointment> {
-    return executeApiCall(
-      'M3',
-      () => appointmentsMockApi.createAppointment(request),
-      () => appointmentsHttpApi.createAppointment(request)
-    );
+    return run('M3', (api) => api.createAppointment(request), () => appointmentsHttpApi.createAppointment(request));
   },
 
   listAppointments(request: ListAppointmentsRequest): Promise<ListAppointmentsResponse> {
-    return executeApiCall(
-      'M4',
-      () => appointmentsMockApi.listAppointments(request),
-      () => appointmentsHttpApi.listAppointments(request)
-    );
+    return run('M4', (api) => api.listAppointments(request), () => appointmentsHttpApi.listAppointments(request));
   },
 
   cancelAppointment(request: CancelAppointmentRequest): Promise<CancelAppointmentResponse> {
-    return executeApiCall(
-      'M5',
-      () => appointmentsMockApi.cancelAppointment(request),
-      () => appointmentsHttpApi.cancelAppointment(request)
-    );
+    return run('M5', (api) => api.cancelAppointment(request), () => appointmentsHttpApi.cancelAppointment(request));
   },
 
   rescheduleAppointment(request: RescheduleAppointmentRequest): Promise<Appointment> {
-    return executeApiCall(
-      'M6',
-      () => appointmentsMockApi.rescheduleAppointment(request),
-      () => appointmentsHttpApi.rescheduleAppointment(request)
-    );
+    return run('M6', (api) => api.rescheduleAppointment(request), () => appointmentsHttpApi.rescheduleAppointment(request));
   },
 };
-

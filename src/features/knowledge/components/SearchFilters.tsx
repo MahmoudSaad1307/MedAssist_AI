@@ -1,5 +1,5 @@
 import React from 'react';
-import { useDevStore } from '@/dev/dev-store';
+import { usePreferencesStore } from '@/core/preferences/preferences.store';
 import type { KnowledgeSearchFilters } from '../models/knowledge';
 import { Select, SelectTrigger, SelectValue, SelectContent, SelectItem } from '@/shared/ui/Select';
 import { Filter, RotateCcw } from 'lucide-react';
@@ -16,7 +16,7 @@ export const SearchFilters: React.FC<SearchFiltersProps> = ({
   onChange,
   onReset,
 }) => {
-  const { language } = useDevStore();
+  const { language } = usePreferencesStore();
   const isAr = language === 'ar';
   const organizations = ['WHO', 'AHA', 'Egyptian Ministry of Health', 'ESC', 'BNF'];
   const topics = ['diabetes', 'hypertension', 'cardiology', 'pediatrics'];

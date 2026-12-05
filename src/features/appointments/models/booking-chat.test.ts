@@ -1,5 +1,6 @@
 import { describe, it, expect } from 'vitest';
 import { ApiError } from '@/core/api/api-error';
+import { MOCK_DOCTORS_FULL, MOCK_SPECIALTIES } from '@/features/clinic/mocks/clinic.data';
 import {
   FOLLOW_UPS,
   MAX_ANSWER_CHARS,
@@ -7,6 +8,7 @@ import {
   asSoonAsPossible,
   beforeVisitText,
   chatRequest,
+  doctorQuickReplies,
   earliestAnswer,
   isNotUnderstood,
   mentionsNoPreference,
@@ -20,6 +22,9 @@ import {
   understoodText,
   type FollowUp,
 } from './booking-chat';
+import { mapClinicDoctorsToBookingDoctors } from './doctor-directory';
+
+const TEST_DOCTORS = mapClinicDoctorsToBookingDoctors(MOCK_DOCTORS_FULL, MOCK_SPECIALTIES);
 import type { ParseIntentResponse, TimeOfDay } from './appointment';
 
 /** M1's answer. A specialty unless the test is about the doctor question. */
@@ -188,7 +193,7 @@ describe('What the assistant says back', () => {
     const after = understood('Mon 7 Dec to Sun 13 Dec, evening, around 17:00, with Dr. Sarah El-Masry', 'evening', {
       doctor_id: 'doc_004',
     }, ['2026-12-07', '2026-12-13']);
-    const parts = newlyUnderstood(before, after, 'en');
+    const parts = newlyUnderstood(before, after, 'en', TEST_DOCTORS);
     expect(parts).toEqual(['around 17:00', 'with Dr. Sarah El-Masry']);
     expect(understoodText(parts, 'en', 1)).toBe('Great, around 17:00, with Dr. Sarah El-Masry.');
     expect(newlyUnderstood(after, after, 'en')).toEqual([]);
@@ -217,7 +222,7 @@ describe('What the assistant says back', () => {
       '2026-12-06',
       '2026-12-06',
     ]);
-    expect(newlyUnderstood(sunday, cardiology, 'ar')).toEqual(['مع طبيب أمراض القلب والأوعية الدموية']);
+    expect(newlyUnderstood(sunday, cardiology, 'ar', TEST_DOCTORS)).toEqual(['مع طبيب أمراض القلب والأوعية الدموية']);
   });
 
   it('asks again after an unclear answer, quoting it, in two wordings by turns', () => {
@@ -358,7 +363,8 @@ describe('the questions and quick answers', () => {
   });
 
   it("offers the clinic's specialties once each, with the names M1 sends back", () => {
-    expect(FOLLOW_UPS.doctor.quickReplies.map((reply) => reply.en)).toEqual([
+    const replies = doctorQuickReplies(TEST_DOCTORS);
+    expect(replies.map((reply) => reply.en)).toEqual([
       'Internal Medicine',
       'Cardiology',
       'Endocrinology & Diabetes',
@@ -366,7 +372,7 @@ describe('the questions and quick answers', () => {
       'Pediatrics',
       'Any doctor is fine',
     ]);
-    expect(FOLLOW_UPS.doctor.quickReplies[1]?.ar).toBe('أمراض القلب والأوعية الدموية');
+    expect(replies[1]?.ar).toBe('أمراض القلب والأوعية الدموية');
     expect(
       chatRequest('Next week in the morning', [{ question: 'doctor', text: 'Cardiology' }], 'en')
     ).toBe('Next week in the morning. Doctor or specialty: Cardiology');

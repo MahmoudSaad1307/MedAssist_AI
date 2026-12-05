@@ -69,7 +69,7 @@ def admin_create_doctor(request: Request, req: CreateDoctorRequest):
     user = require_roles(request, "admin")
     doc = ClinicRepository.create_doctor(req.model_dump())
     StoreRepository.write_audit(
-        actor=user["sub"] if user else "admin_key",
+        actor=user["sub"],
         action="doctor_created",
         workflow_id="admin-doctors",
         entity_type="doctor",

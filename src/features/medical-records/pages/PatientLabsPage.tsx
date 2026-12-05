@@ -9,7 +9,7 @@ const PatientLabsPage: React.FC = () => {
   const { i18n } = useTranslation();
   const isAr = i18n.language === 'ar';
   const { user } = useAuthStore();
-  const patientId = user?.patient_id || 'patient_demo_001';
+  const patientId = user?.patient_id ?? '';
   const [viewMode, setViewMode] = useState<'visual' | 'table'>('visual');
 
   // Only observations a doctor has validated are ever returned by this query.

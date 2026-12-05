@@ -97,7 +97,7 @@ export const SearchBox: React.FC<SearchBoxProps> = ({
       </div>
 
       <div className="flex items-center justify-between text-[11px] text-[var(--text-muted)] px-2">
-        <span>Queries search exact vector passages with confidence scoring (N1)</span>
+        <span>Queries search exact vector passages with confidence scoring</span>
         <span>{query.length}/500 chars</span>
       </div>
     </form>

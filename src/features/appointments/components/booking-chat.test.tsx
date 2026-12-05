@@ -3,8 +3,10 @@ import { render, screen, fireEvent, waitFor, within } from '@testing-library/rea
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { IntentForm } from './IntentForm';
 import { appointmentsApi } from '../api/appointments.service';
+import { clinicApi } from '@/features/clinic/api/clinic.api';
+import { MOCK_DOCTORS_FULL, MOCK_SPECIALTIES } from '@/features/clinic/mocks/clinic.data';
 import { ApiError } from '@/core/api/api-error';
-import { useDevStore } from '@/dev/dev-store';
+import { usePreferencesStore } from '@/core/preferences/preferences.store';
 import { FakeSpeechRecognition, lastRecognition } from '@/test/fake-speech-recognition';
 import type { ParseIntentResponse, TimeOfDay } from '../models/appointment';
 
@@ -87,7 +89,9 @@ const sentTexts = () => parse.mock.calls.map(([request]) => request.text);
 
 describe('Step 1 goes on as a conversation when the first message leaves out the day or the time', () => {
   beforeEach(() => {
-    useDevStore.getState().setLanguage('en');
+    usePreferencesStore.getState().setLanguage('en');
+    vi.spyOn(clinicApi, 'getDoctors').mockResolvedValue(MOCK_DOCTORS_FULL);
+    vi.spyOn(clinicApi, 'getSpecialties').mockResolvedValue(MOCK_SPECIALTIES);
     parse = vi.spyOn(appointmentsApi, 'parseIntent');
   });
   afterEach(() => {
@@ -391,7 +395,7 @@ describe('Step 1 goes on as a conversation when the first message leaves out the
   });
 
   it('asks in Arabic on the Arabic page, and labels the answer in Arabic for M1', async () => {
-    useDevStore.getState().setLanguage('ar');
+    usePreferencesStore.getState().setLanguage('ar');
     parse
       .mockResolvedValueOnce(
         understood(
@@ -418,7 +422,7 @@ describe('Step 1 goes on as a conversation when the first message leaves out the
   });
 
   it('"مش عارف" on the Arabic page means the earliest free times too', async () => {
-    useDevStore.getState().setLanguage('ar');
+    usePreferencesStore.getState().setLanguage('ar');
     parse.mockRejectedValueOnce(NOT_UNDERSTOOD).mockResolvedValueOnce(EARLIEST);
     renderStep1();
     fireEvent.change(screen.getByLabelText('طلب حجز الموعد'), {
@@ -438,7 +442,9 @@ describe('Step 1 goes on as a conversation when the first message leaves out the
 
 describe('Step 1 also asks for a doctor or specialty when the request names neither', () => {
   beforeEach(() => {
-    useDevStore.getState().setLanguage('en');
+    usePreferencesStore.getState().setLanguage('en');
+    vi.spyOn(clinicApi, 'getDoctors').mockResolvedValue(MOCK_DOCTORS_FULL);
+    vi.spyOn(clinicApi, 'getSpecialties').mockResolvedValue(MOCK_SPECIALTIES);
     parse = vi.spyOn(appointmentsApi, 'parseIntent');
   });
   afterEach(() => vi.restoreAllMocks());
@@ -459,14 +465,16 @@ describe('Step 1 also asks for a doctor or specialty when the request names neit
       )
     ).toBeInTheDocument();
     const answers = within(screen.getByRole('group', { name: 'Quick answers' }));
-    expect(answers.getAllByRole('button').map((button) => button.textContent)).toEqual([
-      'Internal Medicine',
-      'Cardiology',
-      'Endocrinology & Diabetes',
-      'Pulmonology',
-      'Pediatrics',
-      'Any doctor is fine',
-    ]);
+    await waitFor(() =>
+      expect(answers.getAllByRole('button').map((button) => button.textContent)).toEqual([
+        'Internal Medicine',
+        'Cardiology',
+        'Endocrinology & Diabetes',
+        'Pulmonology',
+        'Pediatrics',
+        'Any doctor is fine',
+      ])
+    );
     fireEvent.click(answers.getByRole('button', { name: 'Cardiology' }));
 
     const request = 'Next week in the morning. Doctor or specialty: Cardiology';
@@ -556,7 +564,7 @@ describe('Step 1 also asks for a doctor or specialty when the request names neit
   });
 
   it('offers the specialties in Arabic on the Arabic page', async () => {
-    useDevStore.getState().setLanguage('ar');
+    usePreferencesStore.getState().setLanguage('ar');
     parse.mockResolvedValueOnce(
       understood('الاثنين 7 ديسمبر إلى الأحد 13 ديسمبر، صباحًا', 'morning', null, WEEK)
     );
@@ -568,7 +576,7 @@ describe('Step 1 also asks for a doctor or specialty when the request names neit
 
     expect(await screen.findByText(/أي طبيب أو تخصص تفضّل؟/)).toBeInTheDocument();
     expect(
-      screen.getByRole('button', { name: 'أمراض القلب والأوعية الدموية' })
+      await screen.findByRole('button', { name: 'أمراض القلب والأوعية الدموية' })
     ).toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'أي طبيب يناسبني' })).toBeInTheDocument();
   });

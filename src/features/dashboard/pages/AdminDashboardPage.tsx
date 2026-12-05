@@ -1,18 +1,24 @@
 import React, { useEffect, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { Stethoscope, UserCheck, FileText, Sliders, Calendar, Users } from 'lucide-react';
-import { useDevStore } from '@/dev/dev-store';
+import { usePreferencesStore } from '@/core/preferences/preferences.store';
+import { getErrorMessage } from '@/core/api/error-messages';
 import { clinicApi } from '@/features/clinic/api/clinic.api';
 
 const AdminDashboardPage: React.FC = () => {
-  const { language } = useDevStore();
+  const { language } = usePreferencesStore();
   const isAr = language === 'ar';
-  const [doctorCount, setDoctorCount] = useState(5);
-  const [branchCount, setBranchCount] = useState(3);
+  const [doctorCount, setDoctorCount] = useState<number | null>(null);
+  const [branchCount, setBranchCount] = useState<number | null>(null);
+  const [errorMsg, setErrorMsg] = useState<string | null>(null);
 
   useEffect(() => {
-    clinicApi.getDoctors().then((d) => setDoctorCount(d.length)).catch(() => {});
-    clinicApi.getBranches().then((b) => setBranchCount(b.length)).catch(() => {});
+    Promise.all([clinicApi.getDoctors(), clinicApi.getBranches()])
+      .then(([d, b]) => {
+        setDoctorCount(d.length);
+        setBranchCount(b.length);
+      })
+      .catch((err) => setErrorMsg(getErrorMessage(err)));
   }, []);
 
   return (
@@ -28,15 +34,21 @@ const AdminDashboardPage: React.FC = () => {
         </p>
       </div>
 
+      {errorMsg && (
+        <div role="alert" className="rounded-xl border border-rose-500/30 bg-rose-500/10 p-3 text-xs font-semibold text-rose-700 dark:text-rose-300">
+          {errorMsg}
+        </div>
+      )}
+
       {/* KPI Cards */}
       <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
         <div className="rounded-2xl border border-[var(--border-default)] bg-[var(--surface-card)] p-5">
           <p className="text-xs text-[var(--text-muted)]">{isAr ? 'الأطباء المسجلون' : 'Active Doctors'}</p>
-          <p className="text-3xl font-extrabold text-teal-600 mt-1 tabular-nums">{doctorCount}</p>
+          <p className="text-3xl font-extrabold text-teal-600 mt-1 tabular-nums">{doctorCount ?? '—'}</p>
         </div>
         <div className="rounded-2xl border border-[var(--border-default)] bg-[var(--surface-card)] p-5">
           <p className="text-xs text-[var(--text-muted)]">{isAr ? 'فروع العيادة' : 'Clinic Branches'}</p>
-          <p className="text-3xl font-extrabold text-teal-600 mt-1 tabular-nums">{branchCount}</p>
+          <p className="text-3xl font-extrabold text-teal-600 mt-1 tabular-nums">{branchCount ?? '—'}</p>
         </div>
         <div className="rounded-2xl border border-[var(--border-default)] bg-[var(--surface-card)] p-5">
           <p className="text-xs text-[var(--text-muted)]">{isAr ? 'حالة بوابة الذكاء المحلي' : 'Local AI Gateway'}</p>

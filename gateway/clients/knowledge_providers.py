@@ -178,7 +178,9 @@ def _audit_safe(
 
 
 class EmbeddingProviderError(Exception):
-    pass
+    def __init__(self, message: str, status: Optional[int] = None):
+        super().__init__(message)
+        self.status = status
 
 
 def _post_embeddings(url: str, payload: Dict[str, Any], headers: Dict[str, str], timeout: float) -> Dict[str, Any]:
@@ -202,9 +204,18 @@ def _post_embeddings(url: str, payload: Dict[str, Any], headers: Dict[str, str],
     if resp.status_code >= 400:
         if resp.status_code in (401, 403):
             log.error("Embedding provider rejected key (HTTP %s); check EMBEDDING_API_KEY", resp.status_code)
-        else:
-            log.error("Embedding provider HTTP %s: %s", resp.status_code, resp.text[:200])
-        raise EmbeddingProviderError(f"HTTP {resp.status_code}")
+            raise EmbeddingProviderError(
+                f"Embedding provider rejected the API key (HTTP {resp.status_code}; check EMBEDDING_API_KEY)",
+                status=resp.status_code,
+            )
+        if resp.status_code == 429:
+            log.error("Embedding provider rate limit/quota exceeded (HTTP 429): %s", resp.text[:200])
+            raise EmbeddingProviderError(
+                "Embedding provider rate limit or quota exceeded (HTTP 429); try again shortly",
+                status=429,
+            )
+        log.error("Embedding provider HTTP %s: %s", resp.status_code, resp.text[:200])
+        raise EmbeddingProviderError(f"Embedding provider returned HTTP {resp.status_code}", status=resp.status_code)
     return resp.json()
 
 
@@ -280,7 +291,13 @@ def embed_knowledge_texts(
             if len(out) != len(batch):
                 raise EmbeddingProviderError("wrong number of vectors returned")
             vectors.extend(out)
-    except (EmbeddingProviderError, httpx.HTTPError, KeyError, TypeError, ValueError) as exc:
+    except EmbeddingProviderError as exc:
+        log.error("Knowledge embedding failed: %s", exc)
+        raise AppError(503, "AI_UNAVAILABLE", str(exc)) from exc
+    except httpx.TimeoutException as exc:
+        log.error("Knowledge embedding timed out: %s", exc)
+        raise AppError(503, "AI_UNAVAILABLE", "Embedding provider timed out") from exc
+    except (httpx.HTTPError, KeyError, TypeError, ValueError) as exc:
         log.error("Knowledge embedding failed: %s", exc)
         raise AppError(503, "AI_UNAVAILABLE", "Embedding service is unavailable") from exc
 
@@ -485,9 +502,9 @@ def generate_knowledge_llm(
             entity_id=entity_id,
         )
         if exc.status in (401, 403):
-            raise AppError(503, "AI_UNAVAILABLE", "AI provider rejected the API key") from exc
+            raise AppError(503, "AI_UNAVAILABLE", "AI provider rejected the API key (check LLM_API_KEY)") from exc
         if exc.status == 429:
-            raise AppError(503, "AI_UNAVAILABLE", "AI provider rate limit reached, try again shortly") from exc
+            raise AppError(503, "AI_UNAVAILABLE", "AI provider rate limit or quota exceeded (HTTP 429), try again shortly") from exc
         raise AppError(503, "AI_UNAVAILABLE", f"AI provider returned HTTP {exc.status}") from exc
     except httpx.TimeoutException as exc:
         _audit_safe(

@@ -53,7 +53,9 @@ def _media_public_url(uploaded: Dict[str, str], kind: str, filename: str) -> str
     """Use Supabase public URL in cloud, or public-read /api/knowledge/media/{kind}/{filename} locally."""
     if uploaded.get("storage_backend") == "supabase":
         return uploaded["public_url"]
-    gateway_base = os.getenv("GATEWAY_BASE_URL", "http://localhost:8000").rstrip("/")
+    from core.settings import load_settings
+
+    gateway_base = (load_settings().gateway_base_url or "http://localhost:8000").rstrip("/")
     return f"{gateway_base}/api/knowledge/media/{kind}/{filename}"
 
 

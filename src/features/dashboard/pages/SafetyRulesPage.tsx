@@ -1,24 +1,34 @@
 import React, { useEffect, useState } from 'react';
 import { Sliders, CheckCircle2 } from 'lucide-react';
-import { useDevStore } from '@/dev/dev-store';
+import { usePreferencesStore } from '@/core/preferences/preferences.store';
+import { getErrorMessage } from '@/core/api/error-messages';
 import { clinicApi } from '@/features/clinic/api/clinic.api';
 import type { SafetyRule } from '@/features/clinic/mocks/clinic.data';
 
 const SafetyRulesPage: React.FC = () => {
-  const { language } = useDevStore();
+  const { language } = usePreferencesStore();
   const isAr = language === 'ar';
   const [rules, setRules] = useState<SafetyRule[]>([]);
   const [savedId, setSavedId] = useState<string | null>(null);
+  const [errorMsg, setErrorMsg] = useState<string | null>(null);
 
   useEffect(() => {
-    clinicApi.getRules().then(setRules).catch(() => {});
+    clinicApi
+      .getRules()
+      .then(setRules)
+      .catch((err) => setErrorMsg(getErrorMessage(err)));
   }, []);
 
   const handleSaveRule = async (rule: SafetyRule) => {
-    const updated = await clinicApi.updateRule(rule.rule_id, rule.threshold, rule.is_active);
-    setRules((prev) => prev.map((r) => (r.rule_id === rule.rule_id ? updated : r)));
-    setSavedId(rule.rule_id);
-    setTimeout(() => setSavedId(null), 2500);
+    setErrorMsg(null);
+    try {
+      const updated = await clinicApi.updateRule(rule.rule_id, rule.threshold, rule.is_active);
+      setRules((prev) => prev.map((r) => (r.rule_id === rule.rule_id ? updated : r)));
+      setSavedId(rule.rule_id);
+      setTimeout(() => setSavedId(null), 2500);
+    } catch (err) {
+      setErrorMsg(getErrorMessage(err));
+    }
   };
 
   return (
@@ -34,6 +44,12 @@ const SafetyRulesPage: React.FC = () => {
             : 'Deterministic rules run alongside AI classification; AI can never lower a rule-based priority.'}
         </p>
       </div>
+
+      {errorMsg && (
+        <div role="alert" className="rounded-xl border border-rose-500/30 bg-rose-500/10 p-3 text-xs font-semibold text-rose-700 dark:text-rose-300">
+          {errorMsg}
+        </div>
+      )}
 
       <div className="grid gap-4">
         {rules.map((rule) => (

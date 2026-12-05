@@ -1,4 +1,4 @@
-import { useDevStore } from '@/dev/dev-store';
+import { useMockSettingsStore } from './mock-settings.store';
 import { defaultEndpointsConfig } from './endpoints.config';
 import { ApiError } from './api-error';
 import { CONTRACT_ERROR_FALLBACKS } from './error-messages';
@@ -47,7 +47,7 @@ const ERROR_CODE_TO_STATUS: Record<string, number> = {
  * Simulates network latency based on the dev panel slider or given milliseconds
  */
 export async function simulateLatency(ms?: number): Promise<void> {
-  const storeLatency = useDevStore.getState().latencyMs;
+  const storeLatency = useMockSettingsStore.getState().latencyMs;
   const delay = ms !== undefined ? ms : storeLatency;
 
   // Add subtle jitter (±50ms) for realistic feel when delay > 100ms
@@ -61,7 +61,7 @@ export async function simulateLatency(ms?: number): Promise<void> {
  * Checks if the developer has forced an error code in the Dev Panel
  */
 export function checkForcedError(): void {
-  const forcedCode = useDevStore.getState().forcedErrorCode;
+  const forcedCode = useMockSettingsStore.getState().forcedErrorCode;
   if (forcedCode) {
     const status = ERROR_CODE_TO_STATUS[forcedCode] || 400;
     const message = CONTRACT_ERROR_FALLBACKS[forcedCode] || `Forced simulated error: ${forcedCode}`;
@@ -78,22 +78,17 @@ export async function executeApiCall<TResponse>(
   executeMock: () => Promise<TResponse> | TResponse,
   executeHttp: () => Promise<TResponse>
 ): Promise<TResponse> {
+  if (!__MOCKS_ENABLED__) {
+    return await executeHttp();
+  }
+
   // Determine if this endpoint is running in 'mock' or 'real' mode
-  const devModes = useDevStore.getState().endpointModes;
-  const mode = devModes[endpointId] || defaultEndpointsConfig[endpointId]?.mode || 'mock';
+  const devModes = useMockSettingsStore.getState().endpointModes;
+  const mode = devModes[endpointId] || defaultEndpointsConfig[endpointId]?.mode || 'real';
 
   if (mode === 'real') {
     checkForcedError();
-    try {
-      // Call the real gateway endpoint
-      return await executeHttp();
-    } catch (err) {
-      // If gateway is offline (status === 0 network failure), seamlessly fall back to mock
-      if (err instanceof ApiError && err.status === 0) {
-        return await executeMock();
-      }
-      throw err;
-    }
+    return await executeHttp();
   }
 
   // Running mock mode:

@@ -13,6 +13,7 @@ import {
   answered,
   beforeVisitText,
   chatRequest,
+  doctorQuickReplies,
   earliestAnswer,
   isNotUnderstood,
   mentionsNoPreference,
@@ -27,6 +28,7 @@ import {
   type FollowUp,
   type QuickReply,
 } from '../models/booking-chat';
+import { useBookingDoctors } from '../models/doctor-directory';
 import { clinicToday } from '../models/clinic-dates';
 import { fromVisitOn } from '../models/reschedule';
 import type { Appointment, ParseIntentResponse } from '../models/appointment';
@@ -92,6 +94,9 @@ export const BookingChat: React.FC<BookingChatProps> = ({
   const isAr = language === 'ar';
   const parseMutation = useParseIntent();
   const busy = parseMutation.isPending;
+  const answerRef = useRef<HTMLInputElement>(null);
+  const patientId = useCurrentPatientId();
+  const { data: bookingDoctors = [] } = useBookingDoctors();
   // The answers M1 read, in order. An answer with nothing in it isn't kept, so it can't crowd out the next one.
   const [answers, setAnswers] = useState<ChatAnswer[]>(answersBefore);
   const [latest, setLatest] = useState(result);
@@ -104,15 +109,13 @@ export const BookingChat: React.FC<BookingChatProps> = ({
     {
       from: 'assistant',
       text: sentences(
-        opening ?? (result ? understoodText(newlyUnderstood(null, result, language), language) : ''),
+        opening ?? (result ? understoodText(newlyUnderstood(null, result, language, bookingDoctors), language) : ''),
         FOLLOW_UPS[question].question[language]
       ),
     },
   ]);
   const [answer, setAnswer] = useState('');
   const [errorText, setErrorText] = useState<string | null>(null);
-  const answerRef = useRef<HTMLInputElement>(null);
-  const patientId = useCurrentPatientId();
 
   // Each new question puts the cursor in the answer box.
   useEffect(() => {
@@ -194,7 +197,7 @@ export const BookingChat: React.FC<BookingChatProps> = ({
         }
         understood = later;
       }
-      const gained = understood ? newlyUnderstood(latest, understood, language) : [];
+      const gained = understood ? newlyUnderstood(latest, understood, language, bookingDoctors) : [];
       if (understood && (answered(asked, understood) || gained.length > 0)) {
         // It answered the question, or told M1 something else new ("tomorrow" to the time question): say what was
         // understood, and ask the question again only if it is still open.
@@ -279,7 +282,7 @@ export const BookingChat: React.FC<BookingChatProps> = ({
         role="group"
         aria-label={isAr ? 'ردود سريعة' : 'Quick answers'}
       >
-        {FOLLOW_UPS[open].quickReplies.map((choice) => (
+        {(open === 'doctor' ? doctorQuickReplies(bookingDoctors) : FOLLOW_UPS[open].quickReplies).map((choice) => (
           <button
             key={choice.en}
             type="button"

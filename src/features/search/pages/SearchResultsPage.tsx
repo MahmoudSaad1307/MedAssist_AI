@@ -1,12 +1,13 @@
 import React, { useEffect, useState } from 'react';
 import { Link, useSearchParams } from 'react-router-dom';
 import { Search, Stethoscope, Users, Layers } from 'lucide-react';
-import { useDevStore } from '@/dev/dev-store';
+import { usePreferencesStore } from '@/core/preferences/preferences.store';
+import { getErrorMessage } from '@/core/api/error-messages';
 import { clinicApi } from '@/features/clinic/api/clinic.api';
 import type { DoctorProfile, Specialty } from '@/features/clinic/mocks/clinic.data';
 
 const SearchResultsPage: React.FC = () => {
-  const { language } = useDevStore();
+  const { language } = usePreferencesStore();
   const isAr = language === 'ar';
   const [searchParams, setSearchParams] = useSearchParams();
   const initialQ = searchParams.get('q') ?? '';
@@ -15,9 +16,11 @@ const SearchResultsPage: React.FC = () => {
   const [specialties, setSpecialties] = useState<Specialty[]>([]);
   const [patients, setPatients] = useState<Array<{ patient_id: string; full_name: string; phone?: string }>>([]);
   const [loading, setLoading] = useState(true);
+  const [errorMsg, setErrorMsg] = useState<string | null>(null);
 
   useEffect(() => {
     setLoading(true);
+    setErrorMsg(null);
     clinicApi
       .globalSearch(initialQ)
       .then((res) => {
@@ -25,7 +28,7 @@ const SearchResultsPage: React.FC = () => {
         setSpecialties(res.specialties);
         setPatients(res.patients);
       })
-      .catch(() => {})
+      .catch((err) => setErrorMsg(getErrorMessage(err)))
       .finally(() => setLoading(false));
   }, [initialQ]);
 
@@ -59,6 +62,12 @@ const SearchResultsPage: React.FC = () => {
           </button>
         </form>
       </div>
+
+      {errorMsg && (
+        <div role="alert" className="rounded-xl border border-rose-500/30 bg-rose-500/10 p-3 text-xs font-semibold text-rose-700 dark:text-rose-300">
+          {errorMsg}
+        </div>
+      )}
 
       {loading && (
         <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">

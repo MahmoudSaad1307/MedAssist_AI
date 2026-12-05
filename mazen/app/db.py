@@ -1,8 +1,9 @@
-"""Small helpers around a PostgreSQL connection pool. Every row comes back as a dict."""
+"""Small helpers around a PostgreSQL connection pool. Works with Neon pooler and direct URLs."""
 
 import logging
 from collections.abc import Iterator
 from contextlib import contextmanager
+from contextvars import ContextVar
 from pathlib import Path
 from urllib.parse import urlparse
 
@@ -15,35 +16,62 @@ from app.config import settings
 
 SQL_DIR = Path(__file__).resolve().parent.parent / "sql"
 MIGRATIONS_DIR = SQL_DIR / "migrations"
-MIGRATIONS_LOCK = 401_100  # any fixed number: only one start-up applies table changes at a time
+MIGRATIONS_LOCK = 401_100  # advisory lock key so only one startup runs DDL migrations at a time
 
 log = logging.getLogger(__name__)
 
+_ACTIVE_SCHEMA_OVERRIDE: ContextVar[str | None] = ContextVar("mazen_active_schema", default=None)
+
+
+def set_active_schema(schema: str | None) -> None:
+    """Override active Postgres schema for the current request (e.g. 'sandbox')."""
+    if schema and not schema.replace("_", "").isalnum():
+        raise ValueError(f"Invalid schema name: {schema!r}")
+    _ACTIVE_SCHEMA_OVERRIDE.set(schema)
+
+
+def get_active_schema() -> str:
+    override = _ACTIVE_SCHEMA_OVERRIDE.get()
+    if override:
+        return override
+    return settings.database_schema or "public"
+
 
 def schema_options(schema: str) -> dict:
-    """With a schema, every connection works only inside it, so a name like appointments is always the service's."""
+    """Return optional search_path connection kwargs ONLY for non-pooler hosts (compatibility helper)."""
     return {"options": f"-c search_path={schema}"} if schema else {}
+
+
+def _set_search_path(conn: Connection, schema: str) -> None:
+    if schema and schema != "public":
+        conn.execute(sql.SQL("SET search_path TO {}, public").format(sql.Identifier(schema)))
+    elif settings.database_schema:
+        conn.execute(
+            sql.SQL("SET search_path TO {}, public").format(sql.Identifier(settings.database_schema))
+        )
+
+
+def _configure_pool_connection(conn: Connection) -> None:
+    """Initialize each new pool connection with search_path over SQL (works cleanly with Neon -pooler)."""
+    if settings.database_schema:
+        conn.execute(
+            sql.SQL("SET search_path TO {}, public").format(sql.Identifier(settings.database_schema))
+        )
 
 
 pool = ConnectionPool(
     settings.database_url,
-    kwargs={"row_factory": dict_row, "autocommit": True, **schema_options(settings.database_schema)},
+    kwargs={"row_factory": dict_row, "autocommit": True},
+    configure=_configure_pool_connection,
     open=False,
 )
 
 
 def check_database_url(database_url: str, schema: str) -> None:
-    """Stop at start-up, with a clear reason, when DATABASE_SCHEMA can't work with this address.
-
-    The schema is set when each connection opens (search_path). Neon's pooled address (a host with "-pooler") goes
-    through PgBouncer, which refuses that setting, so the service needs Neon's direct address.
-    """
-    host = urlparse(database_url).hostname or ""
-    if schema and "-pooler" in host:
-        raise RuntimeError(
-            "DATABASE_SCHEMA needs a direct database address: Neon's pooled one (-pooler) refuses the schema "
-            "setting. Use the connection string without -pooler."
-        )
+    """Validate database URL scheme; both Neon -pooler and direct URLs are supported."""
+    parsed = urlparse(database_url)
+    if parsed.scheme not in ("postgres", "postgresql", "postgresql+psycopg", "postgresql+psycopg2"):
+        raise RuntimeError("DATABASE_URL must be a valid PostgreSQL connection string")
 
 
 def check_team_schema(database_schema: str, team_schema: str) -> None:
@@ -56,45 +84,48 @@ def check_team_schema(database_schema: str, team_schema: str) -> None:
 
 
 def verify_schema(schema: str) -> None:
-    """With DATABASE_SCHEMA, make sure the connections really work in it, or a table name could reach the team's."""
+    """Verify connections resolve inside the configured schema."""
     if not schema:
         return
-    current = query_one("SELECT current_schema() AS name")
+    with pool.connection() as conn:
+        _set_search_path(conn, schema)
+        current = conn.execute("SELECT current_schema() AS name").fetchone()
     if current is None or current["name"] != schema:
         raise RuntimeError(
-            f"Connections work in schema {current and current['name']!r}, not {schema!r}: the database address "
-            "must accept the search_path setting (Neon: the direct address, without -pooler)."
+            f"Connections work in schema {current and current['name']!r}, not {schema!r}."
         )
 
 
-def ensure_schema(database_url: str, schema: str) -> bool:
-    """In a shared database: create the schema and load sql/ (tables and demo data) into it, the first time only.
+def ensure_schema(database_url: str, schema: str, seed_demo: bool | None = None) -> bool:
+    """In a shared database: create schema and load sql/ tables the first time only.
 
-    Returns whether it loaded them. All or nothing: a failure leaves no half-made schema behind. Without a schema
-    there is nothing to do, because the database is the service's own.
+    Demo patients/medications (02_seed.sql) are loaded ONLY when `seed_demo` is True (default: not production).
     """
     if not schema:
         return False
+    if seed_demo is None:
+        seed_demo = not settings.is_production
+
     with psycopg.connect(database_url, autocommit=True) as conn:
         conn.execute(sql.SQL("CREATE SCHEMA IF NOT EXISTS {}").format(sql.Identifier(schema)))
-        conn.execute(sql.SQL("SET search_path TO {}").format(sql.Identifier(schema)))
+        conn.execute(sql.SQL("SET search_path TO {}, public").format(sql.Identifier(schema)))
         if conn.execute("SELECT to_regclass('reminders') IS NOT NULL").fetchone()[0]:
             return False
         with conn.transaction():
             for sql_file in sorted(SQL_DIR.glob("*.sql")):
+                if sql_file.name == "02_seed.sql" and not seed_demo:
+                    log.info("Skipping synthetic 02_seed.sql in production mode")
+                    continue
                 conn.execute(sql_file.read_text())
     return True
 
 
 def migrate(database_url: str, schema: str = "", migrations_dir: Path = MIGRATIONS_DIR) -> list[str]:
-    """Apply the table changes in sql/migrations/ that this database hasn't had yet, in order of their numbers.
-
-    sql/01_schema.sql is the starting point; every later change is a new numbered file there, never an edit of one
-    already applied. Each file runs in one transaction together with its line in schema_migrations, so it is applied
-    exactly once, completely or not at all, and a failing one stops the start-up. Returns the files applied.
-    """
+    """Apply numbered SQL files in sql/migrations/ in order, exactly once."""
     applied: list[str] = []
-    with psycopg.connect(database_url, autocommit=True, **schema_options(schema)) as conn:
+    with psycopg.connect(database_url, autocommit=True) as conn:
+        if schema:
+            conn.execute(sql.SQL("SET search_path TO {}, public").format(sql.Identifier(schema)))
         conn.execute("SELECT pg_advisory_lock(%s)", [MIGRATIONS_LOCK])
         try:
             conn.execute(
@@ -125,27 +156,47 @@ def close_pool() -> None:
     pool.close()
 
 
-def query(sql: str, params=None) -> list[dict]:
-    """Run a SELECT (or an UPDATE ... RETURNING) and return all rows."""
+def _prepare_conn_for_override(conn: Connection) -> str | None:
+    override = _ACTIVE_SCHEMA_OVERRIDE.get()
+    if override:
+        conn.execute(sql.SQL("SET LOCAL search_path TO {}, public").format(sql.Identifier(override)))
+    return override
+
+
+def query(sql_stmt: str, params=None) -> list[dict]:
+    """Run a SELECT (or UPDATE ... RETURNING) and return all rows."""
+    override = _ACTIVE_SCHEMA_OVERRIDE.get()
     with pool.connection() as conn:
-        return conn.execute(sql, params).fetchall()
+        if override:
+            with conn.transaction():
+                conn.execute(sql.SQL("SET LOCAL search_path TO {}, public").format(sql.Identifier(override)))
+                return conn.execute(sql_stmt, params).fetchall()
+        return conn.execute(sql_stmt, params).fetchall()
 
 
-def query_one(sql: str, params=None) -> dict | None:
+def query_one(sql_stmt: str, params=None) -> dict | None:
     """Return the first row, or None when there is none."""
-    rows = query(sql, params)
+    rows = query(sql_stmt, params)
     return rows[0] if rows else None
 
 
-def execute(sql: str, params=None) -> int:
+def execute(sql_stmt: str, params=None) -> int:
     """Run an INSERT, UPDATE or DELETE and return how many rows it changed."""
+    override = _ACTIVE_SCHEMA_OVERRIDE.get()
     with pool.connection() as conn:
-        return conn.execute(sql, params).rowcount
+        if override:
+            with conn.transaction():
+                conn.execute(sql.SQL("SET LOCAL search_path TO {}, public").format(sql.Identifier(override)))
+                return conn.execute(sql_stmt, params).rowcount
+        return conn.execute(sql_stmt, params).rowcount
 
 
 @contextmanager
 def transaction() -> Iterator[Connection]:
     """Everything done with the yielded connection is saved together, or not at all."""
+    override = _ACTIVE_SCHEMA_OVERRIDE.get()
     with pool.connection() as conn:
         with conn.transaction():
+            if override:
+                conn.execute(sql.SQL("SET LOCAL search_path TO {}, public").format(sql.Identifier(override)))
             yield conn

@@ -1,11 +1,12 @@
 import React, { useEffect, useState } from 'react';
 import { CheckSquare, Check, X, Edit3, Loader2 } from 'lucide-react';
-import { useDevStore } from '@/dev/dev-store';
+import { usePreferencesStore } from '@/core/preferences/preferences.store';
+import { getErrorMessage } from '@/core/api/error-messages';
 import { clinicApi } from '@/features/clinic/api/clinic.api';
 import type { ReviewQueueItem } from '@/features/clinic/mocks/clinic.data';
 
 const UnifiedReviewQueuePage: React.FC = () => {
-  const { language } = useDevStore();
+  const { language } = usePreferencesStore();
   const isAr = language === 'ar';
   const [items, setItems] = useState<ReviewQueueItem[]>([]);
   const [loading, setLoading] = useState(true);
@@ -14,19 +15,22 @@ const UnifiedReviewQueuePage: React.FC = () => {
   const [editingId, setEditingId] = useState<string | null>(null);
   const [editText, setEditText] = useState('');
   const [rejectReason, setRejectReason] = useState<Record<string, string>>({});
+  const [errorMsg, setErrorMsg] = useState<string | null>(null);
 
   useEffect(() => {
     setLoading(true);
+    setErrorMsg(null);
     clinicApi
       .getReviewQueue(filter === 'pending' ? 'pending' : undefined)
       .then(setItems)
-      .catch(() => {})
+      .catch((err) => setErrorMsg(getErrorMessage(err)))
       .finally(() => setLoading(false));
   }, [filter]);
 
   const handleDecision = async (itemId: string, decision: 'approve' | 'edit' | 'reject') => {
     if (decision === 'reject' && !(rejectReason[itemId] ?? '').trim()) return;
     setBusyId(itemId);
+    setErrorMsg(null);
     try {
       const updated = await clinicApi.decideReviewItem(
         itemId,
@@ -38,6 +42,8 @@ const UnifiedReviewQueuePage: React.FC = () => {
         filter === 'pending' ? prev.filter((i) => i.item_id !== itemId) : prev.map((i) => (i.item_id === itemId ? updated : i))
       );
       setEditingId(null);
+    } catch (err) {
+      setErrorMsg(getErrorMessage(err));
     } finally {
       setBusyId(null);
     }
@@ -79,6 +85,12 @@ const UnifiedReviewQueuePage: React.FC = () => {
           </button>
         </div>
       </div>
+
+      {errorMsg && (
+        <div role="alert" className="rounded-xl border border-rose-500/30 bg-rose-500/10 p-3 text-xs font-semibold text-rose-700 dark:text-rose-300">
+          {errorMsg}
+        </div>
+      )}
 
       {loading ? (
         <div className="space-y-4">

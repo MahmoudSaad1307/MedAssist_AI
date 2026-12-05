@@ -1,6 +1,7 @@
-from fastapi import APIRouter
+from fastapi import APIRouter, Depends
 from pydantic import BaseModel, ConfigDict, field_validator
 from typing import Optional
+from core.deps import roles
 from core.errors import AppError
 from repositories.store import StoreRepository
 
@@ -27,7 +28,7 @@ class AuditRequest(BaseModel):
 
 
 @router.post("/audit")
-def create_audit_record(req: AuditRequest):
+def create_audit_record(req: AuditRequest, _user: dict = Depends(roles("admin"))):
     audit_id = StoreRepository.write_audit(
         actor=req.actor,
         action=req.action,

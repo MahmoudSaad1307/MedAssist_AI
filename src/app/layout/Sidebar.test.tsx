@@ -2,13 +2,13 @@ import { afterEach, describe, expect, it } from 'vitest';
 import { render, screen, cleanup } from '@testing-library/react';
 import { MemoryRouter } from 'react-router-dom';
 import i18n from '@/core/i18n/i18n';
-import { useDevStore } from '@/dev/dev-store';
+import { useAuthStore } from '@/core/auth/auth.store';
 import { Sidebar } from './Sidebar';
 
 describe('Sidebar feature labels', () => {
   afterEach(async () => {
     cleanup();
-    useDevStore.setState({ role: 'doctor' });
+    useAuthStore.setState({ user: null });
     await i18n.changeLanguage('en');
   });
 
@@ -16,7 +16,17 @@ describe('Sidebar feature labels', () => {
     ['en', 'Lab Review'],
     ['ar', 'مراجعة التحاليل'],
  ] as const)('renders the Lab Review navigation label in %s without raw keys', async (language, label) => {
-    useDevStore.setState({ role: 'doctor' });
+    useAuthStore.setState({
+      user: {
+        user_id: 'usr_doc',
+        email: 'doc@medassist.local',
+        full_name: 'Doctor',
+        role: 'doctor',
+        patient_id: null,
+        doctor_id: 'doc_test',
+        preferred_language: language,
+      },
+    });
     await i18n.changeLanguage(language);
     render(<MemoryRouter><Sidebar /></MemoryRouter>);
 

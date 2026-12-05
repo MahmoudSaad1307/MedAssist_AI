@@ -1,26 +1,33 @@
 import React, { useEffect, useState } from 'react';
 import { ClipboardList, Stethoscope, FlaskConical, Pill, AlertTriangle } from 'lucide-react';
 import { useAuthStore } from '@/core/auth/auth.store';
-import { useDevStore } from '@/dev/dev-store';
+import { usePreferencesStore } from '@/core/preferences/preferences.store';
 import { clinicApi } from '@/features/clinic/api/clinic.api';
+import { getErrorMessage } from '@/core/api/error-messages';
 import type { TimelineEvent } from '@/features/clinic/mocks/clinic.data';
 
 const PatientTimelinePage: React.FC = () => {
   const { user } = useAuthStore();
-  const { language } = useDevStore();
+  const { language } = usePreferencesStore();
   const isAr = language === 'ar';
-  const patientId = user?.patient_id || 'pat_001';
+  const patientId = user?.patient_id ?? '';
 
   const [filter, setFilter] = useState<'all' | 'visit' | 'lab' | 'medication'>('all');
   const [events, setEvents] = useState<TimelineEvent[]>([]);
   const [loading, setLoading] = useState(true);
+  const [errorMsg, setErrorMsg] = useState<string | null>(null);
 
   useEffect(() => {
+    if (!patientId) {
+      setLoading(false);
+      return;
+    }
     setLoading(true);
+    setErrorMsg(null);
     clinicApi
       .getPatientTimeline(patientId, filter)
       .then(setEvents)
-      .catch(() => {})
+      .catch((err) => setErrorMsg(getErrorMessage(err)))
       .finally(() => setLoading(false));
   }, [patientId, filter]);
 
@@ -66,6 +73,12 @@ const PatientTimelinePage: React.FC = () => {
           ))}
         </div>
       </div>
+
+      {errorMsg && (
+        <div role="alert" className="rounded-xl border border-rose-500/30 bg-rose-500/10 p-3 text-xs font-semibold text-rose-700 dark:text-rose-300">
+          {errorMsg}
+        </div>
+      )}
 
       {loading ? (
         <div className="space-y-4">

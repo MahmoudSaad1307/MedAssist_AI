@@ -4,7 +4,7 @@ import { useTranslation } from 'react-i18next';
 import { Button } from '@/shared/ui/Button';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/shared/ui/Select';
 import { useUploadDocument } from '../api/medical-records.queries';
-import { DEMO_PATIENT_ID } from '../api/use-active-patient-id';
+import { useActivePatientId } from '../api/use-active-patient-id';
 import type { MedicalDocumentCategory } from '../models/medical-records';
 import { validateMedicalDocument } from '../models/medical-document-validation';
 
@@ -14,7 +14,9 @@ interface UploadPanelProps {
   patientId?: string;
 }
 
-export function UploadPanel({ onUploaded, patientId = DEMO_PATIENT_ID }: UploadPanelProps) {
+export function UploadPanel({ onUploaded, patientId }: UploadPanelProps) {
+  const activePatientId = useActivePatientId();
+  const resolvedPatientId = patientId ?? activePatientId;
   const { t } = useTranslation('medicalRecordsDocs');
   const { t: tShared } = useTranslation('medicalRecords');
   const inputId = useId();
@@ -77,7 +79,7 @@ export function UploadPanel({ onUploaded, patientId = DEMO_PATIENT_ID }: UploadP
     setValidationError(null);
     setAnnouncement(t('upload.started'));
     upload.mutate(
-      { file, patient_id: patientId, category },
+      { file, patient_id: resolvedPatientId, category },
       {
         onSuccess: (document) => {
           setAnnouncement(t('upload.complete'));

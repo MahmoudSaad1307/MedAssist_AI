@@ -3,7 +3,7 @@ import { render, screen, within, fireEvent, waitFor } from '@testing-library/rea
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { MemoryRouter } from 'react-router-dom';
 import i18n from '@/core/i18n/i18n';
-import { useDevStore } from '@/dev/dev-store';
+import { usePreferencesStore } from '@/core/preferences/preferences.store';
 import { ToastContext } from '@/shared/ui/use-toast';
 import FollowupCheckinPage from './FollowupCheckinPage';
 import { followupsApi } from '../api/followups.service';
@@ -91,7 +91,7 @@ function checkinsAre() {
 beforeEach(async () => {
   vi.clearAllMocks();
   await i18n.changeLanguage('en');
-  useDevStore.getState().setLanguage('en');
+  usePreferencesStore.getState().setLanguage('en');
   // jsdom has none. The fade-in wrapper (ScrollAnimation) needs it: report every block as on screen.
   vi.stubGlobal(
     'IntersectionObserver',

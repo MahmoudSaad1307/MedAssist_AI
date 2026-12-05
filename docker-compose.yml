@@ -52,7 +52,8 @@ services:
       - "8000:8000"
     environment:
       - PORT=8000
-      - MEDASSIST_WEBHOOK_KEY=dev_local_gateway_key_secret_123
+      - MEDASSIST_WEBHOOK_KEY=${MEDASSIST_WEBHOOK_KEY:-dev_local_gateway_key_secret_123}
+      - MEDASSIST_JWT_SECRET=${MEDASSIST_JWT_SECRET:-}
       - DATABASE_URL=postgresql://medassist:medassist_local@postgres:5432/medassist
       - N8N_BASE_URL=http://n8n:5678
       - OLLAMA_BASE_URL=http://ollama:11434
@@ -75,6 +76,18 @@ services:
       - CHUNK_SIZE_CHARS=${CHUNK_SIZE_CHARS:-2000}
       - CHUNK_OVERLAP_CHARS=${CHUNK_OVERLAP_CHARS:-200}
       - KNOWLEDGE_MAX_UPLOAD_MB=${KNOWLEDGE_MAX_UPLOAD_MB:-25}
+      # Text-to-Speech (S1 / Read-Aloud P4 / Daily Briefing P5)
+      - MEDASSIST_TTS_MODE=${MEDASSIST_TTS_MODE:-auto}
+      - GEMINI_API_KEY=${GEMINI_API_KEY:-}
+      - GOOGLE_API_KEY=${GOOGLE_API_KEY:-}
+      - GEMINI_TTS_MODEL=${GEMINI_TTS_MODEL:-}
+      - GEMINI_TTS_VOICE=${GEMINI_TTS_VOICE:-}
+      - GEMINI_TTS_STYLE=${GEMINI_TTS_STYLE:-}
+      - OPENAI_API_KEY=${OPENAI_API_KEY:-}
+      - OPENAI_TTS_MODEL=${OPENAI_TTS_MODEL:-gpt-4o-mini-tts}
+      - OPENAI_TTS_VOICE=${OPENAI_TTS_VOICE:-nova}
+      - MEDASSIST_TTS_VOICE_AR=${MEDASSIST_TTS_VOICE_AR:-ar-EG-SalmaNeural}
+      - MEDASSIST_TTS_VOICE_EN=${MEDASSIST_TTS_VOICE_EN:-en-US-AvaMultilingualNeural}
       - TZ=Africa/Cairo
     depends_on:
       postgres:
@@ -97,9 +110,9 @@ services:
       - DATABASE_SCHEMA=mazen
       # The team's patients and doctors are read from here (new sign-ups, doctors the admin adds).
       - TEAM_SCHEMA=public
-      - MEDASSIST_KEY=dev_local_gateway_key_secret_123
+      - MEDASSIST_KEY=${MEDASSIST_WEBHOOK_KEY:-dev_local_gateway_key_secret_123}
       - GATEWAY_URL=http://gateway:8000
-      - GATEWAY_KEY=dev_local_gateway_key_secret_123
+      - GATEWAY_KEY=${MEDASSIST_WEBHOOK_KEY:-dev_local_gateway_key_secret_123}
       - TZ=Africa/Cairo
     depends_on:
       postgres:

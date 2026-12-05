@@ -3,7 +3,7 @@ import type { ReactElement } from 'react';
 import { render, screen, fireEvent } from '@testing-library/react';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { IntentForm } from './IntentForm';
-import { useDevStore } from '@/dev/dev-store';
+import { usePreferencesStore } from '@/core/preferences/preferences.store';
 import { FakeSpeechRecognition, lastRecognition } from '@/test/fake-speech-recognition';
 
 function renderWithQueries(ui: ReactElement) {
@@ -18,7 +18,7 @@ function speak(words: string, button = 'Speak instead of typing') {
 describe('Speaking into the booking request box (M1)', () => {
   beforeEach(() => {
     FakeSpeechRecognition.install();
-    useDevStore.getState().setLanguage('en');
+    usePreferencesStore.getState().setLanguage('en');
   });
   afterEach(() => FakeSpeechRecognition.remove());
 
@@ -47,7 +47,7 @@ describe('Speaking into the booking request box (M1)', () => {
   });
 
   it('M1: listens in Egyptian Arabic on the Arabic page', () => {
-    useDevStore.getState().setLanguage('ar');
+    usePreferencesStore.getState().setLanguage('ar');
     renderWithQueries(<IntentForm onSuccess={vi.fn()} />);
     speak('الأسبوع الجاي الصبح', 'تحدّث بدلًا من الكتابة');
     expect(lastRecognition().lang).toBe('ar-EG');

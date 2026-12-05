@@ -2,7 +2,7 @@ import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { act, renderHook, waitFor } from '@testing-library/react';
 import type { PropsWithChildren } from 'react';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
-import { useDevStore } from '@/dev/dev-store';
+import { useMockSettingsStore } from '@/core/api/mock-settings.store';
 import { resetMedicalRecordsMock } from './medical-records.mock';
 import { useDocuments, useUploadDocument } from './medical-records.queries';
 
@@ -20,7 +20,7 @@ function createWrapper() {
 
 const resetTestState = (): void => {
   resetMedicalRecordsMock();
-  useDevStore.setState({ latencyMs: 0, forcedErrorCode: null, endpointModes: {} });
+  useMockSettingsStore.setState({ latencyMs: 0, forcedErrorCode: null, endpointModes: {} });
 };
 
 beforeEach(resetTestState);

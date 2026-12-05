@@ -169,7 +169,7 @@ def test_evaluate_knowledge_script_against_gateway(monkeypatch, tmp_path):
 
     def call(method: str, path: str, body):
         t0 = time.perf_counter()
-        headers = {"X-MedAssist-Key": os.environ["MEDASSIST_WEBHOOK_KEY"]} if "audience=patient" in path else doc_h
+        headers = _auth_headers("patient") if "audience=patient" in path else doc_h
         r = client.request(method, path, headers=headers, json=body)
         ms = (time.perf_counter() - t0) * 1000
         return r.status_code, r.json(), ms

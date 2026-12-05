@@ -10,13 +10,12 @@ import type { LabExtraction, ReviewSubmission } from '../models/medical-records'
 import { isReviewConflict } from '../models/lab-logic';
 import { ExtractionReviewCard } from '../components/ExtractionReviewCard';
 
-const PATIENT_ID = 'patient_demo_001';
-
 const LabReportReviewPage: React.FC = () => {
   const { t } = useTranslation('medicalRecordsLab');
   const { t: shared } = useTranslation('medicalRecords');
   const [searchParams, setSearchParams] = useSearchParams();
-  const documentsQuery = useDocuments({ patient_id: PATIENT_ID, category: 'laboratory', page: 1, page_size: 100 });
+  const patientFilter = searchParams.get('patient')?.trim() || undefined;
+  const documentsQuery = useDocuments({ patient_id: patientFilter, category: 'laboratory', page: 1, page_size: 100 });
   const documents = documentsQuery.data?.items ?? [];
   const requestedId = searchParams.get('documentId') ?? '';
   const selectedDocument = documents.find((document) => document.document_id === requestedId) ?? documents[0];

@@ -1,18 +1,17 @@
 """Retrieval adapter for the medical knowledge base (Nourhan's N1 contract).
 
-Decision (team lead): build lab explanations behind this adapter with a TEST DOUBLE and keep retrieval
-OFF in production until Nourhan's retrieval is available. Nothing here calls n8n or invents a source.
-
 Privacy rule: the query is a lab TEST NAME only. Never pass values, dates, names or patient ids.
 
 Modes (env MEDASSIST_KNOWLEDGE_MODE):
-  off   (default) -> search() raises 503 KNOWLEDGE_UNAVAILABLE. Explanations cannot be generated.
-Adding a real backend later means adding one branch in search(); the rest of the pipeline is unchanged.
+  inprocess / auto (default) -> calls services.knowledge_service.search in-process.
+  off                        -> raises 503 KNOWLEDGE_UNAVAILABLE.
 """
 from __future__ import annotations
 
 import os
 from typing import Any, Awaitable, Callable, Dict, List, Optional
+
+from fastapi.concurrency import run_in_threadpool
 
 from core.errors import AppError
 
@@ -24,13 +23,13 @@ MAX_QUERY_LENGTH = 500
 
 
 def set_search_override(func: Optional[SearchOverride]) -> None:
-    """Install a test double (tests and local demos only). Pass None to remove it."""
+    """Install a test double (tests only). Pass None to remove it."""
     global _override
     _override = func
 
 
 def get_knowledge_mode() -> str:
-    return os.getenv("MEDASSIST_KNOWLEDGE_MODE", "off").strip().lower() or "off"
+    return os.getenv("MEDASSIST_KNOWLEDGE_MODE", "inprocess").strip().lower() or "inprocess"
 
 
 def normalize_source(source: Any) -> Optional[Dict[str, Any]]:
@@ -101,10 +100,30 @@ async def search(test_name: str, language: str, top_k: int = 3) -> List[Dict[str
     if _override is not None:
         return _normalize_results(await _override(query, language, top_k))
 
-    if get_knowledge_mode() == "off":
+    mode = get_knowledge_mode()
+    if mode == "off":
         raise AppError(
             503,
             "KNOWLEDGE_UNAVAILABLE",
-            "The medical knowledge source is not available, so explanations cannot be generated.",
+            "The medical knowledge source is disabled, so explanations cannot be generated.",
         )
+
+    if mode in ("inprocess", "auto", "local", "postgres"):
+        from services import knowledge_service as ks
+
+        try:
+            raw = await run_in_threadpool(
+                ks.search,
+                {"query": query, "language": language, "filters": {}, "top_k": top_k},
+            )
+            return _normalize_results(raw)
+        except AppError as exc:
+            if exc.status_code >= 500:
+                raise AppError(
+                    503,
+                    "KNOWLEDGE_UNAVAILABLE",
+                    "The medical knowledge service is temporarily unavailable.",
+                ) from exc
+            raise
+
     raise AppError(503, "KNOWLEDGE_UNAVAILABLE", "This knowledge retrieval mode is not supported.")

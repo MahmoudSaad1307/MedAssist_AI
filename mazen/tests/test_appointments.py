@@ -7,7 +7,7 @@ import pytest
 from app import db
 from app.follow_up_automation import create_followups
 from app.timeutil import now
-from gateway_stub import main as stub
+from tests import _gateway_test_stub as stub
 from tests.helpers import book, finish_visit, free_slot, reminders_of, tomorrow
 
 APPOINTMENT_FIELDS = {"appointment_id", "patient_id", "doctor_id", "doctor_name", "start", "end", "status", "reminder_at"}

@@ -19,7 +19,7 @@ _PAGES_MEM: Dict[str, List[Dict[str, Any]]] = {}
 _RESULTS_MEM: Dict[str, List[Dict[str, Any]]] = {}
 _REVIEW_MEM: Dict[str, Dict[str, Any]] = {}  # result_id -> review row (written by the review step)
 
-_UPDATABLE_DOCUMENT_COLUMNS = {"status", "processing_step", "error_message", "page_count", "report_date"}
+_UPDATABLE_DOCUMENT_COLUMNS = {"status", "processing_step", "error_message", "page_count", "report_date", "file_size_bytes"}
 
 
 def reset_lab_memory_store() -> None:
@@ -294,22 +294,54 @@ def list_extractions(document_id: str) -> List[Dict[str, Any]]:
     return [_extraction_wire(row, _REVIEW_MEM.get(row["result_id"])) for row in _RESULTS_MEM.get(document_id, [])]
 
 
+_EXTRACTION_JOIN_SQL = """
+    SELECT r.result_id, r.document_id, r.patient_id, r.test_name, r.canonical_test_key,
+           r.report_date, r.value_text, r.value_number, r.extracted_text, r.extracted_value,
+           r.unit, r.range_low, r.range_high, r.ref_min, r.ref_max, r.range_text,
+           r.source_page, r.source_excerpt, r.confidence, r.is_uncertain, r.observed_at,
+           r.model, r.prompt_version,
+           rv.status AS rv_status, rv.verified_value_number, rv.verified_unit,
+           rv.verified_low, rv.verified_high, rv.flag_reason,
+           rv.acknowledged_uncertain, rv.reviewed_by, rv.reviewed_at, rv.version AS rv_version
+    FROM lab_extraction_results r
+    LEFT JOIN lab_result_review rv ON rv.result_id = r.result_id
+"""
+
+
+def _row_to_extraction_wire(row: Dict[str, Any]) -> Dict[str, Any]:
+    data = dict(row)
+    review = None
+    if data.get("rv_status") is not None:
+        review = {
+            "status": data["rv_status"],
+            "verified_value_number": data.get("verified_value_number"),
+            "verified_unit": data.get("verified_unit"),
+            "verified_low": data.get("verified_low"),
+            "verified_high": data.get("verified_high"),
+            "flag_reason": data.get("flag_reason"),
+            "acknowledged_uncertain": data.get("acknowledged_uncertain"),
+            "reviewed_by": data.get("reviewed_by"),
+            "reviewed_at": data.get("reviewed_at"),
+            "version": data.get("rv_version"),
+        }
+    return _extraction_wire(data, review)
+
+
 def get_extraction(result_id: str) -> Optional[Dict[str, Any]]:
     """One extraction in wire shape (with its current review state and version), or None."""
-    document_id: Optional[str] = None
     if _use_postgres():
         with get_db_cursor() as cur:
-            cur.execute("SELECT document_id FROM lab_extraction_results WHERE result_id = %s", (result_id,))
+            cur.execute(
+                f"{_EXTRACTION_JOIN_SQL} WHERE r.result_id = %s LIMIT 1",
+                (result_id,),
+            )
             row = cur.fetchone()
-            document_id = row["document_id"] if row else None
-    else:
-        for stored_document_id, rows in _RESULTS_MEM.items():
-            if any(r["result_id"] == result_id for r in rows):
-                document_id = stored_document_id
-                break
-    if document_id is None:
-        return None
-    return next((item for item in list_extractions(document_id) if item["result_id"] == result_id), None)
+            return _row_to_extraction_wire(row) if row else None
+    for rows in _RESULTS_MEM.values():
+        for row in rows:
+            if row["result_id"] == result_id:
+                return _extraction_wire(row, _REVIEW_MEM.get(result_id))
+    return None
 
 
 def list_patient_extractions(patient_id: str) -> List[Dict[str, Any]]:
@@ -320,19 +352,19 @@ def list_patient_extractions(patient_id: str) -> List[Dict[str, Any]]:
     if _use_postgres():
         with get_db_cursor() as cur:
             cur.execute(
-                "SELECT DISTINCT document_id FROM lab_extraction_results WHERE patient_id = %s",
+                f"""
+                {_EXTRACTION_JOIN_SQL}
+                WHERE r.patient_id = %s
+                ORDER BY r.observed_at DESC, r.created_at ASC, r.result_id ASC
+                """,
                 (patient_id,),
             )
-            document_ids = [row["document_id"] for row in cur.fetchall()]
-    else:
-        document_ids = [
-            document_id
-            for document_id, rows in _RESULTS_MEM.items()
-            if any(row["patient_id"] == patient_id for row in rows)
-        ]
+            return [_row_to_extraction_wire(row) for row in cur.fetchall()]
     items: List[Dict[str, Any]] = []
-    for document_id in document_ids:
-        items.extend(item for item in list_extractions(document_id) if item["patient_id"] == patient_id)
+    for rows in _RESULTS_MEM.values():
+        for row in rows:
+            if row["patient_id"] == patient_id:
+                items.append(_extraction_wire(row, _REVIEW_MEM.get(row["result_id"])))
     return items
 
 

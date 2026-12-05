@@ -2,7 +2,7 @@ import { describe, it, expect, vi, beforeEach, afterEach, type MockInstance } fr
 import { render, screen, fireEvent, waitFor } from '@testing-library/react';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import i18n from '@/core/i18n/i18n';
-import { useDevStore } from '@/dev/dev-store';
+import { usePreferencesStore } from '@/core/preferences/preferences.store';
 import { ApiError } from '@/core/api/api-error';
 import { ToastContext } from '@/shared/ui/use-toast';
 import { FakeSpeechRecognition } from '@/test/fake-speech-recognition';
@@ -92,7 +92,7 @@ const offered = async () =>
 describe('Rescheduling: said or typed like booking, only to a later free time', () => {
   beforeEach(async () => {
     await i18n.changeLanguage('en');
-    useDevStore.getState().setLanguage('en');
+    usePreferencesStore.getState().setLanguage('en');
     parse = vi.spyOn(appointmentsApi, 'parseIntent');
     listSlots = vi.spyOn(appointmentsApi, 'listSlots');
     reschedule = vi.spyOn(appointmentsApi, 'rescheduleAppointment');

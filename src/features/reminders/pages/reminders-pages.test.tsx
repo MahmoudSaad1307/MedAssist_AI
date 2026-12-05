@@ -1,9 +1,9 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
-import { render, screen, fireEvent, waitFor, within } from '@testing-library/react';
+import { act, cleanup, render, screen, fireEvent, waitFor, within } from '@testing-library/react';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { MemoryRouter } from 'react-router-dom';
 import i18n from '@/core/i18n/i18n';
-import { useDevStore } from '@/dev/dev-store';
+import { usePreferencesStore } from '@/core/preferences/preferences.store';
 import { ToastContext } from '@/shared/ui/use-toast';
 import RemindersCenterPage from './RemindersCenterPage';
 import ReminderPreferencesPage from './ReminderPreferencesPage';
@@ -65,7 +65,7 @@ const shownTitles = () =>
 
 beforeEach(async () => {
   await i18n.changeLanguage('en');
-  useDevStore.getState().setLanguage('en');
+  usePreferencesStore.getState().setLanguage('en');
   vi.stubGlobal(
     'ResizeObserver',
     class {
@@ -94,6 +94,7 @@ beforeEach(async () => {
   );
 });
 afterEach(() => {
+  cleanup();
   vi.restoreAllMocks();
   vi.unstubAllGlobals();
 });
@@ -137,7 +138,9 @@ describe('Reminders Center', () => {
       renderPage(<RemindersCenterPage />);
 
       expect(await screen.findByRole('tab', { name: 'All (4)' })).toBeInTheDocument();
-      await vi.advanceTimersByTimeAsync(30_000);
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(30_000);
+      });
       expect(await screen.findByRole('tab', { name: 'All (5)' })).toBeInTheDocument();
       expect(shownTitles()[0]).toBe('Time for your medication');
       expect(list).toHaveBeenCalledTimes(2);
@@ -225,7 +228,7 @@ describe('Reminder Preferences', () => {
 
   it("has no language choice: saving uses the website's language", async () => {
     await i18n.changeLanguage('ar');
-    useDevStore.getState().setLanguage('ar');
+    usePreferencesStore.getState().setLanguage('ar');
     vi.spyOn(remindersApi, 'getPreferences').mockResolvedValue(PREFERENCES); // saved in English
     const update = vi
       .spyOn(remindersApi, 'updatePreferences')

@@ -14,7 +14,7 @@ import {
   LogOut,
   ExternalLink,
 } from 'lucide-react';
-import { useDevStore, type AppTheme, type AppLanguage } from '@/dev/dev-store';
+import { usePreferencesStore, type AppTheme, type AppLanguage } from '@/core/preferences/preferences.store';
 import { useAuthStore, getPortalHomePath } from '@/core/auth/auth.store';
 
 interface TopBarProps {
@@ -23,7 +23,7 @@ interface TopBarProps {
 
 export const TopBar: React.FC<TopBarProps> = ({ onToggleMobileMenu }) => {
   const { t, i18n } = useTranslation('common');
-  const { language, setLanguage, theme, setTheme } = useDevStore();
+  const { language, setLanguage, theme, setTheme } = usePreferencesStore();
   const { user, isAuthenticated, logout } = useAuthStore();
   const [searchText, setSearchText] = useState('');
   const [notifOpen, setNotifOpen] = useState(false);

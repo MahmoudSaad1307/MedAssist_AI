@@ -128,9 +128,9 @@ def test_gateway_fallback_imports_patient_without_team_schema(monkeypatch):
     monkeypatch.setattr(team, "_upsert_local_patient", lambda pid, name: saved.append((pid, name)))
 
     def handler(request: httpx.Request) -> httpx.Response:
-        if request.url.path == "/api/patients/pat_new":
+        if request.url.path == "/internal-svc/patients/pat_new":
             return httpx.Response(200, json={"patient_id": "pat_new", "full_name": "Mazen"})
-        if request.url.path == "/api/patients/pat_missing":
+        if request.url.path == "/internal-svc/patients/pat_missing":
             return httpx.Response(404, json={"code": "PATIENT_NOT_FOUND", "error": "Patient not found"})
         return httpx.Response(500, json={"code": "INTERNAL_ERROR", "error": "boom"})
 

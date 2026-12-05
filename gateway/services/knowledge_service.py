@@ -236,16 +236,9 @@ def _file_exists(url: str) -> bool:
             return True
         except AppError:
             return False
-    if not url.lower().startswith(("http://", "https://")):
-        return False
-    try:
-        with httpx.Client(timeout=10.0, follow_redirects=True) as client:
-            resp = client.head(url)
-            if resp.status_code == 405:
-                resp = client.get(url, headers={"Range": "bytes=0-0"})
-            return resp.status_code < 400
-    except httpx.HTTPError:
-        return False
+    from core.safe_http import safe_head_or_probe
+
+    return safe_head_or_probe(url, timeout=10.0)
 
 
 def _read_bytes(url: str) -> bytes:
@@ -260,18 +253,12 @@ def _read_bytes(url: str) -> bytes:
             raise ingestion.ExtractionError("File is too large")
         return data
 
-    if not url.lower().startswith(("http://", "https://")):
-        raise ingestion.ExtractionError("Unsupported URL")
+    from core.safe_http import safe_download_bytes
+
     try:
-        with httpx.Client(timeout=60.0, follow_redirects=True) as client:
-            resp = client.get(url)
-    except httpx.HTTPError as exc:
-        raise ingestion.ExtractionError(f"Download failed ({exc.__class__.__name__})") from exc
-    if resp.status_code >= 400:
-        raise ingestion.ExtractionError(f"Download failed (HTTP {resp.status_code})")
-    if len(resp.content) > max_bytes:
-        raise ingestion.ExtractionError("File is too large")
-    return resp.content
+        return safe_download_bytes(url, max_bytes=max_bytes, timeout=60.0)
+    except AppError as exc:
+        raise ingestion.ExtractionError(exc.error) from exc
 
 
 def _audit_safe(**kwargs) -> None:
@@ -518,17 +505,24 @@ def ingest_document(document_id: str) -> None:
         )
 
         if _use_postgres():
+            from psycopg2.extras import execute_values
+
             with get_db_cursor() as cur:
                 cur.execute("DELETE FROM knowledge_chunks WHERE document_id = %s", (document_id,))
-                for idx, ((page, text), vec) in enumerate(zip(chunks, vectors), start=1):
-                    cur.execute(
-                        """
-                        INSERT INTO knowledge_chunks
-                        (document_id, chunk_index, page, text, embedding, embedding_model)
-                        VALUES (%s, %s, %s, %s, %s::vector, %s)
-                        """,
-                        (document_id, idx, page, text, _vector_literal(vec), cfg["model"]),
-                    )
+                rows_to_insert = [
+                    (document_id, idx, page, text, _vector_literal(vec), cfg["model"])
+                    for idx, ((page, text), vec) in enumerate(zip(chunks, vectors), start=1)
+                ]
+                execute_values(
+                    cur,
+                    """
+                    INSERT INTO knowledge_chunks
+                    (document_id, chunk_index, page, text, embedding, embedding_model)
+                    VALUES %s
+                    """,
+                    rows_to_insert,
+                    template="(%s, %s, %s, %s, %s::vector, %s)",
+                )
                 cur.execute(
                     """
                     UPDATE knowledge_documents
@@ -582,7 +576,9 @@ def ingest_document(document_id: str) -> None:
 
 
 def submit_ingest(document_id: str):
-    return _executor.submit(ingest_document, document_id)
+    from worker import enqueue_knowledge_ingest
+
+    return enqueue_knowledge_ingest(document_id)
 
 
 def _duplicate_error(existing: Dict[str, Any]) -> AppError:
@@ -869,7 +865,7 @@ def answer(body: Dict[str, Any]) -> Dict[str, Any]:
         if exc.status_code not in (502, 503):
             raise
         base.update(
-            message="The AI service is unavailable. No answer was generated; read the cited passages directly.",
+            message=f"The AI service is unavailable ({exc.error}). No answer was generated; read the cited passages directly.",
             citations=[
                 {"chunk_id": r["chunk_id"], "score": r["score"], "source": source_out(r), "text": r["text"]}
                 for r in rows

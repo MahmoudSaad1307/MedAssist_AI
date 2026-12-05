@@ -29,7 +29,7 @@ export const ReminderAudioCard: React.FC<ReminderAudioCardProps> = ({
     }).format(new Date(isoStr));
   };
 
-  const audioUrl = reminder.audio?.url || 'https://example.local/audio/reminder.mp3';
+  const audioUrl = reminder.audio?.url ?? '';
   const transcript = reminder.audio?.transcript || reminder.body_text;
 
   return (

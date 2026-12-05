@@ -1,7 +1,7 @@
 import { ApiError } from '@/core/api/api-error';
 import type { ParseIntentResponse, TimeOfDay } from './appointment';
 import { clockText, requestedMinutes } from './best-slots';
-import { BOOKING_DOCTORS, bookingDoctorName, doctorsForSpecialty } from './doctor-directory';
+import { bookingDoctorName, doctorsForSpecialty, type BookingDoctor } from './doctor-directory';
 
 /** M1 accepts at most 300 characters (api-contract.md, M1 `text`). */
 export const MAX_REQUEST_CHARS = 300;
@@ -42,15 +42,18 @@ interface FollowUpWords {
 /** The quick answer for the earliest free times. M1 also reads it when the patient has no preference at all. */
 const AS_SOON_AS_POSSIBLE: QuickReply = { en: 'As soon as possible', ar: 'في أقرب وقت' };
 
-/** The clinic's specialties, once each, in the directory's order (the same names M1 sends back). */
-const SPECIALTY_REPLIES: QuickReply[] = [
-  ...new Map(
-    BOOKING_DOCTORS.map((doctor) => [
-      doctor.specialty_en,
-      { en: doctor.specialty_en, ar: doctor.specialty_ar },
-    ])
-  ).values(),
-];
+/** Build specialty quick-reply chips dynamically from loaded clinic doctors. */
+export function doctorQuickReplies(doctors: BookingDoctor[]): QuickReply[] {
+  const specialties = [
+    ...new Map(
+      doctors.map((doctor) => [
+        doctor.specialty_en,
+        { en: doctor.specialty_en, ar: doctor.specialty_ar },
+      ])
+    ).values(),
+  ];
+  return [...specialties, ...FOLLOW_UPS.doctor.quickReplies];
+}
 
 export const FOLLOW_UPS: Record<FollowUp, FollowUpWords> = {
   when: {
@@ -154,7 +157,6 @@ export const FOLLOW_UPS: Record<FollowUp, FollowUpWords> = {
     },
     label: { en: 'Doctor or specialty:', ar: 'الطبيب أو التخصص:' },
     quickReplies: [
-      ...SPECIALTY_REPLIES,
       { en: 'Any doctor is fine', ar: 'أي طبيب يناسبني', keep: true },
     ],
   },
@@ -398,9 +400,9 @@ function daysText(dateFrom: string, dateTo: string, language: ChatLanguage): str
 }
 
 /** "with a Cardiology doctor" or "مع طبيب أمراض القلب والأوعية الدموية". */
-function specialtyText(specialty: string, language: ChatLanguage): string {
+function specialtyText(specialty: string, language: ChatLanguage, doctors: BookingDoctor[] = []): string {
   if (language === 'en') return `with ${/^[aeiou]/i.test(specialty) ? 'an' : 'a'} ${specialty} doctor`;
-  return `مع طبيب ${doctorsForSpecialty(specialty)[0]?.specialty_ar ?? specialty}`;
+  return `مع طبيب ${doctorsForSpecialty(specialty, doctors)[0]?.specialty_ar ?? specialty}`;
 }
 
 /**
@@ -410,7 +412,8 @@ function specialtyText(specialty: string, language: ChatLanguage): string {
 export function newlyUnderstood(
   before: ParseIntentResponse | null,
   after: ParseIntentResponse,
-  language: ChatLanguage
+  language: ChatLanguage,
+  doctors: BookingDoctor[] = []
 ): string[] {
   const parts: string[] = [];
   const { date_from, date_to, time_of_day, doctor_id, specialty } = after.intent;
@@ -435,10 +438,10 @@ export function newlyUnderstood(
   }
 
   if (doctor_id && doctor_id !== before?.intent.doctor_id) {
-    const name = bookingDoctorName(doctor_id, language === 'ar');
+    const name = bookingDoctorName(doctor_id, language === 'ar', doctors);
     if (name) parts.push(`${SAID.with[language]} ${name}`);
   } else if (!doctor_id && specialty && specialty !== before?.intent.specialty) {
-    parts.push(specialtyText(specialty, language));
+    parts.push(specialtyText(specialty, language, doctors));
   }
   return parts;
 }

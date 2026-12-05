@@ -1,7 +1,8 @@
 import React, { useState } from 'react';
 import { Mic, MicOff, Sparkles, CheckCircle2, AlertTriangle, Send, Loader2 } from 'lucide-react';
 import { useAuthStore } from '@/core/auth/auth.store';
-import { useDevStore } from '@/dev/dev-store';
+import { usePreferencesStore } from '@/core/preferences/preferences.store';
+import { getErrorMessage } from '@/core/api/error-messages';
 import { clinicApi } from '@/features/clinic/api/clinic.api';
 
 interface ExtractedSymptom {
@@ -11,11 +12,19 @@ interface ExtractedSymptom {
   pattern: string;
 }
 
+const hasSpeechRecognition = () =>
+  typeof window !== 'undefined' &&
+  Boolean(
+    (window as unknown as { SpeechRecognition?: unknown; webkitSpeechRecognition?: unknown }).SpeechRecognition ||
+      (window as unknown as { webkitSpeechRecognition?: unknown }).webkitSpeechRecognition
+  );
+
 const SymptomIntakePage: React.FC = () => {
   const { user } = useAuthStore();
-  const { language } = useDevStore();
+  const { language } = usePreferencesStore();
   const isAr = language === 'ar';
-  const patientId = user?.patient_id || 'pat_001';
+  const patientId = user?.patient_id ?? '';
+  const speechSupported = hasSpeechRecognition();
 
   const [text, setText] = useState('');
   const [isRecording, setIsRecording] = useState(false);
@@ -23,6 +32,7 @@ const SymptomIntakePage: React.FC = () => {
   const [questions, setQuestions] = useState<string[]>([]);
   const [followUpAnswer, setFollowUpAnswer] = useState('');
   const [submittedMsg, setSubmittedMsg] = useState<string | null>(null);
+  const [errorMsg, setErrorMsg] = useState<string | null>(null);
   const [loading, setLoading] = useState(false);
 
   const handleToggleVoice = () => {
@@ -32,12 +42,10 @@ const SymptomIntakePage: React.FC = () => {
       (window as unknown as { webkitSpeechRecognition?: new () => unknown }).webkitSpeechRecognition;
 
     if (!SpeechRecognition) {
-      setText((prev) =>
-        prev
-          ? prev
-          : isAr
-          ? 'أشعر بصداع خفيف منذ يومين مع إرهاق عام.'
-          : 'Mild headache for two days with fatigue.'
+      setErrorMsg(
+        isAr
+          ? 'متصفحك لا يدعم الإدخال الصوتي المباشر. يرجى كتابة الأعراض يدوياً.'
+          : 'Voice dictation is not supported in this browser. Please type your symptoms.'
       );
       return;
     }
@@ -64,20 +72,24 @@ const SymptomIntakePage: React.FC = () => {
 
   const handleExtract = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!text.trim()) return;
+    if (!text.trim() || !patientId) return;
     setLoading(true);
+    setErrorMsg(null);
     try {
       const res = await clinicApi.extractSymptoms(patientId, text, isAr ? 'ar' : 'en');
       setExtracted(res.symptoms);
       setQuestions(res.follow_up_questions);
+    } catch (err) {
+      setErrorMsg(getErrorMessage(err));
     } finally {
       setLoading(false);
     }
   };
 
   const handleConfirm = async () => {
-    if (!extracted) return;
+    if (!extracted || !patientId) return;
     setLoading(true);
+    setErrorMsg(null);
     try {
       const fullText = followUpAnswer ? `${text}\nإجابة المتابعة: ${followUpAnswer}` : text;
       const res = await clinicApi.confirmSymptoms({
@@ -86,6 +98,8 @@ const SymptomIntakePage: React.FC = () => {
         symptoms: extracted as unknown as Array<Record<string, unknown>>,
       });
       setSubmittedMsg(res.safety.label_ar);
+    } catch (err) {
+      setErrorMsg(getErrorMessage(err));
     } finally {
       setLoading(false);
     }
@@ -103,6 +117,12 @@ const SymptomIntakePage: React.FC = () => {
             : 'Describe your symptoms by voice or text. Every field is editable before you confirm.'}
         </p>
       </div>
+
+      {errorMsg && (
+        <div role="alert" className="rounded-xl border border-rose-500/30 bg-rose-500/10 p-3 text-xs font-semibold text-rose-700 dark:text-rose-300">
+          {errorMsg}
+        </div>
+      )}
 
       {submittedMsg ? (
         <div className="rounded-2xl border border-emerald-500/30 bg-emerald-500/10 p-6 space-y-3 text-center">
@@ -129,18 +149,20 @@ const SymptomIntakePage: React.FC = () => {
               <label htmlFor="symptom-text" className="text-sm font-bold">
                 {isAr ? 'وصف الأعراض' : 'Describe Your Symptoms'}
               </label>
-              <button
-                type="button"
-                onClick={handleToggleVoice}
-                className={`inline-flex h-9 items-center gap-1.5 rounded-xl px-3 text-xs font-bold transition ${
-                  isRecording
-                    ? 'bg-red-600 text-white animate-pulse'
-                    : 'border border-[var(--border-default)] bg-[var(--surface-subtle)] hover:border-teal-500'
-                }`}
-              >
-                {isRecording ? <MicOff className="h-3.5 w-3.5" /> : <Mic className="h-3.5 w-3.5 text-teal-600" />}
-                <span>{isRecording ? (isAr ? 'إيقاف التسجيل' : 'Stop Recording') : isAr ? 'تسجيل صوتي' : 'Voice Input'}</span>
-              </button>
+              {speechSupported && (
+                <button
+                  type="button"
+                  onClick={handleToggleVoice}
+                  className={`inline-flex h-9 items-center gap-1.5 rounded-xl px-3 text-xs font-bold transition ${
+                    isRecording
+                      ? 'bg-red-600 text-white animate-pulse'
+                      : 'border border-[var(--border-default)] bg-[var(--surface-subtle)] hover:border-teal-500'
+                  }`}
+                >
+                  {isRecording ? <MicOff className="h-3.5 w-3.5" /> : <Mic className="h-3.5 w-3.5 text-teal-600" />}
+                  <span>{isRecording ? (isAr ? 'إيقاف التسجيل' : 'Stop Recording') : isAr ? 'تسجيل صوتي' : 'Voice Input'}</span>
+                </button>
+              )}
             </div>
 
             <textarea

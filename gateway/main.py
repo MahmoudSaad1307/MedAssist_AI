@@ -17,76 +17,105 @@ try:
 except ImportError:
     pass
 
-from fastapi import FastAPI, Request
+from fastapi import Depends, FastAPI, Request
 from fastapi.middleware.cors import CORSMiddleware
-from fastapi.staticfiles import StaticFiles
+from slowapi.errors import RateLimitExceeded
 
 from clients.mazen_client import forward_to_mazen
+from core.deps import current_user
 from core.errors import AppError, register_exception_handlers
+from core.logging_config import configure_logging
 from core.ownership import require_own_doctor, require_own_patient
-from clients.n8n_client import forward_to_n8n
+from core.ratelimit import limiter, rate_limit_exceeded_handler
 from core.security import api_key_middleware
+from core.settings import load_settings
 from core.startup_checks import assert_secure_configuration
-from core.time import CAIRO_TZ
-from routes import audit, approvals, auth, briefing, clinical, doctors, documents, education, embed, knowledge, lab_explanations, llm, patients, search, transcribe, tts
-
-
-async def _daily_briefing_scheduler_loop():
-    """
-    Lightweight background cron loop that checks every 60s whether it is 07:00 in
-    Africa/Cairo (+02:00) and generates the daily briefing for active doctors.
-    """
-    last_triggered_date: str | None = None
-    while True:
-        try:
-            now_cairo = datetime.now(CAIRO_TZ)
-            date_str = now_cairo.strftime("%Y-%m-%d")
-            if now_cairo.hour == 7 and now_cairo.minute == 0 and last_triggered_date != date_str:
-                await briefing.generate_briefing_for_doctor("doc_003", "ar")
-                await briefing.generate_briefing_for_doctor("doc_003", "en")
-                last_triggered_date = date_str
-        except Exception:
-            pass
-        await asyncio.sleep(60)
+from database import close_db_pool, init_db_pool
+from routes import (
+    audit,
+    approvals,
+    auth,
+    briefing,
+    clinical,
+    doctors,
+    documents,
+    education,
+    embed,
+    internal,
+    internal_svc,
+    knowledge,
+    lab_explanations,
+    llm,
+    patients,
+    search,
+    transcribe,
+    tts,
+    uploads,
+)
+import uuid
 
 
 @asynccontextmanager
 async def lifespan(app: FastAPI):
+    settings = load_settings()
+    configure_logging(settings.is_production)
     # Fails the start-up (instead of serving patient data) when production still uses the public dev secrets.
     assert_secure_configuration()
-    task = asyncio.create_task(_daily_briefing_scheduler_loop())
+    if settings.database_url and settings.storage_mode != "memory":
+        try:
+            init_db_pool()
+        except Exception:
+            pass
     try:
         yield
     finally:
-        task.cancel()
+        close_db_pool()
 
+
+_startup_settings = load_settings()
 
 app = FastAPI(
     title="MedAssist AI Gateway",
     description="API Gateway, Pure-Python Clinical Automation & Shared AI/TTS/Audit Services (Owner: Mahmoud)",
     version="0.3.0",
     lifespan=lifespan,
+    docs_url=None if _startup_settings.is_production else "/docs",
+    redoc_url=None if _startup_settings.is_production else "/redoc",
+    openapi_url=None if _startup_settings.is_production else "/openapi.json",
 )
+
+app.state.limiter = limiter
+app.add_exception_handler(RateLimitExceeded, rate_limit_exceeded_handler)
 
 # Register contract-compliant exception handlers (400 INVALID_INPUT, AppError, etc.)
 register_exception_handlers(app)
 
-# Enable CORS for the Vite frontend
+# Enable strict origin-allowlisted CORS (no wildcard origins with credentials)
 app.add_middleware(
     CORSMiddleware,
-    allow_origins=["*"],
+    allow_origins=load_settings().cors_origins,
     allow_credentials=True,
     allow_methods=["*"],
     allow_headers=["*"],
 )
 
-# Register constant-time X-MedAssist-Key middleware
+# Register constant-time X-MedAssist-Key middleware + request_id context
 app.middleware("http")(api_key_middleware)
 
-AUDIO_STORE_DIR = os.path.join(os.path.dirname(__file__), "audio_store")
-os.makedirs(AUDIO_STORE_DIR, exist_ok=True)
-app.mount("/audio", StaticFiles(directory=AUDIO_STORE_DIR), name="audio")
 
+@app.middleware("http")
+async def request_context_middleware(request: Request, call_next):
+    req_id = request.headers.get("x-request-id") or f"req_{uuid.uuid4().hex[:12]}"
+    try:
+        import structlog  # type: ignore
+
+        structlog.contextvars.clear_contextvars()
+        structlog.contextvars.bind_contextvars(request_id=req_id)
+    except ImportError:
+        pass
+    response = await call_next(request)
+    response.headers.setdefault("X-Request-ID", req_id)
+    return response
 
 @app.get("/health")
 def health_check():
@@ -109,11 +138,18 @@ app.include_router(doctors.router)
 app.include_router(search.router)
 app.include_router(clinical.router)
 app.include_router(documents.router)
+app.include_router(uploads.router)
 app.include_router(lab_explanations.router)
 
 # Register Medical Knowledge (N1–N6, X1) & Patient Education (N7–N10, X2)
 app.include_router(knowledge.router)
 app.include_router(education.router)
+
+# Internal service-to-service endpoints (Mazen <-> Gateway only)
+app.include_router(internal_svc.router)
+
+# Password + TOTP protected Internal Operations & Sandbox Console (/api/internal/*)
+app.include_router(internal.router)
 
 
 # ── Mazen's Endpoints Proxy (M1–M13) ──
@@ -134,7 +170,13 @@ async def m1_parse_intent(request: Request):
 
 
 @app.get("/api/appointments/slots")
-async def m2_slots(date_from: str, date_to: str, time_of_day: str = "any", doctor_id: str | None = None):
+async def m2_slots(
+    date_from: str,
+    date_to: str,
+    time_of_day: str = "any",
+    doctor_id: str | None = None,
+    _user: dict = Depends(current_user),
+):
     # Free slots belong to no patient: anyone signed in may look.
     return await forward_to_mazen(
         "appointments-slots",

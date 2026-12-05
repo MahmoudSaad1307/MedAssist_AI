@@ -157,7 +157,7 @@ def test_qualitative_result_cannot_be_verified_without_a_value_and_unit():
 
 def test_service_key_alone_cannot_review():
     res = review("lab_clean", "verify", headers=KEY)
-    assert res.status_code == 403
+    assert res.status_code == 401
 
 
 def test_patient_role_cannot_review():
@@ -179,7 +179,7 @@ def test_unknown_fields_and_the_removed_batch_shape_are_rejected():
     extra = review("lab_clean", "verify", surprise=True)
     assert extra.status_code == 400
     batch = client.post(
-        f"/api/labs/{DOC}/review", headers=KEY,
+        f"/api/labs/{DOC}/review", headers=bearer(),
         json={"patient_id": PATIENT, "decisions": [{"result_id": "lab_clean", "decision": "validate"}],
               "reviewer_id": "anyone"},
     )

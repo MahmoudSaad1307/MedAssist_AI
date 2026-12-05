@@ -39,7 +39,7 @@ from fastapi.testclient import TestClient  # noqa: E402
 
 from app import gateway  # noqa: E402
 from app.main import app  # noqa: E402
-from gateway_stub import main as stub  # noqa: E402
+from tests import _gateway_test_stub as stub  # noqa: E402
 
 SQL_FILES = sorted((Path(__file__).parent.parent / "sql").glob("*.sql"))
 

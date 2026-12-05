@@ -90,13 +90,14 @@ def test_the_service_applies_its_table_changes_when_it_starts(client):
 # ---------- The database address ----------
 
 
-def test_neons_pooled_address_is_refused_with_a_clear_reason():
+def test_neons_pooled_and_direct_addresses_are_accepted():
     pooled = "postgresql://user:secret@ep-quiet-sky-123456-pooler.eu-central-1.aws.neon.tech/neondb?sslmode=require"
     direct = "postgresql://user:secret@ep-quiet-sky-123456.eu-central-1.aws.neon.tech/neondb?sslmode=require"
-    with pytest.raises(RuntimeError, match="without -pooler"):
-        db.check_database_url(pooled, "mazen")
-    db.check_database_url(direct, "mazen")  # the direct address is fine
-    db.check_database_url(pooled, "")  # and without a schema the pooled one is too
+    db.check_database_url(pooled, "mazen")
+    db.check_database_url(direct, "mazen")
+    db.check_database_url(pooled, "")
+    with pytest.raises(RuntimeError, match="PostgreSQL"):
+        db.check_database_url("sqlite:///tmp.db", "mazen")
 
 
 def test_shared_schema_requires_team_schema():

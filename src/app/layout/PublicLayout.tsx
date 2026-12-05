@@ -16,7 +16,7 @@ import {
   LayoutDashboard,
   LogIn,
 } from 'lucide-react';
-import { useDevStore, type AppLanguage, type AppTheme } from '@/dev/dev-store';
+import { usePreferencesStore, type AppLanguage, type AppTheme } from '@/core/preferences/preferences.store';
 import { useAuthStore, getPortalHomePath } from '@/core/auth/auth.store';
 import { SkipToContent } from './SkipToContent';
 import { RouteProgressBar } from '@/shared/ui/RouteProgressBar';
@@ -24,7 +24,7 @@ import { PageTransition } from '@/shared/ui/PageTransition';
 
 export const PublicLayout: React.FC = () => {
   const { t, i18n } = useTranslation('common');
-  const { language, setLanguage, theme, setTheme } = useDevStore();
+  const { language, setLanguage, theme, setTheme } = usePreferencesStore();
   const { isAuthenticated, user } = useAuthStore();
   const [mobileOpen, setMobileOpen] = useState(false);
   const [searchText, setSearchText] = useState('');

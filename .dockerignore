@@ -1,0 +1,30 @@
+# Python caches & virtualenvs
+**/__pycache__
+**/.pytest_cache
+**/.ruff_cache
+**/.venv
+**/venv
+
+# Tests, docs & local artifacts
+**/tests
+**/fixtures
+**/*.md
+docs/
+n8n/
+n8n-workflows/
+beshoy/
+corpus/
+scripts/
+
+# Secrets & local runtime stores
+.env
+.env.*
+!.env.example
+gateway/audio_store
+gateway/file_store
+
+# Frontend build / node
+node_modules
+dist
+playwright-report
+test-results

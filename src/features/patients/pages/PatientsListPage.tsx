@@ -10,16 +10,15 @@ import {
   Calendar,
   Phone,
   Server,
-  Sparkles,
 } from 'lucide-react';
 import { QueryBoundary } from '@/shared/ui/QueryBoundary';
-import { useDevStore } from '@/dev/dev-store';
+import { usePreferencesStore } from '@/core/preferences/preferences.store';
 import { usePatientsList, useRegisterPatient } from '../api/patients.queries';
 import { RegisterPatientModal } from '../components/RegisterPatientModal';
 import type { RegisterPatientRequest } from '../models/patient';
 
 const PatientsListPage: React.FC = () => {
-  const { language, endpointModes, setEndpointMode } = useDevStore();
+  const { language } = usePreferencesStore();
   const [search, setSearch] = useState('');
   const [isModalOpen, setIsModalOpen] = useState(false);
 
@@ -27,12 +26,6 @@ const PatientsListPage: React.FC = () => {
   const registerMutation = useRegisterPatient();
 
   const isAr = language === 'ar';
-  const mahmoudEndpoints = ['P1', 'P2', 'P3', 'P4', 'P5', 'S1', 'S2', 'S3', 'S4', 'S5'];
-  const allReal = mahmoudEndpoints.every((id) => endpointModes[id] === 'real');
-
-  const toggleAllMahmoudMode = (mode: 'mock' | 'real') => {
-    mahmoudEndpoints.forEach((id) => setEndpointMode(id, mode));
-  };
 
   const handleRegister = (payload: RegisterPatientRequest) => {
     registerMutation.mutate(payload, {
@@ -55,52 +48,13 @@ const PatientsListPage: React.FC = () => {
             <span>{isAr ? '① سجل المرضى (P1–P2)' : '① Patient Registry (P1–P2)'}</span>
           </Link>
           <Link
-            to="/patients/pat_001"
-            className="inline-flex min-h-[38px] items-center gap-2 rounded-xl px-3.5 py-1.5 text-xs font-semibold text-[var(--text-secondary)] hover:bg-[var(--surface-subtle)] hover:text-[var(--text-primary)] transition"
-          >
-            <Volume2 className="h-4 w-4 text-teal-600 dark:text-teal-400" />
-            <span>
-              {isAr
-                ? '② & 🔊 التلخيص والقراءة الصوتية (P3–P4, S4)'
-                : '② & 🔊 Summary & Read-Aloud (P3–P4, S4)'}
-            </span>
-          </Link>
-          <Link
             to="/patients/briefing"
             className="inline-flex min-h-[38px] items-center gap-2 rounded-xl px-3.5 py-1.5 text-xs font-semibold text-[var(--text-secondary)] hover:bg-[var(--surface-subtle)] hover:text-[var(--text-primary)] transition"
           >
             <Stethoscope className="h-4 w-4 text-teal-600 dark:text-teal-400" />
-            <span>{isAr ? '⑬ الإيجاز اليومي للطبيب (P5)' : '⑬ Daily Doctor Briefing (P5)'}</span>
-          </Link>
-          <Link
-            to="/patients/gateway"
-            className="inline-flex min-h-[38px] items-center gap-2 rounded-xl px-3.5 py-1.5 text-xs font-semibold text-[var(--text-secondary)] hover:bg-[var(--surface-subtle)] hover:text-[var(--text-primary)] transition"
-          >
-            <Server className="h-4 w-4 text-teal-600 dark:text-teal-400" />
-            <span>{isAr ? '⚙️ بوابة الأتمتة المشتركة (S1–S5)' : '⚙️ Shared Gateway Console (S1–S5)'}</span>
+            <span>{isAr ? 'الإيجاز اليومي للطبيب' : 'Daily Doctor Briefing'}</span>
           </Link>
         </div>
-
-        <button
-          type="button"
-          onClick={() => toggleAllMahmoudMode(allReal ? 'mock' : 'real')}
-          className={`inline-flex items-center gap-1.5 rounded-xl px-3 py-1.5 text-xs font-bold transition ${
-            allReal
-              ? 'bg-emerald-600 text-white shadow-xs hover:bg-emerald-500'
-              : 'bg-amber-500/15 text-amber-800 dark:text-amber-300 border border-amber-500/30 hover:bg-amber-500/25'
-          }`}
-        >
-          <Sparkles className="h-3.5 w-3.5" />
-          <span>
-            {allReal
-              ? isAr
-                ? 'متصل بالخادم الفعلي (LIVE :8000)'
-                : 'Connected to Python Server (LIVE :8000)'
-              : isAr
-              ? 'وضع المحاكاة (اضغط للتبديل إلى الخادم الفعلي :8000)'
-              : 'Mock Mode (Click to Connect to Live Python :8000)'}
-          </span>
-        </button>
       </div>
 
       {/* Page Header */}
@@ -163,7 +117,7 @@ const PatientsListPage: React.FC = () => {
           value={search}
           onChange={(e) => setSearch(e.target.value)}
           placeholder={
-            isAr ? 'ابحث باسم المريض أو الرقم التعريفي (pat_001)...' : 'Search by patient name or ID (pat_001)...'
+            isAr ? 'ابحث باسم المريض أو الرقم التعريفي...' : 'Search by patient name or ID...'
           }
           aria-label="Search patients by name or ID"
           className="w-full min-h-[44px] rounded-xl border border-[var(--border-default)] bg-[var(--surface-card)] ps-10 pe-4 py-2 text-sm text-[var(--text-primary)] focus-ring"

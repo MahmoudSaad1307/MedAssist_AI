@@ -17,11 +17,10 @@ import type {
 } from '../models/medical-records';
 
 class MedicalRecordsService implements MedicalRecordsApi {
-  // F1-F9 are wired to real HTTP (see medical-records.http.ts). All three explanation calls (generate, get,
-  // decide) share the existing F6 registry entry on purpose: no new endpoint IDs are invented, and a real
-  // document must never be shown with a mock explanation. Switch F1-F9 to real together.
-  // An empty ID has no registry entry: executeApiCall defaults it to mock.
   private run<T>(endpointId: string, mock: (api: MedicalRecordsApi) => Promise<T>, http: () => Promise<T>): Promise<T> {
+    if (!__MOCKS_ENABLED__) {
+      return http();
+    }
     return executeApiCall(endpointId, async () => {
       const { medicalRecordsMockApi } = await import('./medical-records.mock');
       return mock(medicalRecordsMockApi);

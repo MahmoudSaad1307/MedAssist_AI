@@ -1,4 +1,5 @@
 import { ApiError } from '@/core/api/api-error';
+import { apiClient, getActiveSandboxHeaders, getCsrfTokenFromCookie } from '@/core/api/api-client';
 import { env } from '@/core/config/env';
 import {
   ExplanationDecisionResponseSchema,
@@ -185,63 +186,93 @@ export function gatewayUrl(path: string): string {
 
 export function gatewayHeaders(): Headers {
   const headers = new Headers();
-  if (env.apiKey) headers.set('X-MedAssist-Key', env.apiKey);
-  try {
-    const token = localStorage.getItem('medassist_auth_token');
-    if (token) headers.set('Authorization', `Bearer ${token}`);
-  } catch {
-    // ignore storage access errors
+  const csrf = getCsrfTokenFromCookie();
+  if (csrf) headers.set('X-CSRF-Token', csrf);
+  const sandboxHeaders = getActiveSandboxHeaders();
+  for (const [key, val] of Object.entries(sandboxHeaders)) {
+    if (val) headers.set(key, val);
   }
   return headers;
 }
 
-/** F1: multipart upload with real progress events (fetch cannot report upload progress) and cancellation. */
-export function uploadDocumentWithProgress(input: UploadDocumentInput): Promise<unknown> {
+interface InitUploadResponse {
+  document_id: string;
+  object_path: string;
+  storage_backend?: 'supabase' | 'local';
+  upload_url: string;
+  method?: string;
+  headers?: Record<string, string>;
+}
+
+const MIME_BY_EXT: Record<string, string> = {
+  '.pdf': 'application/pdf',
+  '.png': 'image/png',
+  '.jpg': 'image/jpeg',
+  '.jpeg': 'image/jpeg',
+};
+
+function inferMimeType(file: File): string {
+  if (file.type && file.type !== 'application/octet-stream') {
+    return file.type;
+  }
+  const lower = file.name.toLowerCase();
+  const match = Object.entries(MIME_BY_EXT).find(([ext]) => lower.endsWith(ext));
+  return match ? match[1] : 'application/octet-stream';
+}
+
+function putFileWithProgress(
+  url: string,
+  file: File,
+  extraHeaders: Record<string, string>,
+  useGatewayAuth: boolean,
+  onProgress?: (pct: number) => void,
+  signal?: AbortSignal
+): Promise<void> {
   return new Promise((resolve, reject) => {
-    if (input.signal?.aborted) {
+    if (signal?.aborted) {
       reject(new DOMException('Upload cancelled', 'AbortError'));
       return;
     }
 
-    const form = new FormData();
-    form.append('file', input.file);
-    form.append('patient_id', input.patient_id);
-    form.append('category', categoryToGateway(input.category ?? 'laboratory'));
-    form.append('title', input.file.name);
-
     const xhr = new XMLHttpRequest();
-    xhr.open('POST', gatewayUrl('/api/documents/upload'));
-    gatewayHeaders().forEach((value, key) => xhr.setRequestHeader(key, value));
+    xhr.open('PUT', url);
+    xhr.withCredentials = useGatewayAuth;
+
+    if (useGatewayAuth) {
+      gatewayHeaders().forEach((value, key) => xhr.setRequestHeader(key, value));
+    }
+    for (const [key, value] of Object.entries(extraHeaders)) {
+      if (value) xhr.setRequestHeader(key, value);
+    }
     xhr.timeout = UPLOAD_TIMEOUT_MS;
 
     const onAbort = () => xhr.abort();
-    input.signal?.addEventListener('abort', onAbort, { once: true });
-    const cleanup = () => input.signal?.removeEventListener('abort', onAbort);
+    signal?.addEventListener('abort', onAbort, { once: true });
+    const cleanup = () => signal?.removeEventListener('abort', onAbort);
 
     xhr.upload.onprogress = (event) => {
       if (event.lengthComputable && event.total > 0) {
-        input.on_progress?.((event.loaded / event.total) * 100);
+        onProgress?.(5 + (event.loaded / event.total) * 85);
       }
     };
     xhr.onload = () => {
       cleanup();
-      let body: unknown = null;
-      try {
-        body = JSON.parse(xhr.responseText);
-      } catch {
-        body = null;
-      }
       if (xhr.status >= 200 && xhr.status < 300) {
-        resolve(body);
+        resolve();
         return;
       }
-      const errorBody = (typeof body === 'object' && body !== null
-        ? body
-        : { error: xhr.statusText || 'Upload failed', code: 'INTERNAL_ERROR' }) as {
-        error?: string;
-        code?: string;
-        details?: string[];
+      let errorBody: { error?: string; code?: string; details?: string[] } = {
+        error: xhr.statusText || 'Direct upload failed',
+        code: 'INTERNAL_ERROR',
       };
+      try {
+        const parsed = JSON.parse(xhr.responseText);
+        if (typeof parsed === 'object' && parsed !== null) {
+          errorBody = parsed;
+        }
+      } catch {
+        // non-JSON storage response
+      }
       reject(ApiError.fromJson(errorBody, xhr.status));
     };
     xhr.onerror = () => {
@@ -256,6 +287,53 @@ export function uploadDocumentWithProgress(input: UploadDocumentInput): Promise<
       cleanup();
       reject(new DOMException('Upload cancelled', 'AbortError'));
     };
-    xhr.send(form);
+    xhr.send(file);
   });
+}
+
+/**
+ * F1: direct signed upload (/api/uploads/init -> direct PUT to object storage -> /api/uploads/complete).
+ * Bypasses serverless proxy body limits while keeping progress events and AbortSignal cancellation.
+ */
+export async function uploadDocumentWithProgress(input: UploadDocumentInput): Promise<unknown> {
+  if (input.signal?.aborted) {
+    throw new DOMException('Upload cancelled', 'AbortError');
+  }
+
+  const contentType = inferMimeType(input.file);
+  input.on_progress?.(2);
+
+  const init = await apiClient.post<InitUploadResponse>(
+    '/api/uploads/init',
+    {
+      patient_id: input.patient_id,
+      file_name: input.file.name,
+      content_type: contentType,
+      file_size_bytes: input.file.size,
+      category: categoryToGateway(input.category ?? 'laboratory'),
+    },
+    { signal: input.signal, timeoutMs: UPLOAD_TIMEOUT_MS }
+  );
+
+  const isLocalBackend = (init.storage_backend ?? 'local') !== 'supabase';
+  const targetUrl = isLocalBackend
+    ? gatewayUrl(`/api/uploads/direct/${init.object_path}`)
+    : init.upload_url;
+
+  await putFileWithProgress(
+    targetUrl,
+    input.file,
+    init.headers ?? { 'Content-Type': contentType },
+    isLocalBackend,
+    input.on_progress,
+    input.signal
+  );
+
+  const completed = await apiClient.post<unknown>(
+    '/api/uploads/complete',
+    { document_id: init.document_id },
+    { signal: input.signal, timeoutMs: UPLOAD_TIMEOUT_MS }
+  );
+  input.on_progress?.(100);
+  return completed;
 }

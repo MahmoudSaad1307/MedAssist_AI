@@ -1,0 +1,11 @@
+__pycache__
+.pytest_cache
+.ruff_cache
+.venv
+venv
+tests
+.env
+.env.*
+audio_store
+file_store
+*.md
