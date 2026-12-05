@@ -109,11 +109,18 @@ export function useTrend(patientId: string, canonicalTestKey: string, enabled = 
   });
 }
 
-export function useExplanation(patientId: string, documentId: string, enabled = true) {
+export function useExplanation(
+  patientId: string,
+  documentId: string,
+  enabled = true,
+  language?: ExplanationGenerationRequest['language'],
+) {
   return useQuery({
-    queryKey: medicalRecordsKeys.explanation(patientId, documentId),
-    queryFn: () => medicalRecordsApi.getExplanation(patientId, documentId),
+    queryKey: medicalRecordsKeys.explanation(patientId, documentId, language),
+    queryFn: () => medicalRecordsApi.getExplanation(patientId, documentId, language),
     enabled: enabled && Boolean(patientId) && Boolean(documentId),
+    // 403 CONTENT_NOT_APPROVED is an expected answer for patients, not a transient failure.
+    retry: false,
   });
 }
 

@@ -34,6 +34,11 @@
   "AUDIO_NOT_FOUND": "The audio file could not be found for transcription.",
   "TRANSCRIPTION_FAILED": "Speech-to-text transcription could not process the audio.",
   "STT_UNAVAILABLE": "Speech recognition service is currently unavailable.",
+  "KNOWLEDGE_UNAVAILABLE": "The medical knowledge source is not available, so an explanation cannot be prepared right now.",
+  "NO_VALIDATED_RESULTS": "There are no doctor-verified results to explain yet. Verify the lab values first.",
+  "EXPLANATION_STALE": "The verified results changed after this draft was written. Please generate a new draft.",
+  "EXPLANATION_NOT_FOUND": "The explanation was not found.",
+  "UNIT_MISMATCH": "This test was recorded in different units, so it cannot be shown as one trend.",
   "UNKNOWN_ERROR": "An unknown error occurred. Please try again."
 }
 

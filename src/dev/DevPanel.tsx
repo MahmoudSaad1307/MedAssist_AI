@@ -87,6 +87,14 @@ const ENDPOINT_LABELS: Record<string, { label: string; owner: string }> = {
   N8: { label: 'N8: Get Education Item', owner: 'Nourhan' },
   N9: { label: 'N9: Generate Education', owner: 'Nourhan' },
   N10: { label: 'N10: Pending Review Queue', owner: 'Nourhan' },
+  F1: { label: 'F1: Upload Medical Document', owner: 'Marwan' },
+  F2: { label: 'F2: List Medical Documents', owner: 'Marwan' },
+  F3: { label: 'F3: Get Medical Document', owner: 'Marwan' },
+  F4: { label: 'F4: Analyze / Retry Document', owner: 'Marwan' },
+  F5: { label: 'F5: Lab Review (verify/correct/flag)', owner: 'Marwan' },
+  F7: { label: 'F7: Lab Trend (validated only)', owner: 'Marwan' },
+  F8: { label: 'F8: Lab Extractions per Document', owner: 'Marwan' },
+  F9: { label: 'F9: Validated Lab Observations', owner: 'Marwan' },
 };
 
 export const DevPanel: React.FC = () => {

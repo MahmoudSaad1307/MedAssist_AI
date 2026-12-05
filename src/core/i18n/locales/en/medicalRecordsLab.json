@@ -32,7 +32,8 @@
     "landmark": "Original source for {{testName}}",
     "openPage": "Open original at page {{page}}",
     "originalNote": "Original-file viewing is not connected in this mock environment.",
-    "unavailable": "Original-file access is not configured. The source excerpt and page remain available for review."
+    "unavailable": "Original-file access is not configured. The source excerpt and page remain available for review.",
+    "opened": "The original file opened in a new tab."
   },
   "confidence": {
     "unknown": "Confidence unavailable",

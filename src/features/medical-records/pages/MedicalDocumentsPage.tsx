@@ -8,6 +8,7 @@ import { EmptyState } from '@/shared/ui/EmptyState';
 import { Button } from '@/shared/ui/Button';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/shared/ui/Select';
 import { useDocuments } from '../api/medical-records.queries';
+import { useActivePatientId } from '../api/use-active-patient-id';
 import { UploadPanel } from '../components/UploadPanel';
 import { DocumentTable } from '../components/DocumentTable';
 import type { MedicalDocumentCategory, MedicalDocumentStatus } from '../models/medical-records';
@@ -17,17 +18,18 @@ const PAGE_SIZE = 8;
 export default function MedicalDocumentsPage() {
   const { t } = useTranslation('medicalRecordsDocs');
   const { t: tShared } = useTranslation('medicalRecords');
+  const patientId = useActivePatientId();
   const [category, setCategory] = useState<MedicalDocumentCategory | ''>('');
   const [status, setStatus] = useState<MedicalDocumentStatus | ''>('');
   const [page, setPage] = useState(1);
   const listQuery = useDocuments({
-    patient_id: 'patient_demo_001',
+    patient_id: patientId,
     ...(category ? { category } : {}),
     ...(status ? { status } : {}),
     page,
     page_size: PAGE_SIZE,
   });
-  const statsQuery = useDocuments({ patient_id: 'patient_demo_001', page: 1, page_size: 1000 });
+  const statsQuery = useDocuments({ patient_id: patientId, page: 1, page_size: 1000 });
   const boundaryQuery = listQuery.isError && !(listQuery.error instanceof ApiError)
     ? { ...listQuery, error: new ApiError(500, 'INTERNAL_ERROR', 'The document list could not be loaded.') }
     : listQuery;
@@ -64,7 +66,7 @@ export default function MedicalDocumentsPage() {
         </div>
       </section>
 
-      <UploadPanel />
+      <UploadPanel patientId={patientId} />
 
       <section className="space-y-4" aria-labelledby="documents-heading">
         <div className="flex flex-col gap-3 sm:flex-row sm:items-end sm:justify-between">

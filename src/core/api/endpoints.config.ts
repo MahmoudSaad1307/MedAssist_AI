@@ -402,5 +402,23 @@ export const defaultEndpointsConfig: Record<string, EndpointDefinition> = {
     path: '/api/patients/:id/lab-trends',
     successStatus: 200,
   },
+  F8: {
+    id: 'F8',
+    label: 'List lab extractions for a document',
+    owner: 'Marwan',
+    mode: 'mock',
+    method: 'GET',
+    path: '/api/documents/:id/extractions',
+    successStatus: 200,
+  },
+  F9: {
+    id: 'F9',
+    label: 'List validated lab observations for a patient',
+    owner: 'Marwan',
+    mode: 'mock',
+    method: 'GET',
+    path: '/api/patients/:id/lab-observations',
+    successStatus: 200,
+  },
 };
 

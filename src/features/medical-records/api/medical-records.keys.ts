@@ -9,6 +9,8 @@ export const medicalRecordsKeys = {
   observations: (patientId: string) => [...medicalRecordsKeys.all, 'observations', patientId] as const,
   trend: (patientId: string, canonicalTestKey: string) =>
     [...medicalRecordsKeys.all, 'trend', patientId, canonicalTestKey] as const,
-  explanation: (patientId: string, documentId: string) =>
-    [...medicalRecordsKeys.all, 'explanation', patientId, documentId] as const,
+  explanation: (patientId: string, documentId: string, language?: string) =>
+    (language === undefined
+      ? [...medicalRecordsKeys.all, 'explanation', patientId, documentId]
+      : [...medicalRecordsKeys.all, 'explanation', patientId, documentId, language]) as readonly string[],
 };
