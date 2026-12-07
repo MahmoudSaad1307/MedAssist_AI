@@ -53,11 +53,11 @@ const LabReportExplainerPage: React.FC = () => {
   const explanation = explanationQuery.data ?? null;
   const noSources = generateMutation.error instanceof ApiError && generateMutation.error.code === 'NO_SOURCES_FOUND';
 
-  const decide = async (decision: 'approve' | 'reject', reason: string | null) => {
+  const decide = async (decision: 'approve' | 'reject' | 'edit', reason: string | null, editedText?: string) => {
     if (!explanation) return;
     setDecisionError('');
     try {
-      await decideMutation.mutateAsync({ explanation_id: explanation.explanation_id, decision, reason });
+      await decideMutation.mutateAsync({ explanation_id: explanation.explanation_id, decision, reason, ...(editedText === undefined ? {} : { edited_text: editedText }) });
       await explanationQuery.refetch();
     } catch (error) {
       setDecisionError(error instanceof ApiError && error.code === 'EXPLANATION_STALE' ? getErrorMessage(error) : t('explainer.decisionFailed'));

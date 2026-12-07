@@ -79,7 +79,7 @@ export const ExtractionReviewCard: React.FC<ExtractionReviewCardProps> = ({ extr
       <div className="flex flex-wrap items-center gap-2"><span className="rounded-full border border-[var(--border-default)] px-2.5 py-1 text-xs font-semibold">{statusText}</span><ConfidenceBadge confidence={extraction.confidence} uncertain={extraction.is_uncertain} /></div>
     </header>
     <div className="grid gap-4 lg:grid-cols-2">
-      <SourceViewer documentId={extraction.document_id} page={extraction.source_page} excerpt={extraction.source_excerpt} testName={extraction.test_name} />
+      <SourceViewer documentId={extraction.document_id} page={extraction.source_page} excerpt={extraction.source_excerpt} testName={extraction.test_name} fileName={documentName} />
       <section aria-label={t('review.extractionLandmark', { testName: extraction.test_name })} className="space-y-3">
         <div className="rounded-xl border border-[var(--border-default)] p-3">
           <p className="text-xs text-[var(--text-secondary)]">{t('review.extractedValue')}</p>

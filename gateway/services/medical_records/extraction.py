@@ -219,15 +219,19 @@ def _validate_all(
 
 
 async def build_lab_rows(
-    pages: Sequence[PageText], report_date: Optional[str]
+    pages: Sequence[PageText], report_date: Optional[str], *, allow_ai: bool = True
 ) -> Tuple[List[Dict[str, Any]], str, str, Optional[str]]:
     """Return (rows, model, prompt_version, ai_error_code).
 
     ai_error_code is set only when the rules found nothing and the AI fallback itself failed.
+    allow_ai=False skips the AI fallback (used when the document is confidently not a lab report, so its
+    text is not sent to the AI for nothing).
     """
     rule_candidates = [c for page in pages for c in parse_lab_lines(page)]
     if rule_candidates:
         return _validate_all(rule_candidates, pages, report_date), RULES_MODEL, RULES_PROMPT_VERSION, None
+    if not allow_ai:
+        return [], RULES_MODEL, RULES_PROMPT_VERSION, None
     try:
         candidates, model, prompt_version = await _llm_candidates(pages)
     except AppError:

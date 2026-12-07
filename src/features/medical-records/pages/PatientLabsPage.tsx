@@ -4,9 +4,11 @@ import { FileCheck2, Info, Table, BarChart3 } from 'lucide-react';
 import { useAuthStore } from '@/core/auth/auth.store';
 import { useValidatedObservations } from '../api/medical-records.queries';
 import { ReferenceRangeBar } from '../components/ReferenceRangeBar';
+import { PatientExplanation } from '../components/PatientExplanation';
 
 const PatientLabsPage: React.FC = () => {
   const { i18n } = useTranslation();
+  const { t: tLab } = useTranslation('medicalRecordsLab');
   const isAr = i18n.language === 'ar';
   const { user } = useAuthStore();
   const patientId = user?.patient_id ?? '';
@@ -15,6 +17,8 @@ const PatientLabsPage: React.FC = () => {
   // Only observations a doctor has validated are ever returned by this query.
   const query = useValidatedObservations(patientId);
   const results = query.data?.items ?? [];
+  // One explanation per report that has at least one validated value.
+  const reports = [...new Map(results.map((r) => [r.document_id, r.observed_on])).entries()];
   const fmt = (n: number) => new Intl.NumberFormat(i18n.language).format(n);
 
   return (
@@ -105,6 +109,15 @@ const PatientLabsPage: React.FC = () => {
           ))}
         </div>
       ))}
+
+      {query.isSuccess && reports.length > 0 && (
+        <section aria-labelledby="patient-explanations-heading" className="space-y-3">
+          <h2 id="patient-explanations-heading" className="text-lg font-bold">{tLab('patient.heading')}</h2>
+          {reports.map(([documentId, observedOn]) => (
+            <PatientExplanation key={documentId} patientId={patientId} documentId={documentId} observedOn={observedOn} />
+          ))}
+        </section>
+      )}
     </div>
   );
 };

@@ -24,6 +24,13 @@ export const ExplanationReviewStatusSchema = z.enum(['pending', 'approved', 'rej
 
 const nullableFiniteNumber = z.number().finite().nullable();
 
+/** The classifier's suggestion. It sits beside the category chosen at upload and never replaces it. */
+export const CategorySuggestionSchema = z.object({
+  category: MedicalDocumentCategorySchema,
+  source: z.enum(['rule', 'ai']),
+  confidence: z.number().finite().min(0).max(1),
+}).strict();
+
 export const MedicalDocumentSchema = z.object({
   document_id: z.string().min(1),
   patient_id: z.string().min(1),
@@ -34,6 +41,7 @@ export const MedicalDocumentSchema = z.object({
   uploaded_at: z.string().datetime({ offset: true }),
   page_count: z.number().int().positive().nullable(),
   error_message: z.string().nullable(),
+  suggestion: CategorySuggestionSchema.nullable().optional(),
 }).strict();
 
 export const ReviewValuesSchema = z.object({
@@ -159,11 +167,16 @@ export const ExplanationGenerationRequestSchema = z.object({
   document_id: z.string().min(1),
   language: z.enum(['en', 'ar']),
 }).strict();
+/** Same limit as the gateway (services/medical_records/explanations.py). */
+export const MAX_EXPLANATION_TEXT_LENGTH = 4000;
 export const ExplanationDecisionRequestSchema = z.object({
   explanation_id: z.string().min(1),
-  decision: z.enum(['approve', 'reject']),
+  decision: z.enum(['approve', 'reject', 'edit']),
   reason: z.string().nullable(),
-}).strict();
+  edited_text: z.string().trim().min(1).max(MAX_EXPLANATION_TEXT_LENGTH).optional(),
+}).strict().refine((request) => (request.decision === 'edit') === (request.edited_text !== undefined), {
+  path: ['edited_text'],
+});
 
 export type MedicalDocumentWire = z.infer<typeof MedicalDocumentSchema>;
 export type LabExtractionWire = z.infer<typeof LabExtractionSchema>;

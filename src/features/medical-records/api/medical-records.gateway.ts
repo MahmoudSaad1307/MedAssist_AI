@@ -2,6 +2,7 @@ import { ApiError } from '@/core/api/api-error';
 import { apiClient, getActiveSandboxHeaders, getCsrfTokenFromCookie } from '@/core/api/api-client';
 import { env } from '@/core/config/env';
 import {
+  CategorySuggestionSchema,
   ExplanationDecisionResponseSchema,
   ExplanationResponseSchema,
   LabExtractionListResponseSchema,
@@ -67,10 +68,27 @@ function withOffset(value: unknown): unknown {
   return /(?:Z|[+-]\d{2}:?\d{2})$/i.test(value) ? value : `${value}Z`;
 }
 
+/**
+ * The gateway stores the suggestion in three flat fields. A missing or unusable suggestion becomes `null`:
+ * it is optional information and must never make a whole document unreadable.
+ */
+function mapSuggestion(raw: Record<string, unknown>): unknown {
+  const { suggested_category, suggestion_source, suggestion_confidence } = raw;
+  const category = typeof suggested_category === 'string' ? CATEGORY_FROM_GATEWAY[suggested_category] : undefined;
+  if (!category) return null;
+  const parsed = CategorySuggestionSchema.safeParse({
+    category,
+    source: suggestion_source,
+    confidence: suggestion_confidence,
+  });
+  return parsed.success ? parsed.data : null;
+}
+
 /** Maps one gateway record to the UI model. Throws a non-PHI ApiError if the record is not usable. */
 export function mapGatewayDocument(record: unknown): MedicalDocument {
   const raw = (typeof record === 'object' && record !== null ? record : {}) as Record<string, unknown>;
   const { document_id, patient_id, file_name, file_size_bytes, category, status, uploaded_at, page_count, error_message } = raw;
+  const suggestion = mapSuggestion(raw);
   const parsed = MedicalDocumentSchema.safeParse({
     document_id,
     patient_id,
@@ -82,6 +100,8 @@ export function mapGatewayDocument(record: unknown): MedicalDocument {
     // Filled by the gateway pipeline. error_message is a fixed, non-PHI sentence chosen server-side.
     page_count: page_count ?? null,
     error_message: error_message ?? null,
+    // Only present when the classifier made a suggestion, so documents without one are unchanged.
+    ...(suggestion ? { suggestion } : {}),
   });
   if (!parsed.success) {
     throw new ApiError(502, 'INTERNAL_ERROR', 'The server returned an unexpected document record.');

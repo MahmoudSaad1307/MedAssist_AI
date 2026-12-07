@@ -170,6 +170,9 @@ async def f1_upload_document(
         "error_message": None,
         "processing_step": "queued",
         "report_date": None,
+        "suggested_category": None,
+        "suggestion_source": None,
+        "suggestion_confidence": None,
     }
 
     if _use_postgres():

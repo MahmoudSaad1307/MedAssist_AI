@@ -31,7 +31,15 @@
   "source": {
     "landmark": "Original source for {{testName}}",
     "openPage": "Open original at page {{page}}",
-    "originalNote": "Original-file viewing is not connected in this mock environment.",
+    "originalNote": "The original file is requested only when you open it.",
+    "showPreview": "Show original image",
+    "hidePreview": "Hide original image",
+    "loading": "Loading the original file…",
+    "previewFailed": "The original image could not be loaded. The source excerpt remains available.",
+    "previewUnavailable": "No image preview is available. The source excerpt remains available.",
+    "retry": "Try again",
+    "previewRegion": "Scrollable original report for {{testName}}",
+    "imageAlt": "Original uploaded report for checking {{testName}}. The quoted source excerpt gives the text.",
     "unavailable": "Original-file access is not configured. The source excerpt and page remain available for review.",
     "opened": "The original file opened in a new tab."
   },
@@ -48,6 +56,7 @@
   },
   "announcements": {
     "saved": "Review saved.",
+    "saving": "Saving review…",
     "verified": "Result verified.",
     "corrected": "Correction saved. The result needs verification.",
     "flagged": "Result flagged. No verified value is available.",
@@ -55,6 +64,7 @@
     "failed": "The review could not be saved. No change was confirmed.",
     "draftGenerated": "Explanation draft generated. It remains pending doctor approval.",
     "approved": "Explanation approved for patient visibility.",
+    "edited": "Edited explanation saved and approved for patient visibility.",
     "rejected": "Explanation rejected and remains unavailable to patients."
   },
   "explainer": {
@@ -77,12 +87,21 @@
     "reject": "Reject",
     "rejectReason": "Reason for rejection",
     "editLabel": "Edit explanation text",
-    "editContractUnavailable": "Saving edited text is blocked until the shared approval contract supports an edit payload. This draft has not been changed on the server.",
-    "saveEdit": "Save edit",
+    "editHelp": "Saving replaces the draft and approves it for the patient. {{used}} of {{max}} characters.",
+    "saveEdit": "Save and approve",
     "reviewedBy": "Reviewed by {{reviewer}} at {{timestamp}}",
     "decisionFailed": "The approval decision could not be saved. Refresh and try again.",
     "generating": "Generating a source-grounded draft…",
     "deciding": "Saving doctor decision…"
+  },
+  "patient": {
+    "heading": "Explanations from your reports",
+    "reportHeading": "Report dated {{date}}",
+    "waiting": "This explanation is waiting for doctor approval.",
+    "none": "There is no explanation in this language yet.",
+    "error": "The explanation could not be loaded.",
+    "approved": "Approved by a doctor",
+    "safety": "This is not a diagnosis or treatment advice. Ask your doctor what your results mean."
   },
   "citations": {
     "none": "No citations were returned.",

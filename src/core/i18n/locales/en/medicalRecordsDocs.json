@@ -16,7 +16,7 @@
     "dropPrompt": "Drag a file here, or choose a file to upload.",
     "chooseFile": "Choose file",
     "category": "Document category",
-    "categoryNote": "The processing pipeline may assign a final category after review.",
+    "categoryNote": "After reading the document, the system may suggest a different category. Your choice is kept.",
     "submit": "Upload document",
     "progress": "Upload progress",
     "cancel": "Cancel upload",
@@ -81,7 +81,21 @@
     "retryFailed": "The retry could not be started. Please try again.",
     "errorTitle": "Unable to load document",
     "classification": "Document classification",
-    "classificationDescription": "Current category assigned to this document. The pipeline may revise the category after processing.",
+    "classificationDescription": "Category chosen when the document was uploaded. After reading the document, the system may suggest a different one.",
+    "suggestion": {
+      "pending": "The system will suggest a category once the document has been read.",
+      "none": "The system could not decide on a category for this document.",
+      "agrees": "The system agrees with the category chosen at upload.",
+      "differs": "The system suggests a different category than the one chosen at upload.",
+      "suggestedLabel": "Suggested category",
+      "basis": "Based on {{source}} · confidence {{percent}}%",
+      "source": {
+        "rule": "keyword rules",
+        "ai": "an AI check"
+      },
+      "aiNeedsConfirmation": "This is an AI suggestion. A person must confirm it.",
+      "neverReplaces": "A suggestion never replaces the chosen category."
+    },
     "reviewLink": "Open lab review",
     "openOriginal": "Open original",
     "originalUnavailable": "Original-file preview is not available in this mock workflow.",

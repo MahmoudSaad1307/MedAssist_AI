@@ -1,5 +1,6 @@
 import type { infer as ZodInfer } from 'zod';
 import type {
+  CategorySuggestionSchema,
   ExplanationSchema,
   LabExtractionSchema,
   MedicalDocumentSchema,
@@ -14,6 +15,7 @@ export type LabRangeStatus = 'below_range' | 'within_range' | 'above_range' | 'u
 export type ExplanationReviewStatus = 'pending' | 'approved' | 'rejected';
 
 export type MedicalDocument = ZodInfer<typeof MedicalDocumentSchema>;
+export type CategorySuggestion = ZodInfer<typeof CategorySuggestionSchema>;
 export type LabExtraction = ZodInfer<typeof LabExtractionSchema>;
 export type ValidatedObservation = ZodInfer<typeof ValidatedObservationSchema>;
 export type Explanation = ZodInfer<typeof ExplanationSchema>;
@@ -82,8 +84,10 @@ export interface ExplanationGenerationRequest {
 
 export interface ExplanationDecisionRequest {
   explanation_id: string;
-  decision: 'approve' | 'reject';
+  decision: 'approve' | 'reject' | 'edit';
   reason: string | null;
+  /** Only with 'edit': replaces the draft text and approves it in one step. */
+  edited_text?: string;
 }
 
 export interface ExplanationDecisionResponse {

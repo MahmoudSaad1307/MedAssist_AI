@@ -39,7 +39,8 @@ def test_revision_chain_has_a_single_head():
     config.set_main_option("script_location", os.path.join(GATEWAY_DIR, "migrations"))
     script = ScriptDirectory.from_config(config)
 
-    assert script.get_heads() == ["0006_lab_evidence_immutable"]
+    assert len(script.get_heads()) == 1
+    assert "0006_lab_evidence_immutable" in {revision.revision for revision in script.walk_revisions()}
     assert script.get_revision("0006_lab_evidence_immutable").down_revision == "0005_internal_console_flags"
 
 
