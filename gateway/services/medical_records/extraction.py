@@ -137,6 +137,10 @@ def parse_lab_lines(page: PageText) -> List[Dict[str, Any]]:
             # A bare "label number" (for example "page 1") is not a result: require a unit or a range.
             if not unit and not range_text:
                 continue
+            # "Patient age 45 years" is report metadata, not a lab result.
+            name_words = numeric.group("name").strip(" :-").lower().split()
+            if name_words[-1:] == ["age"] and (unit or "").lower() in {"years", "year", "yrs", "yr", "months"}:
+                continue
             candidates.append({
                 "test_name": numeric.group("name").strip(" :-"),
                 "value_text": numeric.group("value"),

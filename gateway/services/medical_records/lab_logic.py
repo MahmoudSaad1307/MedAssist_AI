@@ -93,7 +93,11 @@ def parse_number(value):
     if isinstance(value, (int, float)):
         number = float(value)
         return number if math.isfinite(number) else None
-    text = str(value).strip().replace(",", ".")
+    raw = str(value).strip()
+    # "7,500" could be seven thousand five hundred or 7.5: never guess. A doctor must enter the number.
+    if re.fullmatch(r"[1-9]\d{0,2},\d{3}", raw):
+        return None
+    text = raw.replace(",", ".")
     if not re.fullmatch(r"(?:\d+\.?\d*|\.\d+)", text):
         return None
     number = float(text)
