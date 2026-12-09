@@ -1,9 +1,11 @@
 import React, { useState } from 'react';
-import { Mic, MicOff, Sparkles, CheckCircle2, AlertTriangle, Send, Loader2 } from 'lucide-react';
+import { Sparkles, CheckCircle2, AlertTriangle, Send, Loader2 } from 'lucide-react';
 import { useAuthStore } from '@/core/auth/auth.store';
 import { usePreferencesStore } from '@/core/preferences/preferences.store';
 import { getErrorMessage } from '@/core/api/error-messages';
 import { clinicApi } from '@/features/clinic/api/clinic.api';
+import { VoiceInputButton } from '@/shared/ui/VoiceInputButton';
+import { appendSpokenText } from '@/shared/utils/speech-to-text';
 
 interface ExtractedSymptom {
   symptom: string;
@@ -12,63 +14,19 @@ interface ExtractedSymptom {
   pattern: string;
 }
 
-const hasSpeechRecognition = () =>
-  typeof window !== 'undefined' &&
-  Boolean(
-    (window as unknown as { SpeechRecognition?: unknown; webkitSpeechRecognition?: unknown }).SpeechRecognition ||
-      (window as unknown as { webkitSpeechRecognition?: unknown }).webkitSpeechRecognition
-  );
-
 const SymptomIntakePage: React.FC = () => {
   const { user } = useAuthStore();
   const { language } = usePreferencesStore();
   const isAr = language === 'ar';
   const patientId = user?.patient_id ?? '';
-  const speechSupported = hasSpeechRecognition();
 
   const [text, setText] = useState('');
-  const [isRecording, setIsRecording] = useState(false);
   const [extracted, setExtracted] = useState<ExtractedSymptom[] | null>(null);
   const [questions, setQuestions] = useState<string[]>([]);
   const [followUpAnswer, setFollowUpAnswer] = useState('');
   const [submittedMsg, setSubmittedMsg] = useState<string | null>(null);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
   const [loading, setLoading] = useState(false);
-
-  const handleToggleVoice = () => {
-    const SpeechRecognition =
-      (window as unknown as { SpeechRecognition?: new () => unknown; webkitSpeechRecognition?: new () => unknown })
-        .SpeechRecognition ||
-      (window as unknown as { webkitSpeechRecognition?: new () => unknown }).webkitSpeechRecognition;
-
-    if (!SpeechRecognition) {
-      setErrorMsg(
-        isAr
-          ? 'متصفحك لا يدعم الإدخال الصوتي المباشر. يرجى كتابة الأعراض يدوياً.'
-          : 'Voice dictation is not supported in this browser. Please type your symptoms.'
-      );
-      return;
-    }
-
-    if (isRecording) {
-      setIsRecording(false);
-      return;
-    }
-
-    // eslint-disable-next-line @typescript-eslint/no-explicit-any
-    const recognition = new (SpeechRecognition as any)();
-    recognition.lang = isAr ? 'ar-EG' : 'en-US';
-    recognition.interimResults = false;
-    setIsRecording(true);
-    recognition.onresult = (event: { results: ArrayLike<ArrayLike<{ transcript: string }>> }) => {
-      const transcript = event.results[0]?.[0]?.transcript ?? '';
-      setText((prev) => (prev ? `${prev} ${transcript}` : transcript));
-      setIsRecording(false);
-    };
-    recognition.onerror = () => setIsRecording(false);
-    recognition.onend = () => setIsRecording(false);
-    recognition.start();
-  };
 
   const handleExtract = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -149,20 +107,11 @@ const SymptomIntakePage: React.FC = () => {
               <label htmlFor="symptom-text" className="text-sm font-bold">
                 {isAr ? 'وصف الأعراض' : 'Describe Your Symptoms'}
               </label>
-              {speechSupported && (
-                <button
-                  type="button"
-                  onClick={handleToggleVoice}
-                  className={`inline-flex h-9 items-center gap-1.5 rounded-xl px-3 text-xs font-bold transition ${
-                    isRecording
-                      ? 'bg-red-600 text-white animate-pulse'
-                      : 'border border-[var(--border-default)] bg-[var(--surface-subtle)] hover:border-teal-500'
-                  }`}
-                >
-                  {isRecording ? <MicOff className="h-3.5 w-3.5" /> : <Mic className="h-3.5 w-3.5 text-teal-600" />}
-                  <span>{isRecording ? (isAr ? 'إيقاف التسجيل' : 'Stop Recording') : isAr ? 'تسجيل صوتي' : 'Voice Input'}</span>
-                </button>
-              )}
+              <VoiceInputButton
+                language={isAr ? 'ar' : 'en'}
+                onText={(spoken) => setText((current) => appendSpokenText(current, spoken))}
+                disabled={loading}
+              />
             </div>
 
             <textarea
