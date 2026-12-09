@@ -1,9 +1,9 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
-import { render, renderHook, screen, fireEvent, waitFor } from '@testing-library/react';
+import { act, cleanup, render, renderHook, screen, fireEvent, waitFor } from '@testing-library/react';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { MemoryRouter } from 'react-router-dom';
 import i18n from '@/core/i18n/i18n';
-import { useDevStore } from '@/dev/dev-store';
+import { usePreferencesStore } from '@/core/preferences/preferences.store';
 import { ToastContext } from '@/shared/ui/use-toast';
 import { useAuthStore, type AuthUser } from './auth.store';
 import { useCurrentPatientId } from './current-patient';
@@ -38,7 +38,7 @@ function renderWithProviders(ui: React.ReactElement) {
 
 beforeEach(async () => {
   await i18n.changeLanguage('en');
-  useDevStore.getState().setLanguage('en');
+  usePreferencesStore.getState().setLanguage('en');
   vi.stubGlobal(
     'ResizeObserver',
     class {
@@ -67,6 +67,7 @@ beforeEach(async () => {
   );
 });
 afterEach(() => {
+  cleanup();
   vi.restoreAllMocks();
   vi.unstubAllGlobals();
   useAuthStore.setState({ user: null });
@@ -74,13 +75,19 @@ afterEach(() => {
 
 describe('Whose data the patient pages use', () => {
   it("is the signed-in patient's; accounts without a patient record (the admin) and no account use the demo patient", () => {
-    useAuthStore.setState({ user: PATIENT });
+    act(() => {
+      useAuthStore.setState({ user: PATIENT });
+    });
     expect(renderHook(() => useCurrentPatientId()).result.current).toBe('pat_007');
 
-    useAuthStore.setState({ user: { ...PATIENT, role: 'admin', patient_id: null } });
+    act(() => {
+      useAuthStore.setState({ user: { ...PATIENT, role: 'admin', patient_id: null } });
+    });
     expect(renderHook(() => useCurrentPatientId()).result.current).toBe('pat_001');
 
-    useAuthStore.setState({ user: null });
+    act(() => {
+      useAuthStore.setState({ user: null });
+    });
     expect(renderHook(() => useCurrentPatientId()).result.current).toBe('pat_001');
   });
 
@@ -89,9 +96,12 @@ describe('Whose data the patient pages use', () => {
     const list = vi.spyOn(appointmentsApi, 'listAppointments').mockResolvedValue({ items: [], total: 0 });
     renderWithProviders(<MyAppointmentsPage />);
     await waitFor(() => expect(list).toHaveBeenCalledWith(expect.objectContaining({ patient_id: 'pat_007' })));
+    await act(async () => {
+      await Promise.resolve();
+    });
   });
 
-  it('booking books for the signed-in patient', async () => {
+  it('booking books for the signed-in patient, without asking for a visit reason', async () => {
     useAuthStore.setState({ user: PATIENT });
     const create = vi.spyOn(appointmentsApi, 'createAppointment').mockResolvedValue({
       appointment_id: 'apt_0100',
@@ -116,11 +126,12 @@ describe('Whose data the patient pages use', () => {
         onBackToSlots={vi.fn()}
       />
     );
-    fireEvent.click(screen.getByRole('button', { name: /Confirm & Book Appointment/ }));
+    expect(screen.queryByLabelText(/Reason for visit/)).not.toBeInTheDocument();
+    await act(async () => {
+      fireEvent.click(screen.getByRole('button', { name: /Confirm & Book Appointment/ }));
+    });
     await waitFor(() =>
-      expect(create).toHaveBeenCalledWith(
-        expect.objectContaining({ patient_id: 'pat_007', slot_id: 'slot_20261210_0900_doc_003' })
-      )
+      expect(create).toHaveBeenCalledWith({ patient_id: 'pat_007', slot_id: 'slot_20261210_0900_doc_003' })
     );
   });
 
@@ -136,6 +147,6 @@ describe('Whose data the patient pages use', () => {
     });
     renderWithProviders(<RemindersCenterPage />);
     await waitFor(() => expect(list).toHaveBeenCalledWith({ patient_id: 'pat_007', limit: 50 }));
-    expect(preferences).toHaveBeenCalledWith('pat_007');
+    await waitFor(() => expect(preferences).toHaveBeenCalledWith('pat_007'));
   });
 });

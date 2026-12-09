@@ -1,7 +1,8 @@
 import React, { useEffect } from 'react';
 import { QueryClientProvider } from '@tanstack/react-query';
 import { queryClient } from './query-client';
-import { useDevStore, applyThemeClass } from '@/dev/dev-store';
+import { useAuthStore } from '@/core/auth/auth.store';
+import { usePreferencesStore, applyThemeClass } from '@/core/preferences/preferences.store';
 import { ToastProvider, TooltipProvider } from '@/shared/ui';
 import i18n from '@/core/i18n/i18n';
 
@@ -10,8 +11,13 @@ interface ProvidersProps {
 }
 
 export const Providers: React.FC<ProvidersProps> = ({ children }) => {
-  const theme = useDevStore((state) => state.theme);
-  const language = useDevStore((state) => state.language);
+  const theme = usePreferencesStore((state) => state.theme);
+  const language = usePreferencesStore((state) => state.language);
+
+  // Hydrate server-verified auth session from HttpOnly cookie on boot
+  useEffect(() => {
+    void useAuthStore.getState().initializeAuth();
+  }, []);
 
   // Synchronize theme changes
   useEffect(() => {
@@ -19,7 +25,7 @@ export const Providers: React.FC<ProvidersProps> = ({ children }) => {
 
     const mediaQuery = window.matchMedia('(prefers-color-scheme: dark)');
     const handleSystemThemeChange = () => {
-      if (useDevStore.getState().theme === 'system') {
+      if (usePreferencesStore.getState().theme === 'system') {
         applyThemeClass('system');
       }
     };

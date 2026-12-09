@@ -1,5 +1,6 @@
 import type { Appointment, ParseIntentResponse, SlotItem, SlotsRequest } from './appointment';
-import { asSoonAsPossible } from './booking-chat';
+import { asSoonAsPossible, noDayGiven } from './booking-chat';
+import { requestedMinutes } from './best-slots';
 import { addDays } from './clinic-dates';
 
 /** "As soon as possible" when moving a visit: the 7 days starting on the visit's own day. */
@@ -10,18 +11,46 @@ export function visitDay(appointment: Pick<Appointment, 'start'>): string {
   return appointment.start.slice(0, 10);
 }
 
+/** The visit's start in minutes after midnight, Egypt time: "2026-12-05T09:30:00+02:00" -> 570. */
+function visitMinutes(appointment: Pick<Appointment, 'start'>): number {
+  return Number(appointment.start.slice(11, 13)) * 60 + Number(appointment.start.slice(14, 16));
+}
+
+/**
+ * What M1 read, kept to the visit's day and later, since a visit only moves later: "next week" from the visit's day.
+ * 'before' when every day asked for is before the visit, or it is the visit's own day at an exact time no later than
+ * the visit, so the conversation says so at once instead of taking it. "As soon as possible" and "any day" name no
+ * day: they search from the visit's day (rescheduleSearch).
+ */
+export function fromVisitOn(
+  result: ParseIntentResponse,
+  appointment: Pick<Appointment, 'start'>
+): ParseIntentResponse | 'before' {
+  if (asSoonAsPossible(result.summary_text) || noDayGiven(result.summary_text)) return result;
+  const day = visitDay(appointment);
+  const { date_from, date_to } = result.intent;
+  if (date_to < day) return 'before';
+  const minutes = requestedMinutes(result.summary_text);
+  if (date_from === day && date_to === day && minutes !== null && minutes <= visitMinutes(appointment)) {
+    return 'before';
+  }
+  return date_from < day ? { ...result, intent: { ...result.intent, date_from: day } } : result;
+}
+
 /**
  * The M2 search for a new time: the days the patient asked for (M1), with the same doctor, starting no earlier than
- * the visit's own day, because a visit only moves later. "As soon as possible" searches the 7 days from the visit's
- * day. Null when every day asked for is before the visit.
+ * the visit's own day, because a visit only moves later. "As soon as possible" and "any day" search the 7 days from
+ * the visit's day (M1's own "any day" starts tomorrow, which may all be before the visit). Null when every day asked
+ * for is before the visit.
  */
 export function rescheduleSearch(
   result: ParseIntentResponse,
   appointment: Appointment
 ): SlotsRequest | null {
   const day = visitDay(appointment);
-  const asked = asSoonAsPossible(result.summary_text)
-    ? { from: day, to: addDays(day, EARLIEST_DAYS - 1) }
+  const asked =
+    asSoonAsPossible(result.summary_text) || noDayGiven(result.summary_text)
+      ? { from: day, to: addDays(day, EARLIEST_DAYS - 1) }
     : { from: result.intent.date_from, to: result.intent.date_to };
   const from = asked.from < day ? day : asked.from;
   if (asked.to < from) return null;

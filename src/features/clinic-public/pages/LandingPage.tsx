@@ -19,7 +19,7 @@ import {
   CheckCircle2,
   Phone,
 } from 'lucide-react';
-import { useDevStore } from '@/dev/dev-store';
+import { usePreferencesStore } from '@/core/preferences/preferences.store';
 import { clinicApi } from '@/features/clinic/api/clinic.api';
 import type { ClinicBranch, DoctorProfile, Specialty } from '@/features/clinic/mocks/clinic.data';
 
@@ -33,7 +33,7 @@ const ICON_MAP: Record<string, React.ComponentType<{ className?: string }>> = {
 };
 
 const LandingPage: React.FC = () => {
-  const { language } = useDevStore();
+  const { language } = usePreferencesStore();
   const isAr = language === 'ar';
   const navigate = useNavigate();
 
@@ -45,10 +45,10 @@ const LandingPage: React.FC = () => {
 
   useEffect(() => {
     setLoading(true);
-    Promise.all([
-      clinicApi.getSpecialties().then(setSpecialties).catch(() => {}),
-      clinicApi.getDoctors().then(setDoctors).catch(() => {}),
-      clinicApi.getBranches().then(setBranches).catch(() => {}),
+    Promise.allSettled([
+      clinicApi.getSpecialties().then(setSpecialties),
+      clinicApi.getDoctors().then(setDoctors),
+      clinicApi.getBranches().then(setBranches),
     ]).finally(() => setLoading(false));
   }, []);
 

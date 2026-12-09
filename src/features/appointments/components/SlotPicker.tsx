@@ -1,7 +1,7 @@
 import React, { useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import type { SlotItem, TimeOfDay } from '../models/appointment';
-import { BOOKING_DOCTORS, bookingDoctorName } from '../models/doctor-directory';
+import { bookingDoctorName, useBookingDoctors } from '../models/doctor-directory';
 import { Select, SelectTrigger, SelectValue, SelectContent, SelectItem } from '@/shared/ui/Select';
 import { RadioGroup, RadioGroupItem } from '@/shared/ui/RadioGroup';
 import { EmptyState } from '@/shared/ui/EmptyState';
@@ -26,6 +26,7 @@ export const SlotPicker: React.FC<SlotPickerProps> = ({
 }) => {
   const { i18n } = useTranslation('common');
   const isAr = i18n.language === 'ar';
+  const { data: bookingDoctors = [] } = useBookingDoctors();
   const [doctorId, setDoctorId] = useState<string | null>(selectedDoctorId);
   const [timeOfDay, setTimeOfDay] = useState<TimeOfDay>(selectedTimeOfDay);
 
@@ -89,7 +90,7 @@ export const SlotPicker: React.FC<SlotPickerProps> = ({
             </SelectTrigger>
             <SelectContent>
               <SelectItem value="all">{isAr ? 'كل الأطباء المتاحين' : 'All Available Doctors'}</SelectItem>
-              {BOOKING_DOCTORS.map((doc) => (
+              {bookingDoctors.map((doc) => (
                 <SelectItem key={doc.id} value={doc.id}>
                   {isAr ? `${doc.name_ar} (${doc.specialty_ar})` : `${doc.name_en} (${doc.specialty_en})`}
                 </SelectItem>
@@ -165,7 +166,7 @@ export const SlotPicker: React.FC<SlotPickerProps> = ({
                       </span>
                       <span className="flex items-center gap-1 text-[11px] text-[var(--text-secondary)] mt-1 truncate w-full">
                         <User className="h-3 w-3 shrink-0 text-teal-600 dark:text-teal-400" />
-                        <span className="truncate">{bookingDoctorName(slot.doctor_id, isAr) ?? slot.doctor_name}</span>
+                        <span className="truncate">{bookingDoctorName(slot.doctor_id, isAr, bookingDoctors) ?? slot.doctor_name}</span>
                       </span>
                     </button>
                   );

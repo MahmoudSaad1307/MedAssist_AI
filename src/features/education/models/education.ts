@@ -66,11 +66,14 @@ export interface GeneratedContentItem {
   content_id: string;
   language: ContentLanguage;
   review_status: ReviewStatus;
+  source?: 'ai' | 'fallback';
+  safety_flags?: string[];
 }
 
 /** N9 response */
 export interface GenerateContentResponse {
   items: GeneratedContentItem[];
+  warnings?: string[];
 }
 
 /** N10 source passage (embeds PassageItem inline) */
@@ -78,6 +81,13 @@ export interface PendingSourcePassage {
   chunk_id: string;
   text: string;
   source: DocumentSource;
+}
+
+/** N10 safety flag */
+export interface EducationSafetyFlag {
+  type: string;
+  severity: string;
+  text: string;
 }
 
 /** N10 list item */
@@ -90,6 +100,9 @@ export interface PendingReviewItem {
   caption: string | null;
   alt_text: string | null;
   audio_transcript: string;
+  image?: { url: string; alt_text: string } | null;
+  audio_url?: string | null;
+  safety_flags?: EducationSafetyFlag[];
   source_passages: PendingSourcePassage[];
   created_at: string;
 }

@@ -1,6 +1,6 @@
 import React from 'react';
 import { CheckCircle2, XCircle, Clock, User, Calendar } from 'lucide-react';
-import { useDevStore } from '@/dev/dev-store';
+import { usePreferencesStore } from '@/core/preferences/preferences.store';
 import type { ReviewStatus } from '../models/education';
 
 interface ApprovedByBadgeProps {
@@ -26,7 +26,7 @@ const ApprovedByBadge: React.FC<ApprovedByBadgeProps> = ({
   reviewedBy,
   reviewedAt,
 }) => {
-  const { language } = useDevStore();
+  const { language } = usePreferencesStore();
   const isAr = language === 'ar';
 
   if (reviewStatus === 'pending') {

@@ -15,10 +15,13 @@ interface VercelRequest extends IncomingMessage {
 
 interface VercelResponse {
   status: (code: number) => VercelResponse;
-  setHeader: (name: string, value: string) => void;
+  setHeader: (name: string, value: string | string[]) => void;
   send: (body: unknown) => void;
+  end: () => void;
   json: (body: unknown) => void;
 }
+
+const UPSTREAM_TIMEOUT_MS = 50_000;
 
 async function readRawBody(req: IncomingMessage): Promise<Buffer> {
   const chunks: Buffer[] = [];
@@ -30,7 +33,6 @@ async function readRawBody(req: IncomingMessage): Promise<Buffer> {
 
 export default async function handler(req: VercelRequest, res: VercelResponse) {
   const gatewayUrl = (process.env.GATEWAY_API_URL || '').replace(/\/+$/, '');
-  const apiKey = process.env.MEDASSIST_WEBHOOK_KEY || '';
 
   if (!gatewayUrl) {
     return res.status(500).json({ error: 'GATEWAY_API_URL is not configured', code: 'CONFIG_ERROR' });
@@ -46,14 +48,11 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
   const targetUrl = `${gatewayUrl}${apiPath}${search ? `?${search}` : ''}`;
 
   const forwardHeaders: Record<string, string> = {};
-  const contentType = req.headers['content-type'];
-  if (typeof contentType === 'string') forwardHeaders['Content-Type'] = contentType;
-
-  const authorization = req.headers['authorization'];
-  if (typeof authorization === 'string') forwardHeaders['Authorization'] = authorization;
-
-  if (apiKey) {
-    forwardHeaders['X-MedAssist-Key'] = apiKey;
+  for (const headerName of ['content-type', 'authorization', 'cookie', 'x-csrf-token', 'x-medassist-sandbox']) {
+    const value = req.headers[headerName];
+    if (typeof value === 'string' && value) {
+      forwardHeaders[headerName] = value;
+    }
   }
 
   const method = (req.method || 'GET').toUpperCase();
@@ -70,6 +69,7 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
       method,
       headers: forwardHeaders,
       body,
+      signal: AbortSignal.timeout(UPSTREAM_TIMEOUT_MS),
     });
 
     const upstreamContentType = upstream.headers.get('content-type');
@@ -79,6 +79,21 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
     const disposition = upstream.headers.get('content-disposition');
     if (disposition) {
       res.setHeader('Content-Disposition', disposition);
+    }
+
+    const headersWithSetCookie = upstream.headers as Headers & { getSetCookie?: () => string[] };
+    const setCookies =
+      typeof headersWithSetCookie.getSetCookie === 'function'
+        ? headersWithSetCookie.getSetCookie()
+        : upstream.headers.get('set-cookie')
+          ? [upstream.headers.get('set-cookie') as string]
+          : [];
+    if (setCookies.length > 0) {
+      res.setHeader('Set-Cookie', setCookies);
+    }
+
+    if (upstream.status === 204 || upstream.status === 304) {
+      return res.status(upstream.status).end();
     }
 
     const buffer = Buffer.from(await upstream.arrayBuffer());

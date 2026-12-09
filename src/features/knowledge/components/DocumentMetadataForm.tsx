@@ -3,7 +3,8 @@ import { Dropzone } from '@/shared/ui/Dropzone';
 import { Input } from '@/shared/ui/Input';
 import { Select, SelectTrigger, SelectValue, SelectContent, SelectItem } from '@/shared/ui/Select';
 import { Button } from '@/shared/ui/Button';
-import { useCreateDocument } from '../api/knowledge.queries';
+import { useCreateDocument, useUploadKnowledgeFile } from '../api/knowledge.queries';
+import { useAuthStore } from '@/core/auth/auth.store';
 import { useToast } from '@/shared/ui/use-toast';
 import { getErrorMessage } from '@/core/api/error-messages';
 import { UploadCloud, CheckCircle2 } from 'lucide-react';
@@ -22,6 +23,8 @@ export const DocumentMetadataForm: React.FC<DocumentMetadataFormProps> = ({ onSu
   const [fileError, setFileError] = useState<string | null>(null);
 
   const createMutation = useCreateDocument();
+  const uploadMutation = useUploadKnowledgeFile();
+  const { user } = useAuthStore();
   const { toast } = useToast();
 
   const handleSubmit = async (e: React.FormEvent) => {
@@ -35,20 +38,17 @@ export const DocumentMetadataForm: React.FC<DocumentMetadataFormProps> = ({ onSu
     setFileError(null);
 
     try {
-      // Gateway handles file storage and delivers file_url per contract N2
-      const simulatedGatewayFileUrl = `http://gateway:8000/files/${encodeURIComponent(
-        selectedFile.name
-      )}`;
+      const uploaded = await uploadMutation.mutateAsync(selectedFile);
 
       await createMutation.mutateAsync({
-        file_url: simulatedGatewayFileUrl,
-        original_filename: selectedFile.name,
+        file_url: uploaded.file_url,
+        original_filename: uploaded.original_filename || selectedFile.name,
         title: title.trim(),
         organization: organization.trim(),
         year,
         topic: topic.trim(),
         language,
-        uploaded_by: 'adm_001',
+        uploaded_by: user?.user_id || 'adm_001',
       });
 
       toast.success(
@@ -166,7 +166,7 @@ export const DocumentMetadataForm: React.FC<DocumentMetadataFormProps> = ({ onSu
         <Button
           type="submit"
           variant="primary"
-          isLoading={createMutation.isPending}
+          isLoading={uploadMutation.isPending || createMutation.isPending}
           disabled={!selectedFile || !title.trim() || !organization.trim()}
           leftIcon={<CheckCircle2 className="h-4 w-4" />}
         >

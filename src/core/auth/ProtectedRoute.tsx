@@ -1,7 +1,7 @@
 import React from 'react';
 import { Navigate, useLocation } from 'react-router-dom';
 import { useAuthStore, getPortalHomePath } from './auth.store';
-import type { UserRole } from './auth-stub';
+import type { UserRole } from './types';
 
 interface ProtectedRouteProps {
   children: React.ReactNode;

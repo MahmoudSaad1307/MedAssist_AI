@@ -315,3 +315,15 @@ def test_snoozed_reminder_comes_back_after_the_snooze(client):
     assert reminders_of(client)[0]["status"] == "snoozed"
     send_due_reminders(current_time=now() + timedelta(minutes=6))
     assert reminders_of(client)[0]["status"] == "sent"
+
+
+def test_list_reminders_sends_due_reminders_when_jobs_enabled(client, monkeypatch):
+    from app.config import settings
+
+    set_preferences(client, times=["08:00"])
+    medication_reminder_at(8, 0)
+    db.execute("UPDATE reminders SET scheduled_at = now() - interval '1 minute' WHERE patient_id = 'pat_001'")
+
+    monkeypatch.setattr(settings, "run_jobs", True)
+    [reminder] = reminders_of(client)
+    assert reminder["status"] == "sent"

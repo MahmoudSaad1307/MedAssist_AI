@@ -1,7 +1,7 @@
 """Karim's endpoints: K1 safety check, K2 timeline, S4 review of clinical drafts.
 
-Identity comes from the login token (the same JWT the rest of the gateway uses). A caller that only
-has the X-MedAssist-Key (another service, tests) is trusted for the ids it sends, like everywhere else.
+Every route needs a verified JWT (the gateway security middleware rejects anything else on /api/*).
+Identity (patient_id for patients, reviewer for doctors) always comes from the token, never the body.
 """
 from datetime import date
 from typing import Any, Dict, List, Literal, Optional
@@ -10,7 +10,7 @@ from fastapi import APIRouter, Request
 from pydantic import BaseModel, ConfigDict
 
 from core.errors import AppError
-from core.security import get_request_user, require_roles
+from core.security import require_roles
 from repositories import karim_store as ks
 
 router = APIRouter(prefix="/api", tags=["Safety, Timeline & Review (Karim)"])
@@ -35,7 +35,7 @@ class SafetyCheckIn(BaseModel):
 
 @router.post("/safety-check")
 def karim_safety_check(request: Request, req: SafetyCheckIn):
-    require_roles(request, "doctor", "admin")  # patients cannot trigger or read alerts
+    user = require_roles(request, "doctor", "admin")  # patients cannot trigger or read alerts
     if not req.source_id.strip():
         raise AppError(400, "INVALID_INPUT", "Missing or invalid input", ["source_id is required"])
     if req.source_type == "followup":
@@ -47,7 +47,8 @@ def karim_safety_check(request: Request, req: SafetyCheckIn):
         if problems:
             raise AppError(400, "INVALID_INPUT", "Missing or invalid input", problems)
     answers = [a.model_dump() for a in req.answers] if req.answers else None
-    return ks.safety_check(req.source_type, req.source_id, req.patient_id, answers)
+    actor = user.get("doctor_id") or user["sub"]
+    return ks.safety_check(req.source_type, req.source_id, req.patient_id, answers, actor)
 
 
 class TimelineIn(BaseModel):
@@ -77,22 +78,15 @@ def karim_timeline(request: Request, req: TimelineIn):
     if problems:
         raise AppError(400, "INVALID_INPUT", "Missing or invalid input", problems)
 
-    user = get_request_user(request)
-    if user is None:  # service key: trust the body
-        patient_id, audience = req.patient_id, req.audience
-        if not (patient_id and audience):
-            raise AppError(400, "INVALID_INPUT", "Missing or invalid input",
-                           ["patient_id and audience are required"])
-    elif user.get("role") == "patient":
+    user = require_roles(request, "patient", "doctor", "admin")
+    if user.get("role") == "patient":
         patient_id, audience = user.get("patient_id"), "patient"  # always their own, patient view
         if not patient_id or (req.patient_id and req.patient_id != patient_id):
             raise AppError(403, "FORBIDDEN", "You do not have permission to view this timeline")
-    elif user.get("role") in ("doctor", "admin"):
+    else:  # doctor or admin
         patient_id, audience = req.patient_id, req.audience or "doctor"
         if not patient_id:
             raise AppError(400, "INVALID_INPUT", "Missing or invalid input", ["patient_id is required"])
-    else:
-        raise AppError(403, "FORBIDDEN", "You do not have permission to perform this action")
 
     return ks.timeline(patient_id, audience, req.types, req.from_date, req.to_date,
                        req.order, req.limit, req.offset)
@@ -104,17 +98,16 @@ class ReviewIn(BaseModel):
     entity_type: str
     entity_id: str
     decision: str
-    reviewer_id: Optional[str] = None
+    reviewer_id: Optional[str] = None  # accepted for older callers but ignored: the JWT decides
     edited_fields: Optional[Dict[str, Any]] = None
     reason: Optional[str] = None
 
 
 @router.post("/approvals-review")
 def karim_approvals_review(request: Request, req: ReviewIn):
-    user = require_roles(request, "doctor", "admin")
-    reviewer_id = req.reviewer_id
-    if user is not None and user.get("role") == "doctor":
-        reviewer_id = user.get("doctor_id")  # a doctor can only review as themselves
-        if not reviewer_id:
-            raise AppError(403, "FORBIDDEN", "You do not have permission to perform this action")
+    # Clinical drafts are signed off by a doctor (ai_analysis.reviewed_by references doctors), as themselves.
+    user = require_roles(request, "doctor")
+    reviewer_id = user.get("doctor_id")
+    if not reviewer_id:
+        raise AppError(403, "FORBIDDEN", "You do not have permission to perform this action")
     return ks.review(ks.clean_review(req.model_dump(), reviewer_id))

@@ -21,7 +21,7 @@ type GenerateFormValues = z.infer<typeof generateFormSchema>;
 
 interface GenerateFormProps {
   requestedBy: string;
-  onSuccess?: (items: GeneratedContentItem[]) => void;
+  onSuccess?: (items: GeneratedContentItem[], warnings?: string[]) => void;
 }
 
 const LANGUAGE_OPTIONS: { value: ContentLanguage; label: string; labelNative: string }[] = [
@@ -53,7 +53,7 @@ const GenerateForm: React.FC<GenerateFormProps> = ({ requestedBy, onSuccess }) =
     const result = await mutation.mutateAsync(req).catch(() => null);
     if (result) {
       reset();
-      onSuccess?.(result.items);
+      onSuccess?.(result.items, result.warnings);
     }
   };
 

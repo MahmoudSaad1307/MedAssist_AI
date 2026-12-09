@@ -1,0 +1,14 @@
+__pycache__
+.pytest_cache
+.ruff_cache
+.venv
+venv
+tests
+evals
+docs
+postman
+scripts
+gateway_stub
+.env
+.env.*
+*.md

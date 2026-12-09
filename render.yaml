@@ -1,0 +1,46 @@
+services:
+  - type: web
+    name: medassist-gateway
+    runtime: docker
+    dockerfilePath: ./gateway/Dockerfile
+    dockerContext: ./gateway
+    healthCheckPath: /health
+    preDeployCommand: cd /app && alembic -c alembic.ini -x schema=public,sandbox upgrade head
+    envVars:
+      - key: MEDASSIST_ENV
+        value: production
+      - key: MEDASSIST_JOB_MODE
+        value: procrastinate
+      - key: MEDASSIST_STORAGE_MODE
+        value: supabase
+
+  # Note: Render background workers require a paid instance type. On Free tier, set MEDASSIST_JOB_MODE=inline on gateway.
+  - type: worker
+    name: medassist-worker
+    runtime: docker
+    dockerfilePath: ./gateway/Dockerfile
+    dockerContext: ./gateway
+    dockerCommand: python -m worker
+    envVars:
+      - key: MEDASSIST_ENV
+        value: production
+      - key: MEDASSIST_JOB_MODE
+        value: procrastinate
+      - key: MEDASSIST_STORAGE_MODE
+        value: supabase
+
+  - type: web
+    name: medassist-mazen
+    runtime: docker
+    dockerfilePath: ./mazen/Dockerfile
+    dockerContext: ./mazen
+    healthCheckPath: /health
+    envVars:
+      - key: APP_ENV
+        value: production
+      - key: RUN_JOBS
+        value: "false"
+      - key: DATABASE_SCHEMA
+        value: mazen
+      - key: TEAM_SCHEMA
+        value: public

@@ -2,7 +2,7 @@ import { describe, it, expect, vi, beforeEach, afterEach, type MockInstance } fr
 import { render, screen, fireEvent, waitFor } from '@testing-library/react';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import i18n from '@/core/i18n/i18n';
-import { useDevStore } from '@/dev/dev-store';
+import { usePreferencesStore } from '@/core/preferences/preferences.store';
 import { ApiError } from '@/core/api/api-error';
 import { ToastContext } from '@/shared/ui/use-toast';
 import { FakeSpeechRecognition } from '@/test/fake-speech-recognition';
@@ -75,6 +75,15 @@ function ask(words: string) {
   fireEvent.click(screen.getByRole('button', { name: 'Find free times' }));
 }
 
+/** Answers the conversation's open question, as typed. */
+function answer(words: string) {
+  fireEvent.change(screen.getByLabelText('Your answer'), { target: { value: words } });
+  fireEvent.click(screen.getByRole('button', { name: 'Send' }));
+}
+
+/** The text of the last request M1 was asked to read. */
+const lastRead = () => parse.mock.calls[parse.mock.calls.length - 1]?.[0].text;
+
 const offered = async () =>
   (await screen.findAllByRole('button', { name: /^Move to / })).map((button) =>
     button.getAttribute('aria-label')
@@ -83,7 +92,7 @@ const offered = async () =>
 describe('Rescheduling: said or typed like booking, only to a later free time', () => {
   beforeEach(async () => {
     await i18n.changeLanguage('en');
-    useDevStore.getState().setLanguage('en');
+    usePreferencesStore.getState().setLanguage('en');
     parse = vi.spyOn(appointmentsApi, 'parseIntent');
     listSlots = vi.spyOn(appointmentsApi, 'listSlots');
     reschedule = vi.spyOn(appointmentsApi, 'rescheduleAppointment');
@@ -140,11 +149,9 @@ describe('Rescheduling: said or typed like booking, only to a later free time', 
     );
   });
 
-  it('never offers a time before the visit, and explains when every day asked for is before it', async () => {
+  it("never offers a time before the visit, even on the visit's own day", async () => {
     const friday = '2026-12-04';
-    parse
-      .mockResolvedValueOnce(understood('Fri 4 Dec, any time', [friday, friday]))
-      .mockResolvedValueOnce(understood('Thu 3 Dec, morning', ['2026-12-03', '2026-12-03'], 'morning'));
+    parse.mockResolvedValueOnce(understood('Fri 4 Dec, any time', [friday, friday]));
     listSlots.mockResolvedValue({
       items: [slot(friday, '11:00', '11:30'), slot(friday, '15:00', '15:30')],
       total: 2,
@@ -154,11 +161,50 @@ describe('Rescheduling: said or typed like booking, only to a later free time', 
     ask('Friday');
     fireEvent.click(await screen.findByRole('button', { name: 'Any time is fine' }));
     expect(await offered()).toEqual(['Move to Fri 4 Dec at 15:00 with Dr. Tarek Mansour']);
+  });
 
-    fireEvent.click(screen.getByRole('button', { name: 'Change my request' }));
+  it('refuses a day before the visit at once, and the AI never reads that day again', async () => {
+    parse
+      .mockResolvedValueOnce(understood('Thu 3 Dec, morning', ['2026-12-03', '2026-12-03'], 'morning'))
+      .mockResolvedValueOnce(understood('Sun 6 Dec, morning', ['2026-12-06', '2026-12-06'], 'morning'));
+    listSlots.mockResolvedValue({ items: [slot('2026-12-06', '10:00', '10:30')], total: 1 });
+    openReschedule();
+
     ask('Thursday morning');
-    expect(await screen.findByText(/it can only move to a later time\. Try a day after it\./)).toBeInTheDocument();
-    expect(listSlots).toHaveBeenCalledTimes(1);
+    expect(
+      await screen.findByText(
+        /^Thursday 3 December is before your current visit \(Friday 4 December, 12:00\), and a visit can only move to a later time\. Which day would you like to come\?/
+      )
+    ).toBeInTheDocument();
+    expect(screen.queryByText(/Got it|Great,/)).not.toBeInTheDocument();
+    expect(listSlots).not.toHaveBeenCalled();
+
+    // The morning still holds; Thursday is gone from what the AI reads.
+    answer('Sunday');
+    expect(await offered()).toEqual(['Move to Sun 6 Dec at 10:00 with Dr. Tarek Mansour']);
+    expect(lastRead()).toBe('Visit time: in the morning. Visit day: Sunday');
+  });
+
+  it('refuses an earlier day given as an answer too, and asks for another day', async () => {
+    parse
+      .mockResolvedValueOnce(
+        understood('Any day: Sat 5 Dec to Fri 11 Dec, evening', ['2026-12-05', '2026-12-11'], 'evening')
+      )
+      .mockResolvedValueOnce(understood('Thu 3 Dec, evening', ['2026-12-03', '2026-12-03'], 'evening'))
+      .mockResolvedValueOnce(understood('Mon 7 Dec, evening', ['2026-12-07', '2026-12-07'], 'evening'));
+    listSlots.mockResolvedValue({ items: [slot('2026-12-07', '18:00', '18:30')], total: 1 });
+    openReschedule();
+
+    ask('In the evening');
+    await screen.findByText(/Which day would you like to come\?/);
+    answer('Thursday');
+    expect(
+      await screen.findByText(/^Thursday 3 December is before your current visit \(Friday 4 December, 12:00\)/)
+    ).toBeInTheDocument();
+
+    answer('Monday');
+    expect(await offered()).toEqual(['Move to Mon 7 Dec at 18:00 with Dr. Tarek Mansour']);
+    expect(lastRead()).toBe('In the evening. Visit day: Monday');
   });
 
   it('"As soon as possible" looks from the day of the visit', async () => {

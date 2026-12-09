@@ -68,9 +68,15 @@
   /* ── Semantic Text (Light Mode) ── */
   --text-primary:       var(--color-neutral-900);
   --text-secondary:     var(--color-neutral-600);
-  --text-muted:         var(--color-neutral-400);
+  --text-muted:         oklch(0.50 0.010 260);
   --text-inverse:       var(--color-neutral-0);
   --text-link:          var(--color-primary-600);
+
+  /* Medical-records chart tokens (light theme). */
+  --chart-series-1: #0f766e;
+  --chart-alert: #92400e;
+  --chart-range: #334155;
+  --chart-marker: #0f172a;
 
   /* ── Semantic Borders ── */
   --border-subtle:      var(--color-neutral-100);
@@ -138,9 +144,15 @@
 
   --text-primary:       var(--color-neutral-50);
   --text-secondary:     var(--color-neutral-300);
-  --text-muted:         var(--color-neutral-500);
+  --text-muted:         var(--color-neutral-400);
   --text-inverse:       var(--color-neutral-950);
   --text-link:          var(--color-primary-400);
+
+  /* Medical-records chart tokens (dark theme). */
+  --chart-series-1: #5eead4;
+  --chart-alert: #fbbf24;
+  --chart-range: #cbd5e1;
+  --chart-marker: #f8fafc;
 
   --border-subtle:      var(--color-neutral-900);
   --border-default:     var(--color-neutral-800);

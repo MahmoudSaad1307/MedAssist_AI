@@ -1,10 +1,8 @@
 import React, { useState, useEffect, useRef } from 'react';
-import { Play, Pause, RotateCcw, Volume2, ListOrdered, CheckCircle2 } from 'lucide-react';
+import { Play, Pause, RotateCcw, Volume2, ListOrdered, CheckCircle2, AlertCircle } from 'lucide-react';
 import { TranscriptView } from '@/shared/ui/TranscriptView';
-import {
-  formatBilingualMedicineTranscript,
-  speakNaturally,
-} from '@/shared/utils/bilingual-medicine';
+import { formatBilingualMedicineTranscript } from '@/shared/utils/bilingual-medicine';
+import { useAuthenticatedAudioSrc } from '@/shared/utils/authenticated-audio';
 import type { ReadAloudResponse } from '../models/patient';
 
 interface ReadAloudSectionPlayerProps {
@@ -19,21 +17,19 @@ export const ReadAloudSectionPlayer: React.FC<ReadAloudSectionPlayerProps> = ({
   onSpeedChange,
 }) => {
   const audioRef = useRef<HTMLAudioElement | null>(null);
+  const { resolvedSrc, loading: audioLoading, error: audioFetchError } = useAuthenticatedAudioSrc(data.audio_url);
   const [isPlaying, setIsPlaying] = useState(false);
   const [currentTime, setCurrentTime] = useState(0);
   const [speed, setSpeed] = useState<number>(data.speed || 1.0);
-  const [useSimulatedPlayback, setUseSimulatedPlayback] = useState(false);
-  const timerRef = useRef<number | null>(null);
+  const [playError, setPlayError] = useState(false);
 
+  const hasAudioError = !data.audio_url || audioFetchError || playError;
   const totalDuration = data.duration_seconds || 15;
 
   useEffect(() => {
     setIsPlaying(false);
     setCurrentTime(0);
-    setUseSimulatedPlayback(false);
-    if (typeof window !== 'undefined' && 'speechSynthesis' in window) {
-      window.speechSynthesis.cancel();
-    }
+    setPlayError(false);
   }, [data.audio_url]);
 
   // Determine active section index based on current playback position
@@ -48,51 +44,15 @@ export const ReadAloudSectionPlayer: React.FC<ReadAloudSectionPlayerProps> = ({
     return idx;
   }, [currentTime, data.sections]);
 
-  useEffect(() => {
-    if (isPlaying && useSimulatedPlayback) {
-      timerRef.current = window.setInterval(() => {
-        setCurrentTime((prev) => {
-          const next = prev + 0.25 * speed;
-          if (next >= totalDuration) {
-            setIsPlaying(false);
-            return 0;
-          }
-          return Number(next.toFixed(2));
-        });
-      }, 250);
-    } else if (timerRef.current) {
-      clearInterval(timerRef.current);
-      timerRef.current = null;
-    }
-    return () => {
-      if (timerRef.current) clearInterval(timerRef.current);
-    };
-  }, [isPlaying, useSimulatedPlayback, speed, totalDuration]);
-
-  const speakFromSection = (sectionIdx: number, rate: number) => {
-    if (typeof window === 'undefined' || !('speechSynthesis' in window)) return;
-    window.speechSynthesis.cancel();
-    const remainingText = data.sections
-      .slice(sectionIdx)
-      .map((s) => `${s.heading}. ${s.text}`)
-      .join(' ');
-    if (!remainingText) return;
-    speakNaturally(remainingText, rate, data.language);
-  };
-
   const togglePlay = () => {
     if (isPlaying) {
-      if (audioRef.current) {
-        audioRef.current.pause();
-      }
-      if (typeof window !== 'undefined' && 'speechSynthesis' in window) {
-        window.speechSynthesis.cancel();
-      }
+      audioRef.current?.pause();
       setIsPlaying(false);
       return;
     }
 
-    if (!useSimulatedPlayback && audioRef.current && data.audio_url) {
+    if (audioRef.current && resolvedSrc) {
+      setPlayError(false);
       audioRef.current.playbackRate = speed;
       audioRef.current
         .play()
@@ -100,23 +60,16 @@ export const ReadAloudSectionPlayer: React.FC<ReadAloudSectionPlayerProps> = ({
           setIsPlaying(true);
         })
         .catch(() => {
-          setUseSimulatedPlayback(true);
-          speakFromSection(activeSectionIndex, speed);
-          setIsPlaying(true);
+          setIsPlaying(false);
+          setPlayError(true);
         });
-    } else {
-      speakFromSection(activeSectionIndex, speed);
-      setIsPlaying(true);
     }
   };
 
-  const jumpToSection = (startSec: number, sectionIndex?: number) => {
+  const jumpToSection = (startSec: number) => {
     setCurrentTime(startSec);
     if (audioRef.current) {
       audioRef.current.currentTime = startSec;
-    }
-    if (isPlaying && useSimulatedPlayback && sectionIndex !== undefined) {
-      speakFromSection(sectionIndex, speed);
     }
   };
 
@@ -124,9 +77,6 @@ export const ReadAloudSectionPlayer: React.FC<ReadAloudSectionPlayerProps> = ({
     setSpeed(nextSpeed);
     if (audioRef.current) {
       audioRef.current.playbackRate = nextSpeed;
-    }
-    if (isPlaying && useSimulatedPlayback) {
-      speakFromSection(activeSectionIndex, nextSpeed);
     }
     onSpeedChange?.(nextSpeed);
   };
@@ -141,10 +91,10 @@ export const ReadAloudSectionPlayer: React.FC<ReadAloudSectionPlayerProps> = ({
     <div className="space-y-6" role="region" aria-label="Read-aloud medical record player">
       <audio
         ref={audioRef}
-        src={data.audio_url}
+        src={resolvedSrc || undefined}
         preload="metadata"
         onTimeUpdate={() => {
-          if (!useSimulatedPlayback && audioRef.current) {
+          if (audioRef.current) {
             setCurrentTime(Number(audioRef.current.currentTime.toFixed(2)));
           }
         }}
@@ -153,7 +103,7 @@ export const ReadAloudSectionPlayer: React.FC<ReadAloudSectionPlayerProps> = ({
           setCurrentTime(0);
         }}
         onError={() => {
-          setUseSimulatedPlayback(true);
+          if (resolvedSrc) setPlayError(true);
         }}
       >
         <track kind="captions" />
@@ -174,8 +124,8 @@ export const ReadAloudSectionPlayer: React.FC<ReadAloudSectionPlayerProps> = ({
                 <CheckCircle2 className="h-3.5 w-3.5 text-emerald-600" aria-hidden="true" />
                 <span>
                   {data.language === 'ar'
-                    ? `معتمد من الطبيب (${data.reviewed_by ?? 'doc_003'})`
-                    : `Doctor-approved narration (${data.reviewed_by ?? 'doc_003'})`}
+                    ? `معتمد من الطبيب${data.reviewed_by ? ` (${data.reviewed_by})` : ''}`
+                    : `Doctor-approved narration${data.reviewed_by ? ` (${data.reviewed_by})` : ''}`}
                 </span>
               </p>
             </div>
@@ -202,45 +152,60 @@ export const ReadAloudSectionPlayer: React.FC<ReadAloudSectionPlayerProps> = ({
         </div>
 
         {/* Play/Pause & Scrubber */}
-        <div className="flex items-center gap-4">
-          <button
-            type="button"
-            onClick={togglePlay}
-            aria-label={isPlaying ? 'Pause read-aloud audio' : 'Play read-aloud audio'}
-            className="touch-target flex h-12 w-12 shrink-0 items-center justify-center rounded-full bg-teal-600 text-white shadow-sm hover:bg-teal-500 focus-ring transition"
+        {hasAudioError ? (
+          <div
+            role="alert"
+            className="flex items-center gap-2 rounded-lg border border-rose-500/30 bg-rose-500/10 px-3 py-2 text-xs text-rose-700 dark:text-rose-300"
           >
-            {isPlaying ? <Pause className="h-5 w-5" /> : <Play className="h-5 w-5 ps-0.5" />}
-          </button>
-
-          <div className="flex-1 space-y-1.5">
-            <input
-              type="range"
-              min={0}
-              max={totalDuration}
-              step={0.5}
-              value={currentTime}
-              onChange={(e) => jumpToSection(Number(e.target.value))}
-              aria-label="Audio timeline scrubber"
-              className="w-full accent-teal-600 cursor-pointer h-2 bg-[var(--surface-subtle)] rounded-lg"
-            />
-            <div className="flex justify-between text-xs font-mono text-[var(--text-muted)]">
-              <span>{formatTime(currentTime)}</span>
-              <span>{formatTime(totalDuration)}</span>
-            </div>
+            <AlertCircle className="h-4 w-4 shrink-0" />
+            <span>
+              {data.language === 'ar'
+                ? 'تعذر تحميل أو تشغيل الملف الصوتي.'
+                : 'Unable to load or play the audio narration.'}
+            </span>
           </div>
+        ) : (
+          <div className="flex items-center gap-4">
+            <button
+              type="button"
+              disabled={audioLoading || !resolvedSrc}
+              onClick={togglePlay}
+              aria-label={isPlaying ? 'Pause read-aloud audio' : 'Play read-aloud audio'}
+              className="touch-target flex h-12 w-12 shrink-0 items-center justify-center rounded-full bg-teal-600 text-white shadow-sm hover:bg-teal-500 focus-ring transition disabled:opacity-50"
+            >
+              {isPlaying ? <Pause className="h-5 w-5" /> : <Play className="h-5 w-5 ps-0.5" />}
+            </button>
 
-          <button
-            type="button"
-            onClick={() => {
-              setIsPlaying(false);
-              jumpToSection(0);
-            }}
-            aria-label="Restart audio from beginning"
-            className="touch-target flex h-10 w-10 items-center justify-center rounded-lg border border-[var(--border-default)] text-[var(--text-secondary)] hover:bg-[var(--surface-subtle)] focus-ring"
-          >
-            <RotateCcw className="h-4 w-4" />
-          </button>
-        </div>
+            <div className="flex-1 space-y-1.5">
+              <input
+                type="range"
+                min={0}
+                max={totalDuration}
+                step={0.5}
+                value={currentTime}
+                onChange={(e) => jumpToSection(Number(e.target.value))}
+                aria-label="Audio timeline scrubber"
+                className="w-full accent-teal-600 cursor-pointer h-2 bg-[var(--surface-subtle)] rounded-lg"
+              />
+              <div className="flex justify-between text-xs font-mono text-[var(--text-muted)]">
+                <span>{formatTime(currentTime)}</span>
+                <span>{formatTime(totalDuration)}</span>
+              </div>
+            </div>
+
+            <button
+              type="button"
+              onClick={() => {
+                setIsPlaying(false);
+                jumpToSection(0);
+              }}
+              aria-label="Restart audio from beginning"
+              className="touch-target flex h-10 w-10 items-center justify-center rounded-lg border border-[var(--border-default)] text-[var(--text-secondary)] hover:bg-[var(--surface-subtle)] focus-ring"
+            >
+              <RotateCcw className="h-4 w-4" />
+            </button>
+          </div>
+        )}
       </div>
 
       {/* Section-by-Section Synced Navigation + Full Transcript Side-by-Side */}
@@ -262,7 +227,7 @@ export const ReadAloudSectionPlayer: React.FC<ReadAloudSectionPlayerProps> = ({
                 <button
                   key={`${sec.heading}-${index}`}
                   type="button"
-                  onClick={() => jumpToSection(sec.start_second, index)}
+                  onClick={() => jumpToSection(sec.start_second)}
                   aria-current={isActive ? 'step' : undefined}
                   className={`w-full text-start rounded-xl border p-3.5 transition focus-ring ${
                     isActive

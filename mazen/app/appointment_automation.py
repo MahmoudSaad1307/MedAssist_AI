@@ -21,6 +21,7 @@ from app import db, gateway
 from app.allowed_values import AppointmentStatus, Id, Language, TimeOfDay
 from app.doctors import SPECIALTIES, bookable_doctors
 from app.errors import AppError
+from app.follow_up_automation import reconcile_for_patient
 from app.patients import require_doctor, require_patient
 from app.reminder_format_router import build_reminder
 from app.timeutil import clock_text, day_text, now, part_of_day, start_of, to_text
@@ -290,6 +291,7 @@ def book_appointment(request: BookRequest):
 @router.post("/appointments-list", response_model=AppointmentList)
 def list_appointments(request: ListRequest):
     require_patient(request.patient_id)
+    reconcile_for_patient(request.patient_id)
     rows = db.query(
         APPOINTMENT_SELECT
         + """ WHERE a.patient_id = %(patient_id)s

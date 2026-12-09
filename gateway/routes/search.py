@@ -25,8 +25,8 @@ def global_search(request: Request, q: str = "", scope: Optional[str] = None):
 
     patients = []
     if role in ("doctor", "admin"):
-        all_patients = StoreRepository.list_patients(search=query if query else None, limit=15)
-        patients = all_patients
+        patient_page = StoreRepository.list_patients(search=query if query else None, limit=15)
+        patients = patient_page.get("items", [])
 
     return {
         "query": q,

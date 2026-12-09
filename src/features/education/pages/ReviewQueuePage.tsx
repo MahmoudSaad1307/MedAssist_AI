@@ -3,7 +3,7 @@ import { Navigate } from 'react-router-dom';
 import { CheckSquare, Inbox, Filter } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
 import { QueryBoundary } from '@/shared/ui/QueryBoundary';
-import { useDevStore } from '@/dev/dev-store';
+import { useAuthStore } from '@/core/auth/auth.store';
 import { usePendingReviews } from '../api/education.queries';
 import ReviewPanel from '../components/ReviewPanel';
 import ReviewActions from '../components/ReviewActions';
@@ -21,7 +21,8 @@ interface ReviewItemState {
 const ReviewQueuePage: React.FC = () => {
   const { i18n } = useTranslation('common');
   const isAr = i18n.language === 'ar';
-  const { role } = useDevStore();
+  const { user } = useAuthStore();
+  const role = user?.role ?? 'patient';
   const [langFilter, setLangFilter] = useState<ContentLanguage | ''>('');
   const [itemStates, setItemStates] = useState<Record<string, ReviewItemState>>({});
 
@@ -31,10 +32,10 @@ const ReviewQueuePage: React.FC = () => {
   };
 
   const query = usePendingReviews(req);
-  const reviewerId = role === 'doctor' ? 'doc_003' : 'admin_001';
+  const reviewerId = user?.doctor_id || user?.user_id || '';
 
-  // Guard: doctor/admin only — AFTER all hooks
-  if (role === 'patient') {
+  // Guard: doctor only (matches backend N10 & S4 education_content RBAC)
+  if (role !== 'doctor') {
     return <Navigate to="/education" replace />;
   }
 

@@ -10,6 +10,8 @@ import type {
   DeleteDocumentResponse,
   ReingestDocumentResponse,
   PassageItem,
+  UploadKnowledgeFileResponse,
+  KnowledgeAnswerResponse,
 } from '../models/knowledge';
 import { INITIAL_DOCUMENTS, MOCK_PASSAGES } from '../mocks/knowledge.data';
 import { ApiError } from '@/core/api/api-error';
@@ -17,6 +19,41 @@ import { ApiError } from '@/core/api/api-error';
 class KnowledgeMockApi implements KnowledgeApi {
   private documents: KnowledgeDocument[] = [...INITIAL_DOCUMENTS];
   private passages: PassageItem[] = [...MOCK_PASSAGES];
+
+  async uploadFile(file: File): Promise<UploadKnowledgeFileResponse> {
+    return {
+      file_url: `https://example.local/files/uploads/${encodeURIComponent(file.name)}`,
+      original_filename: file.name,
+      size_bytes: file.size,
+    };
+  }
+
+  async answerKnowledge(req: KnowledgeSearchRequest): Promise<KnowledgeAnswerResponse> {
+    const search = await this.searchKnowledge(req);
+    if (!search.answerable || search.results.length === 0) {
+      return {
+        query: req.query,
+        answerable: false,
+        answer: null,
+        message: search.message,
+        citations: [],
+        model: null,
+        prompt_version: 'answer_v2',
+        decline_reason: 'no_passages',
+      };
+    }
+    const top = search.results[0]!;
+    return {
+      query: req.query,
+      answerable: true,
+      answer: top.text,
+      message: null,
+      citations: search.results.map((r) => ({ chunk_id: r.chunk_id, score: r.score, source: r.source })),
+      model: 'mock-grounded',
+      prompt_version: 'answer_v2',
+      decline_reason: null,
+    };
+  }
 
   async searchKnowledge(req: KnowledgeSearchRequest): Promise<KnowledgeSearchResponse> {
     if (!req.query || req.query.trim().length === 0) {

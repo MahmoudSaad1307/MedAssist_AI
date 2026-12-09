@@ -1,14 +1,15 @@
 import React, { useEffect, useState } from 'react';
 import { Link, useNavigate, useSearchParams } from 'react-router-dom';
-import { LogIn, Mail, Lock, AlertCircle, UserCheck, Stethoscope, Shield, Eye, EyeOff, Loader2 } from 'lucide-react';
+import { LogIn, Mail, Lock, AlertCircle, Eye, EyeOff, Loader2 } from 'lucide-react';
 import { useAuthStore, getPortalHomePath } from '@/core/auth/auth.store';
-import { useDevStore } from '@/dev/dev-store';
-import type { UserRole } from '@/core/auth/auth-stub';
+import { getErrorMessage } from '@/core/api/error-messages';
+import { usePreferencesStore } from '@/core/preferences/preferences.store';
 
 const LoginPage: React.FC = () => {
-  const { language } = useDevStore();
+  const { language } = usePreferencesStore();
   const isAr = language === 'ar';
-  const { login, quickDemoLogin, clearSignedOut } = useAuthStore();
+  const login = useAuthStore((state) => state.login);
+  const clearSignedOut = useAuthStore((state) => state.clearSignedOut);
   const navigate = useNavigate();
   const [searchParams] = useSearchParams();
   const redirect = searchParams.get('redirect');
@@ -32,21 +33,10 @@ const LoginPage: React.FC = () => {
       const user = await login(email, password);
       navigate(redirect || getPortalHomePath(user.role), { replace: true });
     } catch (err) {
-      setError(
-        err instanceof Error
-          ? err.message
-          : isAr
-          ? 'بيانات الدخول غير صحيحة'
-          : 'Invalid email or password'
-      );
+      setError(getErrorMessage(err));
     } finally {
       setLoading(false);
     }
-  };
-
-  const handleQuickDemo = (role: UserRole) => {
-    quickDemoLogin(role);
-    navigate(redirect || getPortalHomePath(role), { replace: true });
   };
 
   return (
@@ -81,6 +71,7 @@ const LoginPage: React.FC = () => {
               type="email"
               dir="ltr"
               required
+              autoComplete="email"
               value={email}
               onChange={(e) => setEmail(e.target.value)}
               placeholder="name@example.com"
@@ -105,6 +96,7 @@ const LoginPage: React.FC = () => {
               type={showPassword ? 'text' : 'password'}
               dir="ltr"
               required
+              autoComplete="current-password"
               value={password}
               onChange={(e) => setPassword(e.target.value)}
               placeholder="••••••••"
@@ -136,39 +128,6 @@ const LoginPage: React.FC = () => {
         <Link to="/register" className="font-bold text-teal-700 dark:text-teal-400 hover:underline">
           {isAr ? 'إنشاء حساب مريض جديد' : 'Create Patient Account'}
         </Link>
-      </div>
-
-      {/* Quick Demo Access */}
-      <div className="pt-4 border-t border-[var(--border-default)] space-y-2.5">
-        <p className="text-[11px] font-semibold text-[var(--text-muted)] text-center">
-          {isAr ? 'دخول سريع لتجربة الأدوار:' : 'Quick Demo Access:'}
-        </p>
-        <div className="grid grid-cols-3 gap-2">
-          <button
-            type="button"
-            onClick={() => handleQuickDemo('patient')}
-            className="flex flex-col items-center gap-1 rounded-xl border border-[var(--border-default)] bg-[var(--surface-card)] p-2.5 text-[11px] font-semibold hover:border-teal-500 transition"
-          >
-            <UserCheck className="h-4 w-4 text-teal-600" />
-            <span>{isAr ? 'مريض' : 'Patient'}</span>
-          </button>
-          <button
-            type="button"
-            onClick={() => handleQuickDemo('doctor')}
-            className="flex flex-col items-center gap-1 rounded-xl border border-[var(--border-default)] bg-[var(--surface-card)] p-2.5 text-[11px] font-semibold hover:border-teal-500 transition"
-          >
-            <Stethoscope className="h-4 w-4 text-teal-600" />
-            <span>{isAr ? 'طبيب' : 'Doctor'}</span>
-          </button>
-          <button
-            type="button"
-            onClick={() => handleQuickDemo('admin')}
-            className="flex flex-col items-center gap-1 rounded-xl border border-[var(--border-default)] bg-[var(--surface-card)] p-2.5 text-[11px] font-semibold hover:border-teal-500 transition"
-          >
-            <Shield className="h-4 w-4 text-teal-600" />
-            <span>{isAr ? 'الإدارة' : 'Admin'}</span>
-          </button>
-        </div>
       </div>
     </div>
   );

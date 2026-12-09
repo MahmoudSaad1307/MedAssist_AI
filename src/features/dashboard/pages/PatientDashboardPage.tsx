@@ -12,13 +12,13 @@ import {
   ShieldCheck,
 } from 'lucide-react';
 import { useAuthStore } from '@/core/auth/auth.store';
-import { useDevStore } from '@/dev/dev-store';
+import { usePreferencesStore } from '@/core/preferences/preferences.store';
 
 const PatientDashboardPage: React.FC = () => {
   const { user } = useAuthStore();
-  const { language } = useDevStore();
+  const { language } = usePreferencesStore();
   const isAr = language === 'ar';
-  const patientId = user?.patient_id || 'pat_001';
+  const patientId = user?.patient_id ?? '';
 
   const quickActions = [
     {
@@ -33,12 +33,14 @@ const PatientDashboardPage: React.FC = () => {
       desc: isAr ? 'صوتياً أو كتابياً لمراجعة الطبيب' : 'Voice or text symptom intake',
       icon: Activity,
     },
-    {
-      to: `/patients/${patientId}`,
-      title: isAr ? 'ملفي الطبي والاستماع الصوتي' : 'My Record & Audio',
-      desc: isAr ? 'الملخص المعتمد والأدوية بالصوت' : 'Approved summary & read-aloud',
-      icon: FileText,
-    },
+    ...(patientId
+      ? [{
+          to: `/patients/${patientId}`,
+          title: isAr ? 'ملفي الطبي والاستماع الصوتي' : 'My Record & Audio',
+          desc: isAr ? 'الملخص المعتمد والأدوية بالصوت' : 'Approved summary & read-aloud',
+          icon: FileText,
+        }]
+      : []),
     {
       to: '/my-labs',
       title: isAr ? 'نتائج تحاليلي المعتمدة' : 'My Lab Results',

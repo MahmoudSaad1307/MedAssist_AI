@@ -1,30 +1,23 @@
 import React, { useEffect, useState } from 'react';
-import { MapPin, Phone, Clock, Send, CheckCircle2, AlertTriangle } from 'lucide-react';
-import { useDevStore } from '@/dev/dev-store';
+import { Link } from 'react-router-dom';
+import { MapPin, Phone, Clock, Calendar, AlertTriangle } from 'lucide-react';
+import { usePreferencesStore } from '@/core/preferences/preferences.store';
+import { getErrorMessage } from '@/core/api/error-messages';
 import { clinicApi } from '@/features/clinic/api/clinic.api';
 import type { ClinicBranch } from '@/features/clinic/mocks/clinic.data';
 
 const ContactPage: React.FC = () => {
-  const { language } = useDevStore();
+  const { language } = usePreferencesStore();
   const isAr = language === 'ar';
   const [branches, setBranches] = useState<ClinicBranch[]>([]);
-  const [sent, setSent] = useState(false);
-  const [name, setName] = useState('');
-  const [phone, setPhone] = useState('');
-  const [message, setMessage] = useState('');
+  const [errorMsg, setErrorMsg] = useState<string | null>(null);
 
   useEffect(() => {
-    clinicApi.getBranches().then(setBranches).catch(() => {});
+    clinicApi
+      .getBranches()
+      .then(setBranches)
+      .catch((err) => setErrorMsg(getErrorMessage(err)));
   }, []);
-
-  const handleSubmit = (e: React.FormEvent) => {
-    e.preventDefault();
-    if (!name.trim() || !message.trim()) return;
-    setSent(true);
-    setName('');
-    setPhone('');
-    setMessage('');
-  };
 
   return (
     <div className="mx-auto max-w-[var(--content-max-width)] px-4 sm:px-6 py-10 space-y-10 text-start">
@@ -48,6 +41,11 @@ const ContactPage: React.FC = () => {
 
       <div className="grid lg:grid-cols-12 gap-8">
         <div className="lg:col-span-6 space-y-4">
+          {errorMsg && (
+            <div role="alert" className="rounded-xl border border-rose-500/30 bg-rose-500/10 p-3 text-xs font-semibold text-rose-700 dark:text-rose-300">
+              {errorMsg}
+            </div>
+          )}
           {branches.map((br) => (
             <div key={br.branch_id} className="rounded-2xl border border-[var(--border-default)] bg-[var(--surface-card)] p-5 space-y-2.5">
               <h2 className="text-base font-bold text-[var(--text-primary)] flex items-center gap-2">
@@ -67,60 +65,32 @@ const ContactPage: React.FC = () => {
           ))}
         </div>
 
-        <div className="lg:col-span-6 rounded-2xl border border-[var(--border-default)] bg-[var(--surface-card)] p-6 space-y-5">
-          <h2 className="text-lg font-bold text-[var(--text-primary)]">
-            {isAr ? 'أرسل استفساراً للعيادة' : 'Send an Inquiry'}
-          </h2>
-          {sent ? (
-            <div className="rounded-xl bg-emerald-500/10 border border-emerald-500/30 p-5 text-center space-y-2">
-              <CheckCircle2 className="h-8 w-8 text-emerald-600 mx-auto" />
-              <p className="text-sm font-bold text-[var(--text-primary)]">
-                {isAr ? 'تم استلام رسالتك بنجاح' : 'Message received successfully'}
-              </p>
-              <p className="text-xs text-[var(--text-secondary)]">
-                {isAr ? 'سيتواصل معك فريق خدمة المرضى في أقرب وقت.' : 'Our patient care team will reply shortly.'}
-              </p>
-            </div>
-          ) : (
-            <form onSubmit={handleSubmit} className="space-y-4">
-              <div>
-                <label className="block text-xs font-semibold mb-1.5">{isAr ? 'الاسم الكامل' : 'Full Name'}</label>
-                <input
-                  required
-                  value={name}
-                  onChange={(e) => setName(e.target.value)}
-                  className="h-11 w-full rounded-xl border border-[var(--border-default)] bg-[var(--surface-page)] px-3.5 text-sm focus:border-teal-500 focus:outline-none"
-                />
-              </div>
-              <div>
-                <label className="block text-xs font-semibold mb-1.5">{isAr ? 'رقم الهاتف' : 'Phone Number'}</label>
-                <input
-                  dir="ltr"
-                  value={phone}
-                  onChange={(e) => setPhone(e.target.value)}
-                  placeholder="+20 10..."
-                  className="h-11 w-full rounded-xl border border-[var(--border-default)] bg-[var(--surface-page)] px-3.5 text-sm text-start focus:border-teal-500 focus:outline-none"
-                />
-              </div>
-              <div>
-                <label className="block text-xs font-semibold mb-1.5">{isAr ? 'الرسالة' : 'Message'}</label>
-                <textarea
-                  required
-                  rows={4}
-                  value={message}
-                  onChange={(e) => setMessage(e.target.value)}
-                  className="w-full rounded-xl border border-[var(--border-default)] bg-[var(--surface-page)] p-3.5 text-sm focus:border-teal-500 focus:outline-none"
-                />
-              </div>
-              <button
-                type="submit"
-                className="inline-flex h-11 w-full items-center justify-center gap-2 rounded-xl bg-teal-600 text-sm font-bold text-white hover:bg-teal-500 transition"
-              >
-                <Send className="h-4 w-4" />
-                <span>{isAr ? 'إرسال الاستفسار' : 'Send Message'}</span>
-              </button>
-            </form>
-          )}
+        <div className="lg:col-span-6 rounded-2xl border border-[var(--border-default)] bg-[var(--surface-card)] p-6 space-y-5 flex flex-col justify-between">
+          <div className="space-y-3">
+            <h2 className="text-lg font-bold text-[var(--text-primary)]">
+              {isAr ? 'حجز المواعيد والمتابعة الطبية' : 'Appointment Booking & Patient Care'}
+            </h2>
+            <p className="text-sm text-[var(--text-secondary)] leading-relaxed">
+              {isAr
+                ? 'لحجز أو تعديل موعدك مع أحد استشاريي العيادة أو متابعة نتائج التحاليل، يمكنك استخدام بوابة المرضى أو الاتصال مباشرة بأقرب فرع عبر الأرقام الموضحة.'
+                : 'To schedule or reschedule a visit or follow up on lab results, sign in to the Patient Portal or call your nearest clinic branch directly.'}
+            </p>
+          </div>
+          <div className="flex flex-wrap gap-3 pt-2">
+            <Link
+              to="/appointments/book"
+              className="inline-flex h-11 items-center justify-center gap-2 rounded-xl bg-teal-600 px-5 text-sm font-bold text-white hover:bg-teal-500 transition"
+            >
+              <Calendar className="h-4 w-4" />
+              <span>{isAr ? 'احجز موعدك الآن' : 'Book an Appointment'}</span>
+            </Link>
+            <Link
+              to="/doctors"
+              className="inline-flex h-11 items-center justify-center gap-2 rounded-xl border border-[var(--border-default)] px-5 text-sm font-bold text-[var(--text-primary)] hover:bg-[var(--surface-subtle)] transition"
+            >
+              <span>{isAr ? 'دليل الأطباء' : 'Browse Doctors'}</span>
+            </Link>
+          </div>
         </div>
       </div>
     </div>

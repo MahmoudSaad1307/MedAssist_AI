@@ -4,7 +4,7 @@ import pytest
 
 from app import gateway
 from app.errors import AppError
-from gateway_stub import main as stub
+from tests import _gateway_test_stub as stub
 
 
 def parse(client, text, language="en", today="2026-11-04"):
@@ -93,7 +93,26 @@ def test_ai_down_is_retried_once_then_503(client, monkeypatch):
     response = parse(client, "next week")
     assert response.status_code == 503
     assert response.json() == {"error": "AI service is unavailable", "code": "AI_UNAVAILABLE"}
-    assert calls == ["/api/llm", "/api/llm"]
+    assert calls == ["/internal-svc/llm", "/internal-svc/llm"]
+
+
+def test_ai_specific_reason_from_gateway_is_preserved(client, monkeypatch):
+    class FakeResp:
+        status_code = 503
+
+        @staticmethod
+        def json():
+            return {
+                "code": "AI_UNAVAILABLE",
+                "error": "Cloud LLM rate limit exceeded (HTTP 429, rate_limit_exceeded); retry-after wait exceeded",
+            }
+
+    monkeypatch.setattr(gateway.http, "post", lambda path, **kw: FakeResp())
+    response = parse(client, "next week")
+    assert response.status_code == 503
+    assert response.json()["code"] == "AI_UNAVAILABLE"
+    assert "429" in response.json()["error"]
+    assert "rate limit" in response.json()["error"].lower()
 
 
 def test_a_doctor_id_the_ai_made_up_is_dropped(client, monkeypatch):

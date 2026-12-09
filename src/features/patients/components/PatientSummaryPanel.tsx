@@ -8,8 +8,7 @@ import {
   Edit3,
 } from 'lucide-react';
 import type { PatientSummary, RecordLanguage } from '../models/patient';
-import type { UserRole } from '@/core/auth/auth-stub';
-import { useDevStore } from '@/dev/dev-store';
+import type { UserRole } from '@/core/auth/types';
 
 interface PatientSummaryPanelProps {
   summary: PatientSummary | null;
@@ -39,7 +38,6 @@ export const PatientSummaryPanel: React.FC<PatientSummaryPanelProps> = ({
   const [rejectReason, setRejectReason] = useState('');
   const [showRejectBox, setShowRejectBox] = useState(false);
 
-  const { setRole } = useDevStore();
   const isDoctorOrAdmin = role === 'doctor' || role === 'admin';
   const isPatient = role === 'patient';
   const isAr = language === 'ar';
@@ -48,27 +46,13 @@ export const PatientSummaryPanel: React.FC<PatientSummaryPanelProps> = ({
   if (isPatient && (!summary || summary.approval_status !== 'approved')) {
     return (
       <div className="rounded-2xl border border-amber-500/30 bg-amber-500/10 p-6 text-start space-y-3" role="status">
-        <div className="flex flex-wrap items-center justify-between gap-2">
-          <div className="flex items-center gap-2.5 text-amber-800 dark:text-amber-300 font-bold text-sm">
-            <Clock className="h-5 w-5 shrink-0" aria-hidden="true" />
-            <span>
-              {isAr
-                ? 'ملخص السجل الطبي قيد مراجعة الطبيب'
-                : 'Medical Record Summary Pending Doctor Review'}
-            </span>
-          </div>
-          <button
-            type="button"
-            onClick={() => setRole('doctor')}
-            className="inline-flex items-center gap-1.5 rounded-xl bg-teal-600 px-3.5 py-1.5 text-xs font-semibold text-white hover:bg-teal-500 focus-ring"
-          >
-            <ShieldCheck className="h-3.5 w-3.5" aria-hidden="true" />
-            <span>
-              {isAr
-                ? 'التبديل إلى دور الطبيب للمراجعة والاعتماد (S4)'
-                : 'Switch to Doctor Role to Review & Approve (S4)'}
-            </span>
-          </button>
+        <div className="flex items-center gap-2.5 text-amber-800 dark:text-amber-300 font-bold text-sm">
+          <Clock className="h-5 w-5 shrink-0" aria-hidden="true" />
+          <span>
+            {isAr
+              ? 'ملخص السجل الطبي قيد مراجعة الطبيب'
+              : 'Medical Record Summary Pending Doctor Review'}
+          </span>
         </div>
         <p className="text-xs sm:text-sm text-[var(--text-secondary)] leading-relaxed">
           {isAr

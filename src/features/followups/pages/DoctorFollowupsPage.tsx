@@ -29,14 +29,11 @@ import {
 } from '../models/followup-labels';
 import { useAuthStore } from '@/core/auth/auth.store';
 
-/** The demo doctor, when the page is opened without a doctor logged in (the gateway stand-in used to fill it in). */
-const DEMO_DOCTOR_ID = 'doc_003';
-
 const DoctorFollowupsPage: React.FC = () => {
   const { t, i18n } = useTranslation('common');
   const isAr = i18n.language === 'ar';
   const { user } = useAuthStore();
-  const doctorId = user?.doctor_id ?? DEMO_DOCTOR_ID;
+  const doctorId = user?.doctor_id ?? '';
   // Answered check-ins are the ones to review. M13 items carry no status, so each status is its own list.
   const [statusView, setStatusView] = useState<FollowupStatus>('answered');
   const [flaggedOnly, setFlaggedOnly] = useState(false);

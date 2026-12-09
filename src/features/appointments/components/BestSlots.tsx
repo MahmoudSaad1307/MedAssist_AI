@@ -5,7 +5,7 @@ import { Button } from '@/shared/ui/Button';
 import { Skeleton } from '@/shared/ui/Skeleton';
 import { useSlots } from '../api/appointments.queries';
 import { bestSlots, clockText, exactSlot } from '../models/best-slots';
-import { bookingDoctorName } from '../models/doctor-directory';
+import { useBookingDoctors, bookingDoctorName } from '../models/doctor-directory';
 import type { SlotItem, SlotsRequest } from '../models/appointment';
 
 interface BestSlotsProps {
@@ -37,6 +37,7 @@ export const BestSlots: React.FC<BestSlotsProps> = ({
 }) => {
   const { i18n } = useTranslation('common');
   const isAr = i18n.language === 'ar';
+  const { data: bookingDoctors = [] } = useBookingDoctors();
   const moving = action === 'move';
   const slotsQuery = useSlots(request);
   const yourTimeId = useId();
@@ -49,7 +50,7 @@ export const BestSlots: React.FC<BestSlotsProps> = ({
   });
   const clock = (iso: string) => iso.slice(11, 16); // contract times are already Egypt time (+02:00)
   const doctorName = (slot: SlotItem) =>
-    bookingDoctorName(slot.doctor_id, isAr) ?? slot.doctor_name;
+    bookingDoctorName(slot.doctor_id, isAr, bookingDoctors) ?? slot.doctor_name;
   const asked = preferredMinutes !== null ? clockText(preferredMinutes) : null;
 
   const items = (slotsQuery.data?.items ?? []).filter((slot) => !allow || allow(slot));

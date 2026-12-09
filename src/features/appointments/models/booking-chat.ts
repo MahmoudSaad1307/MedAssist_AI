@@ -1,7 +1,7 @@
 import { ApiError } from '@/core/api/api-error';
 import type { ParseIntentResponse, TimeOfDay } from './appointment';
 import { clockText, requestedMinutes } from './best-slots';
-import { BOOKING_DOCTORS, bookingDoctorName, doctorsForSpecialty } from './doctor-directory';
+import { bookingDoctorName, doctorsForSpecialty, type BookingDoctor } from './doctor-directory';
 
 /** M1 accepts at most 300 characters (api-contract.md, M1 `text`). */
 export const MAX_REQUEST_CHARS = 300;
@@ -42,15 +42,18 @@ interface FollowUpWords {
 /** The quick answer for the earliest free times. M1 also reads it when the patient has no preference at all. */
 const AS_SOON_AS_POSSIBLE: QuickReply = { en: 'As soon as possible', ar: 'في أقرب وقت' };
 
-/** The clinic's specialties, once each, in the directory's order (the same names M1 sends back). */
-const SPECIALTY_REPLIES: QuickReply[] = [
-  ...new Map(
-    BOOKING_DOCTORS.map((doctor) => [
-      doctor.specialty_en,
-      { en: doctor.specialty_en, ar: doctor.specialty_ar },
-    ])
-  ).values(),
-];
+/** Build specialty quick-reply chips dynamically from loaded clinic doctors. */
+export function doctorQuickReplies(doctors: BookingDoctor[]): QuickReply[] {
+  const specialties = [
+    ...new Map(
+      doctors.map((doctor) => [
+        doctor.specialty_en,
+        { en: doctor.specialty_en, ar: doctor.specialty_ar },
+      ])
+    ).values(),
+  ];
+  return [...specialties, ...FOLLOW_UPS.doctor.quickReplies];
+}
 
 export const FOLLOW_UPS: Record<FollowUp, FollowUpWords> = {
   when: {
@@ -154,7 +157,6 @@ export const FOLLOW_UPS: Record<FollowUp, FollowUpWords> = {
     },
     label: { en: 'Doctor or specialty:', ar: 'الطبيب أو التخصص:' },
     quickReplies: [
-      ...SPECIALTY_REPLIES,
       { en: 'Any doctor is fine', ar: 'أي طبيب يناسبني', keep: true },
     ],
   },
@@ -352,6 +354,7 @@ export function chatRequest(
     .map((answer) => `${FOLLOW_UPS[answer.question].label[language]} ${answer.text}`)
     .join('. ');
   if (!said) return first.slice(0, MAX_REQUEST_CHARS);
+  if (!first) return said.slice(-MAX_REQUEST_CHARS); // the first message was set aside (a day before the visit)
 
   const whole = `${first}${/[.!?؟]$/.test(first) ? ' ' : '. '}${said}`;
   if (whole.length <= MAX_REQUEST_CHARS) return whole;
@@ -389,10 +392,17 @@ const SAID = {
   with: { en: 'with', ar: 'مع' },
 };
 
+/** M1's days in words: "Friday 4 December", or "Monday 30 November to Friday 4 December". */
+function daysText(dateFrom: string, dateTo: string, language: ChatLanguage): string {
+  return dateFrom === dateTo
+    ? dayText(dateFrom, language)
+    : `${dayText(dateFrom, language)} ${SAID.to[language]} ${dayText(dateTo, language)}`;
+}
+
 /** "with a Cardiology doctor" or "مع طبيب أمراض القلب والأوعية الدموية". */
-function specialtyText(specialty: string, language: ChatLanguage): string {
+function specialtyText(specialty: string, language: ChatLanguage, doctors: BookingDoctor[] = []): string {
   if (language === 'en') return `with ${/^[aeiou]/i.test(specialty) ? 'an' : 'a'} ${specialty} doctor`;
-  return `مع طبيب ${doctorsForSpecialty(specialty)[0]?.specialty_ar ?? specialty}`;
+  return `مع طبيب ${doctorsForSpecialty(specialty, doctors)[0]?.specialty_ar ?? specialty}`;
 }
 
 /**
@@ -402,7 +412,8 @@ function specialtyText(specialty: string, language: ChatLanguage): string {
 export function newlyUnderstood(
   before: ParseIntentResponse | null,
   after: ParseIntentResponse,
-  language: ChatLanguage
+  language: ChatLanguage,
+  doctors: BookingDoctor[] = []
 ): string[] {
   const parts: string[] = [];
   const { date_from, date_to, time_of_day, doctor_id, specialty } = after.intent;
@@ -414,13 +425,7 @@ export function newlyUnderstood(
     [before.intent.date_from, before.intent.date_to, asSoonAsPossible(before.summary_text), noDayGiven(before.summary_text)].join();
   if (whenBefore !== [date_from, date_to, earliest, anyDay].join()) {
     if (earliest) parts.push(SAID.earliest[language]);
-    else if (!anyDay) {
-      parts.push(
-        date_from === date_to
-          ? dayText(date_from, language)
-          : `${dayText(date_from, language)} ${SAID.to[language]} ${dayText(date_to, language)}`
-      );
-    }
+    else if (!anyDay) parts.push(daysText(date_from, date_to, language));
   }
 
   const minutes = requestedMinutes(after.summary_text);
@@ -433,10 +438,10 @@ export function newlyUnderstood(
   }
 
   if (doctor_id && doctor_id !== before?.intent.doctor_id) {
-    const name = bookingDoctorName(doctor_id, language === 'ar');
+    const name = bookingDoctorName(doctor_id, language === 'ar', doctors);
     if (name) parts.push(`${SAID.with[language]} ${name}`);
   } else if (!doctor_id && specialty && specialty !== before?.intent.specialty) {
-    parts.push(specialtyText(specialty, language));
+    parts.push(specialtyText(specialty, language, doctors));
   }
   return parts;
 }
@@ -452,6 +457,38 @@ export function understoodText(parts: string[], language: ChatLanguage, turn = 0
   const comma = language === 'ar' ? '،' : ',';
   const start = (turn % 2 === 0 ? GOT_IT[0] : GOT_IT[1])[language];
   return `${start}${comma} ${parts.join(`${comma} `)}.`;
+}
+
+/**
+ * Rescheduling, when what M1 read is before the visit being moved (fromVisitOn in reschedule.ts): said instead of
+ * "Got it", and followed by the day question again. "Friday 4 December is before your current visit (Saturday 5
+ * December, 09:30), and a visit can only move to a later time."
+ */
+export function beforeVisitText(
+  result: ParseIntentResponse,
+  visitStart: string,
+  language: ChatLanguage
+): string {
+  const minutes = requestedMinutes(result.summary_text);
+  const asked = [
+    daysText(result.intent.date_from, result.intent.date_to, language),
+    ...(minutes === null ? [] : [`${SAID.around[language]} ${clockText(minutes)}`]),
+  ].join(' ');
+  const visit = `${dayText(visitStart.slice(0, 10), language)}${language === 'ar' ? '،' : ','} ${visitStart.slice(11, 16)}`;
+  return language === 'ar'
+    ? `${asked} قبل موعدك الحالي (${visit})، ويمكن نقل الموعد إلى وقت لاحق فقط.`
+    : `${asked} is before your current visit (${visit}), and a visit can only move to a later time.`;
+}
+
+/**
+ * The time a request asked for, as an answer M1 can read again ("Visit time: in the evening"), or null. Kept when the
+ * rest of the first message is set aside because its day was before the visit being moved.
+ */
+export function timeAnswer(result: ParseIntentResponse, language: ChatLanguage): ChatAnswer | null {
+  const minutes = requestedMinutes(result.summary_text);
+  if (minutes !== null) return { question: 'time', text: `${SAID.around[language]} ${clockText(minutes)}` };
+  const { time_of_day } = result.intent;
+  return time_of_day === 'any' ? null : { question: 'time', text: TIMES_OF_DAY[time_of_day][language] };
 }
 
 /**

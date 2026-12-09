@@ -12,7 +12,7 @@ import { SlotPicker } from '../components/SlotPicker';
 import { BookingConfirm } from '../components/BookingConfirm';
 import { BookingSuccess } from '../components/BookingSuccess';
 import { useSlots } from '../api/appointments.queries';
-import { doctorsForSpecialty, type BookingDoctor } from '../models/doctor-directory';
+import { useBookingDoctors, doctorsForSpecialty, type BookingDoctor } from '../models/doctor-directory';
 import { requestedMinutes } from '../models/best-slots';
 import type {
   ParseIntentResponse,
@@ -25,6 +25,7 @@ import type {
 const BookAppointmentPage: React.FC = () => {
   const { i18n } = useTranslation('common');
   const isAr = i18n.language === 'ar';
+  const { data: bookingDoctors = [] } = useBookingDoctors();
   const [searchParams] = useSearchParams();
   const preselectedDoctorId = searchParams.get('doctor');
   const [currentStep, setCurrentStep] = useState(0);
@@ -78,7 +79,7 @@ const BookAppointmentPage: React.FC = () => {
     setRawText(input);
     // The contract keeps doctor_id for a doctor the patient named, so the page picks the doctor for a specialty
     // itself. A doctor named in the text comes first, then the specialty's only doctor, then the doctor in the link.
-    const doctorsWithSpecialty = doctorsForSpecialty(result.intent.specialty);
+    const doctorsWithSpecialty = doctorsForSpecialty(result.intent.specialty, bookingDoctors);
     setSpecialtyDoctors(doctorsWithSpecialty);
     const onlySpecialtyDoctor = doctorsWithSpecialty.length === 1 ? doctorsWithSpecialty[0]?.id : undefined;
     const mergedIntent = {

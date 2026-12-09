@@ -22,13 +22,15 @@ export const DocumentStatusStepper: React.FC<DocumentStatusStepperProps> = ({
 }) => {
   const currentIndex = STAGES.findIndex((s) => s.key === status);
   const isFailed = status === 'failed';
+  const isStored = status === 'stored';
 
   return (
     <div className="space-y-2 text-start">
       <div className="flex items-center gap-1.5 sm:gap-2">
         {STAGES.map((stage, idx) => {
-          const isPassed = !isFailed && (currentIndex === -1 || idx < currentIndex);
-          const isCurrent = !isFailed && stage.key === status;
+          const isPassed =
+            !isFailed && (currentIndex === -1 || idx < currentIndex || (isStored && idx === currentIndex));
+          const isCurrent = !isFailed && !isStored && stage.key === status;
           const isPending = !isFailed && idx > currentIndex;
 
           return (

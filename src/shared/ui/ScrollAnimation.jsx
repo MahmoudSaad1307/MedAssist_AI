@@ -7,10 +7,13 @@ export default function ScrollAnimation({
     delay = 0,
     style
 }) {
-    const [isVisible, setIsVisible] = useState(false);
+    const [isVisible, setIsVisible] = useState(() => typeof IntersectionObserver === 'undefined');
     const ref = useRef(null);
 
     useEffect(() => {
+        if (typeof IntersectionObserver === 'undefined') {
+            return;
+        }
         const observer = new IntersectionObserver(([entry]) => {
             if (!entry) return;
             if (entry.isIntersecting) {

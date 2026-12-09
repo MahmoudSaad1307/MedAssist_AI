@@ -1,4 +1,5 @@
 import hashlib
+import logging
 import math
 import os
 import re
@@ -10,8 +11,10 @@ import urllib.parse
 import urllib.request
 import uuid
 import wave
-from typing import List, Dict, Any, Tuple
+from typing import List, Dict, Any, Optional, Tuple
 from core.errors import AppError
+
+log = logging.getLogger(__name__)
 
 SAMPLE_RATE = 22050
 AUDIO_STORE_DIR = os.path.join(os.path.dirname(os.path.dirname(__file__)), "audio_store")
@@ -301,13 +304,22 @@ def _resolve_gemini_tts_candidates(api_key: str) -> List[str]:
     return ranked
 
 
-def _synthesize_gemini_tts(text: str, language: str, speed: float) -> bytes | None:
+def _synthesize_gemini_tts(
+    text: str,
+    language: str,
+    speed: float,
+    errors: Optional[List[str]] = None,
+) -> bytes | None:
     """Gemini native-audio TTS: human-like conversational voice with style control."""
     api_key = _gemini_api_key()
     if not api_key:
+        if errors is not None:
+            errors.append("Gemini TTS skipped: GEMINI_API_KEY is not set")
         return None
     candidates = _resolve_gemini_tts_candidates(api_key)
     if not candidates:
+        if errors is not None:
+            errors.append("Gemini TTS skipped: no compatible TTS model available")
         return None
     voice = os.getenv("GEMINI_TTS_VOICE", "Sulafat" if language == "ar" else "Achird")
     director = (
@@ -361,16 +373,24 @@ def _synthesize_gemini_tts(text: str, language: str, speed: float) -> bytes | No
                     _cache_store(cache_path, pcm)
                     return pcm
             except Exception as exc:  # noqa: BLE001
-                if os.getenv("MEDASSIST_TTS_DEBUG") == "true":
-                    print(f"[tts] Gemini TTS failed ({model}/{voice}): {exc}")
+                log.warning("Gemini TTS failed (%s/%s): %s", model, voice, exc)
+                if errors is not None:
+                    errors.append(f"Gemini TTS ({model}): {exc}")
                 break
     return None
 
 
-def _synthesize_openai_tts(text: str, language: str, speed: float) -> bytes | None:
+def _synthesize_openai_tts(
+    text: str,
+    language: str,
+    speed: float,
+    errors: Optional[List[str]] = None,
+) -> bytes | None:
     """ChatGPT-quality neural voice. Used only when OPENAI_API_KEY is configured."""
     api_key = os.getenv("OPENAI_API_KEY", "").strip()
     if not api_key:
+        if errors is not None:
+            errors.append("OpenAI TTS skipped: OPENAI_API_KEY is not set")
         return None
     model = os.getenv("OPENAI_TTS_MODEL", "gpt-4o-mini-tts")
     voice = os.getenv("OPENAI_TTS_VOICE", "nova")
@@ -397,7 +417,10 @@ def _synthesize_openai_tts(text: str, language: str, speed: float) -> bytes | No
         )
         resp.raise_for_status()
         pcm = _mp3_to_pcm(resp.content, 1.0)
-    except Exception:
+    except Exception as exc:
+        log.warning("OpenAI TTS failed: %s", exc)
+        if errors is not None:
+            errors.append(f"OpenAI TTS: {exc}")
         return None
     _cache_store(cache_path, pcm)
     return pcm
@@ -415,11 +438,18 @@ def _split_natural_sentences(text: str) -> List[str]:
     return parts or ([text.strip()] if text.strip() else [])
 
 
-def _synthesize_edge_neural_tts(text: str, language: str, speed: float) -> bytes | None:
+def _synthesize_edge_neural_tts(
+    text: str,
+    language: str,
+    speed: float,
+    errors: Optional[List[str]] = None,
+) -> bytes | None:
     """Natural human-like Microsoft neural voices (free, no API key) via edge-tts."""
     try:
         import edge_tts  # noqa: F401
     except ImportError:
+        if errors is not None:
+            errors.append("Edge TTS unavailable: edge-tts package not installed")
         return None
     import asyncio
     import concurrent.futures
@@ -463,7 +493,10 @@ def _synthesize_edge_neural_tts(text: str, language: str, speed: float) -> bytes
             if idx < len(mp3_parts) - 1:
                 combined.extend(breath_pause)
         pcm = bytes(combined)
-    except Exception:
+    except Exception as exc:
+        log.warning("OpenAI TTS failed: %s", exc)
+        if errors is not None:
+            errors.append(f"OpenAI TTS: {exc}")
         return None
     _cache_store(cache_path, pcm)
     return pcm
@@ -535,7 +568,12 @@ def _synthesize_google_tts_chunk(chunk_text: str, lang: str, speed: float, ffmpe
     return pcm_bytes
 
 
-def _synthesize_bilingual_google_tts(text: str, language: str, speed: float) -> Tuple[bytes, int] | None:
+def _synthesize_bilingual_google_tts(
+    text: str,
+    language: str,
+    speed: float,
+    errors: List[str] | None = None,
+) -> Tuple[bytes, int] | None:
     ffmpeg_bin = shutil.which("ffmpeg")
     if not ffmpeg_bin:
         return None
@@ -555,7 +593,10 @@ def _synthesize_bilingual_google_tts(text: str, language: str, speed: float) -> 
                 combined.extend(pcm_bytes)
             if seg_idx < len(segments) - 1:
                 combined.extend(gap_bytes)
-    except Exception:
+    except Exception as exc:
+        log.warning("Google translate TTS failed: %s", exc)
+        if errors is not None:
+            errors.append(f"Google TTS: {exc}")
         return None
 
     if len(combined) == 0:
@@ -564,7 +605,10 @@ def _synthesize_bilingual_google_tts(text: str, language: str, speed: float) -> 
 
 
 def _synthesize_raw_frames(text: str, language: str, speed: float) -> Tuple[bytes, int]:
-    if os.getenv("MEDASSIST_TTS_FORCE_DOWN") == "true":
+    from core.settings import load_settings
+
+    is_prod = load_settings().env == "production"
+    if not is_prod and os.getenv("MEDASSIST_TTS_FORCE_DOWN") == "true":
         raise AppError(503, "TTS_UNAVAILABLE", "Speech synthesis service is unavailable")
 
     speech_text = strip_arabic_medicine_gloss_for_speech(text, language) or text
@@ -601,43 +645,74 @@ def _synthesize_raw_frames(text: str, language: str, speed: float) -> Tuple[byte
                 os.remove(tmp_path)
 
     tts_mode = os.getenv("MEDASSIST_TTS_MODE", "auto").strip().lower()
-    if tts_mode != "local":
-        natural_text = _natural_pause_text(speech_text)
+    if tts_mode == "local":
+        if is_prod:
+            raise AppError(503, "TTS_UNAVAILABLE", "Synthetic local TTS mode is disabled in production")
+        return _generate_pcm_frames(speech_text, speed)
 
-        # 0) Gemini native-audio TTS (most human-like) when GEMINI_API_KEY is configured
-        if tts_mode in ("auto", "gemini"):
-            pcm = _synthesize_gemini_tts(natural_text, language, speed)
-            if pcm:
-                return pcm, len(pcm) // 2
+    natural_text = _natural_pause_text(speech_text)
+    errors: List[str] = []
 
-        # 1) ChatGPT voice (OpenAI gpt-4o-mini-tts) when an API key is configured
-        if tts_mode in ("auto", "openai"):
-            pcm = _synthesize_openai_tts(natural_text, language, speed)
-            if pcm:
-                return pcm, len(pcm) // 2
+    # 0) Gemini native-audio TTS (most human-like) when GEMINI_API_KEY is configured
+    if tts_mode in ("auto", "gemini"):
+        pcm = _synthesize_gemini_tts(natural_text, language, speed, errors=errors)
+        if pcm:
+            return pcm, len(pcm) // 2
 
-        # 2) Free human-like Microsoft neural voice (ar-EG-SalmaNeural by default)
-        if tts_mode in ("auto", "neural", "edge"):
-            pcm = _synthesize_edge_neural_tts(natural_text, language, speed)
-            if pcm:
-                return pcm, len(pcm) // 2
+    # 1) ChatGPT voice (OpenAI gpt-4o-mini-tts) when an API key is configured
+    if tts_mode in ("auto", "openai"):
+        pcm = _synthesize_openai_tts(natural_text, language, speed, errors=errors)
+        if pcm:
+            return pcm, len(pcm) // 2
 
-        # 3) Legacy robotic fallback only if explicitly requested
-        if tts_mode == "google":
-            bilingual_result = _synthesize_bilingual_google_tts(speech_text, language, speed)
-            if bilingual_result is not None:
-                return bilingual_result
+    # 2) Free human-like Microsoft neural voice (non-prod fallback unless explicitly enabled)
+    if tts_mode in ("auto", "neural", "edge"):
+        pcm = _synthesize_edge_neural_tts(natural_text, language, speed, errors=errors)
+        if pcm:
+            return pcm, len(pcm) // 2
 
-    return _generate_pcm_frames(speech_text, speed)
+    # 3) Legacy unofficial Google TTS scraping (explicit non-production dev only)
+    if not is_prod and tts_mode in ("google",):
+        bilingual_result = _synthesize_bilingual_google_tts(speech_text, language, speed, errors=errors)
+        if bilingual_result is not None:
+            return bilingual_result
+        errors.append("Google TTS failed or ffmpeg is not installed")
+
+    detail = "; ".join(errors) if errors else f"No voice provider available for MEDASSIST_TTS_MODE={tts_mode}"
+    raise AppError(503, "TTS_UNAVAILABLE", f"Speech synthesis failed: {detail}")
 
 
-def _write_wav_file(filename: str, pcm_bytes: bytes) -> str:
-    filepath = os.path.join(AUDIO_STORE_DIR, filename)
-    with wave.open(filepath, "wb") as wf:
+def _wav_bytes_from_pcm(pcm_bytes: bytes) -> bytes:
+    import io
+
+    buf = io.BytesIO()
+    with wave.open(buf, "wb") as wf:
         wf.setnchannels(1)
         wf.setsampwidth(2)
         wf.setframerate(SAMPLE_RATE)
         wf.writeframes(pcm_bytes)
+    return buf.getvalue()
+
+
+def _write_wav_file(filename: str, pcm_bytes: bytes) -> str:
+    wav_bytes = _wav_bytes_from_pcm(pcm_bytes)
+    filepath = os.path.join(AUDIO_STORE_DIR, filename)
+    with open(filepath, "wb") as fh:
+        fh.write(wav_bytes)
+    # Persist to Supabase private PHI bucket when configured (survives ephemeral container restarts)
+    try:
+        from clients.storage_client import is_supabase_storage_enabled, upload_object
+
+        if is_supabase_storage_enabled():
+            coro = upload_object(f"audio/tts/{filename}", wav_bytes, "audio/wav")
+            try:
+                asyncio.get_running_loop()
+                with concurrent.futures.ThreadPoolExecutor(max_workers=1) as pool:
+                    pool.submit(lambda: asyncio.run(coro)).result(timeout=30)
+            except RuntimeError:
+                asyncio.run(coro)
+    except Exception as exc:
+        log.warning("Failed to persist TTS WAV to remote storage (%s): %s", filename, type(exc).__name__)
     return filepath
 
 
@@ -647,7 +722,7 @@ def synthesize_speech(
     voice: str | None = None,
     speed: float | None = 1.0,
 ) -> Dict[str, Any]:
-    """Contract S1: Synthesize text into an audio file and return metadata."""
+    """Contract S1: Synthesize text into an authenticated audio file and return metadata."""
     actual_speed = validate_tts_params(text, language, speed)
     pcm_bytes, num_samples = _synthesize_raw_frames(text, language, actual_speed)
 
@@ -656,7 +731,7 @@ def synthesize_speech(
     duration_seconds = round(num_samples / SAMPLE_RATE, 2)
 
     return {
-        "audio_url": f"{get_gateway_base_url()}/audio/{filename}",
+        "audio_url": f"{get_gateway_base_url()}/api/audio/{filename}",
         "duration_seconds": duration_seconds,
         "characters": len(text),
     }
@@ -719,7 +794,7 @@ def synthesize_sections(
     total_duration = round(cumulative_samples / SAMPLE_RATE, 2)
 
     return {
-        "audio_url": f"{get_gateway_base_url()}/audio/{filename}",
+        "audio_url": f"{get_gateway_base_url()}/api/audio/{filename}",
         "duration_seconds": total_duration,
         "transcript": format_bilingual_medicine_transcript("\n\n".join(transcript_parts)),
         "sections": timed_sections,

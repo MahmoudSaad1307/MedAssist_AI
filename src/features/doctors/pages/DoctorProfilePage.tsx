@@ -2,14 +2,15 @@ import React, { useEffect, useState } from 'react';
 import { Link, useParams } from 'react-router-dom';
 import { Star, Award, MapPin, Clock, Calendar, MessageSquare, ArrowRight, ArrowLeft, Loader2, Send } from 'lucide-react';
 import { apiClient } from '@/core/api/api-client';
+import { getErrorMessage } from '@/core/api/error-messages';
 import { useAuthStore } from '@/core/auth/auth.store';
-import { useDevStore } from '@/dev/dev-store';
+import { usePreferencesStore } from '@/core/preferences/preferences.store';
 import { clinicApi } from '@/features/clinic/api/clinic.api';
 import type { ClinicBranch, DoctorProfile, DoctorReview } from '@/features/clinic/mocks/clinic.data';
 
 const DoctorProfilePage: React.FC = () => {
   const { doctorId } = useParams<{ doctorId: string }>();
-  const { language } = useDevStore();
+  const { language } = usePreferencesStore();
   const { user, isAuthenticated } = useAuthStore();
   const isAr = language === 'ar';
 
@@ -19,33 +20,27 @@ const DoctorProfilePage: React.FC = () => {
   const [newRating, setNewRating] = useState(5);
   const [newComment, setNewComment] = useState('');
   const [submittingReview, setSubmittingReview] = useState(false);
+  const [errorMsg, setErrorMsg] = useState<string | null>(null);
+  const [reviewError, setReviewError] = useState<string | null>(null);
 
   const handleReviewSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!doctor || !newComment.trim()) return;
     setSubmittingReview(true);
+    setReviewError(null);
     const patientName = user?.full_name || (isAr ? 'مريض العيادة' : 'Clinic Patient');
     try {
-      let created: DoctorReview;
-      try {
-        created = await apiClient.post<DoctorReview>(`/api/doctors/${doctor.doctor_id}/reviews`, {
-          patient_name: patientName,
-          rating: newRating,
-          comment: newComment.trim(),
-        });
-      } catch {
-        created = {
-          review_id: `rev_${Date.now()}`,
-          patient_name: patientName,
-          rating: newRating,
-          comment: newComment.trim(),
-          created_at: new Date().toISOString(),
-        };
-      }
+      const created = await apiClient.post<DoctorReview>(`/api/doctors/${doctor.doctor_id}/reviews`, {
+        patient_name: patientName,
+        rating: newRating,
+        comment: newComment.trim(),
+      });
       setDoctor((prev) =>
         prev ? { ...prev, reviews: [created, ...(prev.reviews ?? [])], rating_count: prev.rating_count + 1 } : prev
       );
       setNewComment('');
+    } catch (err) {
+      setReviewError(getErrorMessage(err));
     } finally {
       setSubmittingReview(false);
     }
@@ -54,11 +49,13 @@ const DoctorProfilePage: React.FC = () => {
   useEffect(() => {
     if (!doctorId) return;
     setLoading(true);
+    setErrorMsg(null);
     Promise.all([clinicApi.getDoctor(doctorId), clinicApi.getBranches()])
       .then(([doc, branches]) => {
         setDoctor(doc);
         setBranch(branches.find((b) => b.branch_id === doc.branch_id) ?? null);
       })
+      .catch((err) => setErrorMsg(getErrorMessage(err)))
       .finally(() => setLoading(false));
   }, [doctorId]);
 
@@ -73,7 +70,7 @@ const DoctorProfilePage: React.FC = () => {
   if (!doctor) {
     return (
       <div className="mx-auto max-w-4xl px-4 py-12 text-center space-y-3">
-        <p className="text-lg font-bold">{isAr ? 'الطبيب غير موجود' : 'Doctor not found'}</p>
+        <p className="text-lg font-bold">{errorMsg || (isAr ? 'الطبيب غير موجود' : 'Doctor not found')}</p>
         <Link to="/doctors" className="text-xs font-bold text-teal-600 hover:underline">
           {isAr ? 'العودة لدليل الأطباء' : 'Back to Doctors Directory'}
         </Link>
@@ -198,6 +195,11 @@ const DoctorProfilePage: React.FC = () => {
                 </button>
               ))}
             </div>
+            {reviewError && (
+              <div role="alert" className="rounded-xl border border-rose-500/30 bg-rose-500/10 p-2.5 text-xs font-semibold text-rose-700 dark:text-rose-300">
+                {reviewError}
+              </div>
+            )}
             <div className="flex gap-2">
               <input
                 value={newComment}

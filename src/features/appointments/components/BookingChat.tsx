@@ -11,7 +11,9 @@ import {
   FOLLOW_UPS,
   MAX_ANSWER_CHARS,
   answered,
+  beforeVisitText,
   chatRequest,
+  doctorQuickReplies,
   earliestAnswer,
   isNotUnderstood,
   mentionsNoPreference,
@@ -26,13 +28,23 @@ import {
   type FollowUp,
   type QuickReply,
 } from '../models/booking-chat';
+import { useBookingDoctors } from '../models/doctor-directory';
 import { clinicToday } from '../models/clinic-dates';
-import type { ParseIntentResponse } from '../models/appointment';
+import { fromVisitOn } from '../models/reschedule';
+import type { Appointment, ParseIntentResponse } from '../models/appointment';
 import { useCurrentPatientId } from '@/core/auth/current-patient';
 
 interface BookingChatProps {
   /** What the patient wrote first. */
   firstMessage: string;
+  /**
+   * What M1 reads of the first message: all of it, or nothing when its day was before the visit being moved (the
+   * time it asked for is then one of `answers`). Otherwise M1 might keep reading that day after the patient gives
+   * another.
+   */
+  firstRequest?: string;
+  /** Rescheduling: the visit being moved. A day before it is refused at once, never taken and confirmed. */
+  visit?: Pick<Appointment, 'start'>;
   /** What M1 made of it, or null when it found no day and no time. */
   result: ParseIntentResponse | null;
   /** The first thing to ask. */
@@ -68,6 +80,8 @@ const sentences = (...parts: string[]) => parts.filter(Boolean).join(' ');
  */
 export const BookingChat: React.FC<BookingChatProps> = ({
   firstMessage,
+  firstRequest = firstMessage,
+  visit,
   result,
   question,
   settled: settledBefore,
@@ -80,6 +94,9 @@ export const BookingChat: React.FC<BookingChatProps> = ({
   const isAr = language === 'ar';
   const parseMutation = useParseIntent();
   const busy = parseMutation.isPending;
+  const answerRef = useRef<HTMLInputElement>(null);
+  const patientId = useCurrentPatientId();
+  const { data: bookingDoctors = [] } = useBookingDoctors();
   // The answers M1 read, in order. An answer with nothing in it isn't kept, so it can't crowd out the next one.
   const [answers, setAnswers] = useState<ChatAnswer[]>(answersBefore);
   const [latest, setLatest] = useState(result);
@@ -92,16 +109,13 @@ export const BookingChat: React.FC<BookingChatProps> = ({
     {
       from: 'assistant',
       text: sentences(
-        opening ?? (result ? understoodText(newlyUnderstood(null, result, language), language) : ''),
+        opening ?? (result ? understoodText(newlyUnderstood(null, result, language, bookingDoctors), language) : ''),
         FOLLOW_UPS[question].question[language]
       ),
     },
   ]);
   const [answer, setAnswer] = useState('');
   const [errorText, setErrorText] = useState<string | null>(null);
-  const answerRef = useRef<HTMLInputElement>(null);
-  const patientId = useCurrentPatientId();
-  const requestText = chatRequest(firstMessage, answers, language);
 
   // Each new question puts the cursor in the answer box.
   useEffect(() => {
@@ -113,7 +127,7 @@ export const BookingChat: React.FC<BookingChatProps> = ({
   const read = (sent: ChatAnswer[]) =>
     parseMutation.mutateAsync({
       patient_id: patientId,
-      text: chatRequest(firstMessage, sent, language),
+      text: chatRequest(firstRequest, sent, language),
       language,
       today: clinicToday(),
     });
@@ -143,7 +157,7 @@ export const BookingChat: React.FC<BookingChatProps> = ({
       setMisses(0);
       const next = nextFollowUp(understood, nowSettled);
       if (!next) {
-        onDone(understood, chatRequest(firstMessage, sent, language));
+        onDone(understood, chatRequest(firstRequest, sent, language));
         return;
       }
       setOpen(next);
@@ -167,11 +181,23 @@ export const BookingChat: React.FC<BookingChatProps> = ({
         return;
       }
       const sent = [...answers, { question: asked, text: words }];
-      const understood = await read(sent).catch((error: unknown) => {
+      let understood = await read(sent).catch((error: unknown) => {
         if (isNotUnderstood(error)) return null; // no day and no time in the whole request yet
         throw error;
       });
-      const gained = understood ? newlyUnderstood(latest, understood, language) : [];
+      if (understood && visit) {
+        const later = fromVisitOn(understood, visit);
+        if (later === 'before') {
+          // Rescheduling to a day before the visit: say so and ask for another day. The answer isn't kept, so M1
+          // never reads that day again.
+          setOpen('day');
+          setMisses(0);
+          say(sentences(beforeVisitText(understood, visit.start, language), FOLLOW_UPS.day.question[language]));
+          return;
+        }
+        understood = later;
+      }
+      const gained = understood ? newlyUnderstood(latest, understood, language, bookingDoctors) : [];
       if (understood && (answered(asked, understood) || gained.length > 0)) {
         // It answered the question, or told M1 something else new ("tomorrow" to the time question): say what was
         // understood, and ask the question again only if it is still open.
@@ -256,7 +282,7 @@ export const BookingChat: React.FC<BookingChatProps> = ({
         role="group"
         aria-label={isAr ? 'ردود سريعة' : 'Quick answers'}
       >
-        {FOLLOW_UPS[open].quickReplies.map((choice) => (
+        {(open === 'doctor' ? doctorQuickReplies(bookingDoctors) : FOLLOW_UPS[open].quickReplies).map((choice) => (
           <button
             key={choice.en}
             type="button"
@@ -322,7 +348,7 @@ export const BookingChat: React.FC<BookingChatProps> = ({
         type="button"
         variant="ghost"
         size="sm"
-        onClick={() => onEdit(requestText)}
+        onClick={() => onEdit(chatRequest(firstMessage, answers, language))}
         leftIcon={<ArrowLeft className="h-4 w-4 rtl:rotate-180" />}
       >
         {isAr ? 'تعديل الطلب' : 'Change my request'}

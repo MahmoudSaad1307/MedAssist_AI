@@ -1,7 +1,8 @@
 import React, { useEffect, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { Stethoscope, HeartPulse, Activity, Wind, Baby, FlaskConical, ArrowLeft, ArrowRight } from 'lucide-react';
-import { useDevStore } from '@/dev/dev-store';
+import { usePreferencesStore } from '@/core/preferences/preferences.store';
+import { getErrorMessage } from '@/core/api/error-messages';
 import { clinicApi } from '@/features/clinic/api/clinic.api';
 import type { Specialty } from '@/features/clinic/mocks/clinic.data';
 
@@ -15,12 +16,16 @@ const ICON_MAP: Record<string, React.ComponentType<{ className?: string }>> = {
 };
 
 const SpecialtiesPage: React.FC = () => {
-  const { language } = useDevStore();
+  const { language } = usePreferencesStore();
   const isAr = language === 'ar';
   const [specialties, setSpecialties] = useState<Specialty[]>([]);
+  const [errorMsg, setErrorMsg] = useState<string | null>(null);
 
   useEffect(() => {
-    clinicApi.getSpecialties().then(setSpecialties).catch(() => {});
+    clinicApi
+      .getSpecialties()
+      .then(setSpecialties)
+      .catch((err) => setErrorMsg(getErrorMessage(err)));
   }, []);
 
   return (
@@ -35,6 +40,12 @@ const SpecialtiesPage: React.FC = () => {
             : 'Choose a medical specialty to browse available consultants and book your appointment.'}
         </p>
       </div>
+
+      {errorMsg && (
+        <div role="alert" className="rounded-xl border border-rose-500/30 bg-rose-500/10 p-3 text-xs font-semibold text-rose-700 dark:text-rose-300">
+          {errorMsg}
+        </div>
+      )}
 
       <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6">
         {specialties.map((spec) => {

@@ -3,6 +3,7 @@ import uuid
 from typing import Any, Dict, List, Optional
 from core.auth_utils import hash_password
 from core.errors import AppError
+from core.settings import load_settings
 from core.time import now_cairo_iso
 from database import get_db_cursor
 from repositories.store import _use_postgres
@@ -428,6 +429,8 @@ def _INITIAL_CLINIC_STATE() -> Dict[str, Any]:
                 "created_at": "2026-11-16T09:00:00+02:00",
             },
         ],
+        "refresh_tokens": {},
+        "password_reset_tokens": {},
     }
 
 
@@ -439,56 +442,97 @@ def reset_clinic_store() -> None:
     _CLINIC_STORE = _INITIAL_CLINIC_STATE()
 
 
-_DEMO_USERS_SEEDED = False
-
-
-def _ensure_demo_users_seeded() -> None:
-    global _DEMO_USERS_SEEDED
-    if _DEMO_USERS_SEEDED:
-        return
-    seed_users = _INITIAL_CLINIC_STATE()["users"].values()
-    with get_db_cursor() as cur:
-        for u in seed_users:
-            cur.execute(
-                """
-                INSERT INTO users
-                (user_id, email, phone, password_hash, full_name, role, patient_id, doctor_id, preferred_language, is_active, created_at)
-                VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s)
-                ON CONFLICT (user_id) DO NOTHING
-                """,
-                (
-                    u["user_id"],
-                    u["email"].lower(),
-                    u.get("phone"),
-                    u["password_hash"],
-                    u["full_name"],
-                    u["role"],
-                    u.get("patient_id"),
-                    u.get("doctor_id"),
-                    u.get("preferred_language", "ar"),
-                    u.get("is_active", True),
-                    u.get("created_at", now_cairo_iso()),
-                ),
-            )
-    _DEMO_USERS_SEEDED = True
+def _iso_or_none(val: Any) -> Any:
+    if val is not None and hasattr(val, "isoformat"):
+        return val.isoformat()
+    return val
 
 
 def _row_to_user(row: Dict[str, Any]) -> Dict[str, Any]:
     u = dict(row)
-    if u.get("created_at") is not None and hasattr(u["created_at"], "isoformat"):
-        u["created_at"] = u["created_at"].isoformat()
-    if u.get("last_login_at") is not None and hasattr(u["last_login_at"], "isoformat"):
-        u["last_login_at"] = u["last_login_at"].isoformat()
+    u["created_at"] = _iso_or_none(u.get("created_at"))
+    u["last_login_at"] = _iso_or_none(u.get("last_login_at"))
     return u
+
+
+def _row_to_doctor(row: Dict[str, Any]) -> Dict[str, Any]:
+    d = dict(row)
+    if d.get("rating_avg") is not None:
+        d["rating_avg"] = float(d["rating_avg"])
+    if d.get("languages") is not None:
+        d["languages"] = list(d["languages"])
+    return d
+
+
+def _row_to_rule(row: Dict[str, Any]) -> Dict[str, Any]:
+    r = dict(row)
+    if r.get("threshold") is not None:
+        r["threshold"] = float(r["threshold"])
+    r["reviewed_at"] = _iso_or_none(r.get("reviewed_at"))
+    return r
+
+
+def _row_to_alert(row: Dict[str, Any]) -> Dict[str, Any]:
+    a = dict(row)
+    a["created_at"] = _iso_or_none(a.get("created_at"))
+    a["resolved_at"] = _iso_or_none(a.get("resolved_at"))
+    return a
+
+
+def _row_to_review_item(row: Dict[str, Any]) -> Dict[str, Any]:
+    item = dict(row)
+    item["created_at"] = _iso_or_none(item.get("created_at"))
+    item["reviewed_at"] = _iso_or_none(item.get("reviewed_at"))
+    return item
+
+
+def _row_to_observation(row: Dict[str, Any]) -> Dict[str, Any]:
+    obs = dict(row)
+    val_num = obs.pop("value_num", None)
+    val_text = obs.pop("value_text", None)
+    obs["value"] = float(val_num) if val_num is not None else val_text
+    if obs.get("ref_min") is not None:
+        obs["ref_min"] = float(obs["ref_min"])
+    if obs.get("ref_max") is not None:
+        obs["ref_max"] = float(obs["ref_max"])
+    obs["observed_at"] = _iso_or_none(obs.get("observed_at"))
+    return obs
 
 
 class ClinicRepository:
     @staticmethod
     def list_specialties() -> List[Dict[str, Any]]:
+        if _use_postgres():
+            with get_db_cursor() as cur:
+                cur.execute(
+                    """
+                    SELECT s.specialty_id, s.slug, s.name_ar, s.name_en,
+                           s.description_ar, s.description_en, s.icon_name,
+                           COUNT(d.doctor_id)::int AS doctor_count
+                    FROM specialties s
+                    LEFT JOIN doctors d ON d.specialty_id = s.specialty_id
+                    WHERE s.is_active = TRUE
+                    GROUP BY s.specialty_id
+                    ORDER BY s.display_order ASC, s.specialty_id ASC
+                    """
+                )
+                return [dict(row) for row in cur.fetchall()]
         return copy.deepcopy(_CLINIC_STORE["specialties"])
 
     @staticmethod
     def list_branches() -> List[Dict[str, Any]]:
+        if _use_postgres():
+            with get_db_cursor() as cur:
+                cur.execute(
+                    """
+                    SELECT branch_id, name_ar, name_en, city_ar, city_en,
+                           address_ar, address_en, phone, working_hours_ar, working_hours_en
+                    FROM clinic_branches
+                    WHERE is_active = TRUE
+                    ORDER BY branch_id ASC
+                    """
+                )
+                return [dict(row) for row in cur.fetchall()]
         return copy.deepcopy(_CLINIC_STORE["branches"])
 
     @staticmethod
@@ -497,6 +541,27 @@ class ClinicRepository:
         branch_id: Optional[str] = None,
         search: Optional[str] = None,
     ) -> List[Dict[str, Any]]:
+        if _use_postgres():
+            clauses = ["1=1"]
+            params: List[Any] = []
+            if specialty_id:
+                clauses.append("specialty_id = %s")
+                params.append(specialty_id)
+            if branch_id:
+                clauses.append("branch_id = %s")
+                params.append(branch_id)
+            if search and search.strip():
+                like = f"%{search.strip()}%"
+                clauses.append(
+                    "(full_name ILIKE %s OR COALESCE(full_name_en, '') ILIKE %s OR specialty ILIKE %s OR COALESCE(title_ar, '') ILIKE %s)"
+                )
+                params.extend([like, like, like, like])
+            with get_db_cursor() as cur:
+                cur.execute(
+                    f"SELECT * FROM doctors WHERE {' AND '.join(clauses)} ORDER BY doctor_id ASC",
+                    tuple(params),
+                )
+                return [_row_to_doctor(row) for row in cur.fetchall()]
         items = list(_CLINIC_STORE["doctors"].values())
         if specialty_id:
             items = [d for d in items if d.get("specialty_id") == specialty_id]
@@ -516,6 +581,30 @@ class ClinicRepository:
 
     @staticmethod
     def get_doctor(doctor_id: str) -> Dict[str, Any]:
+        if _use_postgres():
+            with get_db_cursor() as cur:
+                cur.execute("SELECT * FROM doctors WHERE doctor_id = %s", (doctor_id,))
+                row = cur.fetchone()
+                if not row:
+                    raise AppError(404, "DOCTOR_NOT_FOUND", f"Doctor '{doctor_id}' not found")
+                doc = _row_to_doctor(row)
+                cur.execute(
+                    """
+                    SELECT r.review_id,
+                           COALESCE(r.patient_name, p.full_name, 'مريض') AS patient_name,
+                           r.rating, r.comment, r.created_at
+                    FROM doctor_reviews r
+                    LEFT JOIN patients p ON p.patient_id = r.patient_id
+                    WHERE r.doctor_id = %s
+                    ORDER BY r.created_at DESC
+                    """,
+                    (doctor_id,),
+                )
+                doc["reviews"] = [
+                    {**dict(rev), "created_at": _iso_or_none(rev.get("created_at"))}
+                    for rev in cur.fetchall()
+                ]
+                return doc
         doc = _CLINIC_STORE["doctors"].get(doctor_id)
         if not doc:
             raise AppError(404, "DOCTOR_NOT_FOUND", f"Doctor '{doctor_id}' not found")
@@ -547,20 +636,85 @@ class ClinicRepository:
             "next_available_slot": "غداً • ١٠:٠٠ ص",
             "working_days_ar": payload.get("working_days_ar", "السبت – الأربعاء"),
         }
+        if _use_postgres():
+            with get_db_cursor() as cur:
+                cur.execute(
+                    """
+                    INSERT INTO doctors
+                    (doctor_id, full_name, full_name_en, specialty, specialty_id, branch_id,
+                     title_ar, title_en, bio_ar, bio_en, qualifications_ar, experience_years,
+                     consultation_fee, languages, rating_avg, rating_count, is_accepting_bookings,
+                     next_available_slot, working_days_ar)
+                    VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s)
+                    RETURNING *
+                    """,
+                    (
+                        doc["doctor_id"],
+                        doc["full_name"],
+                        doc["full_name_en"],
+                        doc["specialty"],
+                        doc["specialty_id"],
+                        doc["branch_id"],
+                        doc["title_ar"],
+                        doc["title_en"],
+                        doc["bio_ar"],
+                        doc["bio_en"],
+                        doc["qualifications_ar"],
+                        doc["experience_years"],
+                        doc["consultation_fee"],
+                        doc["languages"],
+                        doc["rating_avg"],
+                        doc["rating_count"],
+                        doc["is_accepting_bookings"],
+                        doc["next_available_slot"],
+                        doc["working_days_ar"],
+                    ),
+                )
+                return _row_to_doctor(cur.fetchone())
         _CLINIC_STORE["doctors"][doc_id] = doc
         return copy.deepcopy(doc)
 
     @staticmethod
     def add_doctor_review(doctor_id: str, patient_name: str, rating: int, comment: str) -> Dict[str, Any]:
+        review_id = f"rev_{uuid.uuid4().hex[:6]}"
+        created_at = now_cairo_iso()
+        if _use_postgres():
+            with get_db_cursor() as cur:
+                cur.execute(
+                    "SELECT rating_avg, rating_count FROM doctors WHERE doctor_id = %s FOR UPDATE",
+                    (doctor_id,),
+                )
+                doc = cur.fetchone()
+                if not doc:
+                    raise AppError(404, "DOCTOR_NOT_FOUND", f"Doctor '{doctor_id}' not found")
+                cur.execute(
+                    """
+                    INSERT INTO doctor_reviews (review_id, doctor_id, patient_name, rating, comment, created_at)
+                    VALUES (%s, %s, %s, %s, %s, %s)
+                    RETURNING review_id, patient_name, rating, comment, created_at
+                    """,
+                    (review_id, doctor_id, patient_name, rating, comment, created_at),
+                )
+                review_row = dict(cur.fetchone())
+                review_row["created_at"] = _iso_or_none(review_row.get("created_at"))
+                old_count = int(doc["rating_count"] or 0)
+                old_avg = float(doc["rating_avg"] or 5.0)
+                new_count = old_count + 1
+                new_avg = round((old_count * old_avg + rating) / new_count, 2)
+                cur.execute(
+                    "UPDATE doctors SET rating_avg = %s, rating_count = %s WHERE doctor_id = %s",
+                    (new_avg, new_count, doctor_id),
+                )
+                return review_row
         doc = _CLINIC_STORE["doctors"].get(doctor_id)
         if not doc:
             raise AppError(404, "DOCTOR_NOT_FOUND", f"Doctor '{doctor_id}' not found")
         review = {
-            "review_id": f"rev_{uuid.uuid4().hex[:6]}",
+            "review_id": review_id,
             "patient_name": patient_name,
             "rating": rating,
             "comment": comment,
-            "created_at": now_cairo_iso(),
+            "created_at": created_at,
         }
         _CLINIC_STORE["reviews"].setdefault(doctor_id, []).insert(0, review)
         total = doc["rating_count"] * doc["rating_avg"] + rating
@@ -572,7 +726,6 @@ class ClinicRepository:
     def find_user_by_email(email: str) -> Optional[Dict[str, Any]]:
         norm = email.strip().lower()
         if _use_postgres():
-            _ensure_demo_users_seeded()
             with get_db_cursor() as cur:
                 cur.execute("SELECT * FROM users WHERE LOWER(email) = %s LIMIT 1", (norm,))
                 row = cur.fetchone()
@@ -585,7 +738,6 @@ class ClinicRepository:
     @staticmethod
     def get_user_by_id(user_id: str) -> Optional[Dict[str, Any]]:
         if _use_postgres():
-            _ensure_demo_users_seeded()
             with get_db_cursor() as cur:
                 cur.execute("SELECT * FROM users WHERE user_id = %s LIMIT 1", (user_id,))
                 row = cur.fetchone()
@@ -596,7 +748,6 @@ class ClinicRepository:
     @staticmethod
     def list_users() -> List[Dict[str, Any]]:
         if _use_postgres():
-            _ensure_demo_users_seeded()
             with get_db_cursor() as cur:
                 cur.execute("SELECT * FROM users ORDER BY created_at DESC")
                 rows = cur.fetchall()
@@ -618,7 +769,6 @@ class ClinicRepository:
         user_id = f"usr_{uuid.uuid4().hex[:8]}"
         created_at = now_cairo_iso()
         if _use_postgres():
-            _ensure_demo_users_seeded()
             with get_db_cursor() as cur:
                 cur.execute(
                     """
@@ -703,10 +853,29 @@ class ClinicRepository:
 
     @staticmethod
     def list_rules() -> List[Dict[str, Any]]:
+        if _use_postgres():
+            with get_db_cursor() as cur:
+                cur.execute("SELECT * FROM rules_config ORDER BY rule_id ASC")
+                return [_row_to_rule(row) for row in cur.fetchall()]
         return copy.deepcopy(_CLINIC_STORE["rules_config"])
 
     @staticmethod
     def update_rule(rule_id: str, threshold: float, is_active: bool, reviewer_id: str) -> Dict[str, Any]:
+        if _use_postgres():
+            with get_db_cursor() as cur:
+                cur.execute(
+                    """
+                    UPDATE rules_config
+                    SET threshold = %s, is_active = %s, reviewed_by = %s, reviewed_at = NOW()
+                    WHERE rule_id = %s
+                    RETURNING *
+                    """,
+                    (threshold, is_active, reviewer_id, rule_id),
+                )
+                row = cur.fetchone()
+                if not row:
+                    raise AppError(404, "NOT_FOUND", f"Rule '{rule_id}' not found")
+                return _row_to_rule(row)
         for rule in _CLINIC_STORE["rules_config"]:
             if rule["rule_id"] == rule_id:
                 rule["threshold"] = threshold
@@ -717,6 +886,29 @@ class ClinicRepository:
 
     @staticmethod
     def list_alerts(status: Optional[str] = None) -> List[Dict[str, Any]]:
+        if _use_postgres():
+            with get_db_cursor() as cur:
+                if status:
+                    cur.execute(
+                        """
+                        SELECT a.*, COALESCE(a.patient_name, p.full_name, a.patient_id) AS patient_name
+                        FROM alerts a
+                        LEFT JOIN patients p ON p.patient_id = a.patient_id
+                        WHERE a.status = %s
+                        ORDER BY a.created_at DESC
+                        """,
+                        (status,),
+                    )
+                else:
+                    cur.execute(
+                        """
+                        SELECT a.*, COALESCE(a.patient_name, p.full_name, a.patient_id) AS patient_name
+                        FROM alerts a
+                        LEFT JOIN patients p ON p.patient_id = a.patient_id
+                        ORDER BY a.created_at DESC
+                        """
+                    )
+                return [_row_to_alert(row) for row in cur.fetchall()]
         items = _CLINIC_STORE["alerts"]
         if status:
             items = [a for a in items if a["status"] == status]
@@ -724,10 +916,34 @@ class ClinicRepository:
 
     @staticmethod
     def add_alert(alert: Dict[str, Any]) -> Dict[str, Any]:
+        alert_id = f"alt_{uuid.uuid4().hex[:6]}"
+        created_at = now_cairo_iso()
+        if _use_postgres():
+            with get_db_cursor() as cur:
+                cur.execute(
+                    """
+                    INSERT INTO alerts
+                    (alert_id, source, patient_id, patient_name, doctor_id, priority, reason_ar, reason_en, status, created_at)
+                    VALUES (%s, %s, %s, %s, %s, %s, %s, %s, 'open', %s)
+                    RETURNING *
+                    """,
+                    (
+                        alert_id,
+                        alert.get("source", "clinical"),
+                        alert["patient_id"],
+                        alert.get("patient_name"),
+                        alert.get("doctor_id"),
+                        alert["priority"],
+                        alert["reason_ar"],
+                        alert.get("reason_en"),
+                        created_at,
+                    ),
+                )
+                return _row_to_alert(cur.fetchone())
         item = {
-            "alert_id": f"alt_{uuid.uuid4().hex[:6]}",
+            "alert_id": alert_id,
             "status": "open",
-            "created_at": now_cairo_iso(),
+            "created_at": created_at,
             **alert,
         }
         _CLINIC_STORE["alerts"].insert(0, item)
@@ -735,16 +951,42 @@ class ClinicRepository:
 
     @staticmethod
     def resolve_alert(alert_id: str, status: str, reviewer_id: str) -> Dict[str, Any]:
+        resolved_at = now_cairo_iso()
+        if _use_postgres():
+            with get_db_cursor() as cur:
+                cur.execute(
+                    """
+                    UPDATE alerts
+                    SET status = %s, reviewer_id = %s, resolved_at = %s
+                    WHERE alert_id = %s
+                    RETURNING *
+                    """,
+                    (status, reviewer_id, resolved_at, alert_id),
+                )
+                row = cur.fetchone()
+                if not row:
+                    raise AppError(404, "NOT_FOUND", f"Alert '{alert_id}' not found")
+                return _row_to_alert(row)
         for a in _CLINIC_STORE["alerts"]:
             if a["alert_id"] == alert_id:
                 a["status"] = status
                 a["reviewer_id"] = reviewer_id
-                a["resolved_at"] = now_cairo_iso()
+                a["resolved_at"] = resolved_at
                 return copy.deepcopy(a)
         raise AppError(404, "NOT_FOUND", f"Alert '{alert_id}' not found")
 
     @staticmethod
     def list_review_queue(status: Optional[str] = None) -> List[Dict[str, Any]]:
+        if _use_postgres():
+            with get_db_cursor() as cur:
+                if status:
+                    cur.execute(
+                        "SELECT * FROM review_queue WHERE review_status = %s ORDER BY created_at DESC",
+                        (status,),
+                    )
+                else:
+                    cur.execute("SELECT * FROM review_queue ORDER BY created_at DESC")
+                return [_row_to_review_item(row) for row in cur.fetchall()]
         items = _CLINIC_STORE["review_queue"]
         if status:
             items = [i for i in items if i["review_status"] == status]
@@ -752,24 +994,72 @@ class ClinicRepository:
 
     @staticmethod
     def decide_review_item(item_id: str, decision: str, reviewer_id: str, edited_text: Optional[str] = None) -> Dict[str, Any]:
+        new_status = "approved" if decision in ("approve", "edit") else "rejected"
+        reviewed_at = now_cairo_iso()
+        if _use_postgres():
+            with get_db_cursor() as cur:
+                cur.execute(
+                    """
+                    UPDATE review_queue
+                    SET review_status = %s,
+                        reviewed_by = %s,
+                        reviewed_at = %s,
+                        preview_ar = COALESCE(%s, preview_ar)
+                    WHERE item_id = %s AND review_status = 'pending'
+                    RETURNING *
+                    """,
+                    (new_status, reviewer_id, reviewed_at, edited_text, item_id),
+                )
+                row = cur.fetchone()
+                if row:
+                    return _row_to_review_item(row)
+                cur.execute("SELECT review_status FROM review_queue WHERE item_id = %s", (item_id,))
+                existing = cur.fetchone()
+                if not existing:
+                    raise AppError(404, "NOT_FOUND", f"Review item '{item_id}' not found")
+                raise AppError(409, "ALREADY_REVIEWED", "Item already reviewed")
         for item in _CLINIC_STORE["review_queue"]:
             if item["item_id"] == item_id:
                 if item["review_status"] != "pending":
                     raise AppError(409, "ALREADY_REVIEWED", "Item already reviewed")
                 if edited_text:
                     item["preview_ar"] = edited_text
-                item["review_status"] = "approved" if decision in ("approve", "edit") else "rejected"
+                item["review_status"] = new_status
                 item["reviewed_by"] = reviewer_id
-                item["reviewed_at"] = now_cairo_iso()
+                item["reviewed_at"] = reviewed_at
                 return copy.deepcopy(item)
         raise AppError(404, "NOT_FOUND", f"Review item '{item_id}' not found")
 
     @staticmethod
     def add_review_item(item: Dict[str, Any]) -> Dict[str, Any]:
+        item_id = f"revq_{uuid.uuid4().hex[:6]}"
+        created_at = now_cairo_iso()
+        if _use_postgres():
+            with get_db_cursor() as cur:
+                cur.execute(
+                    """
+                    INSERT INTO review_queue
+                    (item_id, entity_type, entity_id, patient_id, patient_name, title_ar, preview_ar, source_label_ar, review_status, created_at)
+                    VALUES (%s, %s, %s, %s, %s, %s, %s, %s, 'pending', %s)
+                    RETURNING *
+                    """,
+                    (
+                        item_id,
+                        item["entity_type"],
+                        item["entity_id"],
+                        item["patient_id"],
+                        item.get("patient_name") or item["patient_id"],
+                        item["title_ar"],
+                        item["preview_ar"],
+                        item.get("source_label_ar", "النظام السريري"),
+                        created_at,
+                    ),
+                )
+                return _row_to_review_item(cur.fetchone())
         rec = {
-            "item_id": f"revq_{uuid.uuid4().hex[:6]}",
+            "item_id": item_id,
             "review_status": "pending",
-            "created_at": now_cairo_iso(),
+            "created_at": created_at,
             **item,
         }
         _CLINIC_STORE["review_queue"].insert(0, rec)
@@ -777,4 +1067,260 @@ class ClinicRepository:
 
     @staticmethod
     def list_observations(patient_id: str) -> List[Dict[str, Any]]:
+        if _use_postgres():
+            with get_db_cursor() as cur:
+                cur.execute(
+                    "SELECT * FROM observations WHERE patient_id = %s ORDER BY observed_at DESC",
+                    (patient_id,),
+                )
+                return [_row_to_observation(row) for row in cur.fetchall()]
         return copy.deepcopy(_CLINIC_STORE["observations"].get(patient_id, []))
+
+    @staticmethod
+    def register_patient_and_user(patient_data: Dict[str, Any], user_data: Dict[str, Any]) -> Dict[str, Any]:
+        """Atomically create a patient record and linked user account."""
+        from repositories.store import _MEM_STORE, _use_postgres
+
+        now_str = now_cairo_iso()
+        user_id = f"usr_{uuid.uuid4().hex[:8]}"
+        if _use_postgres():
+            patient_id = f"pat_{uuid.uuid4().hex[:8]}"
+            with get_db_cursor() as cur:
+                cur.execute(
+                    """
+                    INSERT INTO patients
+                    (patient_id, full_name, date_of_birth, gender, phone, email, language, address, created_at, updated_at)
+                    VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s)
+                    """,
+                    (
+                        patient_id,
+                        patient_data["full_name"],
+                        patient_data["date_of_birth"],
+                        patient_data["gender"],
+                        patient_data.get("phone"),
+                        patient_data.get("email"),
+                        patient_data["language"],
+                        patient_data.get("address"),
+                        now_str,
+                        now_str,
+                    ),
+                )
+                cur.execute(
+                    """
+                    INSERT INTO users
+                    (user_id, email, phone, password_hash, full_name, role, patient_id, doctor_id, preferred_language, is_active, created_at)
+                    VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s)
+                    RETURNING *
+                    """,
+                    (
+                        user_id,
+                        user_data["email"].strip().lower(),
+                        user_data.get("phone"),
+                        user_data["password_hash"],
+                        user_data["full_name"],
+                        "patient",
+                        patient_id,
+                        None,
+                        user_data.get("preferred_language", "ar"),
+                        True,
+                        now_str,
+                    ),
+                )
+                row = cur.fetchone()
+                safe = _row_to_user(row)
+                safe.pop("password_hash", None)
+                return safe
+
+        seq = len(_MEM_STORE["patients"]) + 1
+        patient_id = (
+            f"pat_{seq:03d}" if f"pat_{seq:03d}" not in _MEM_STORE["patients"] else f"pat_{uuid.uuid4().hex[:6]}"
+        )
+        pat_rec = {
+            "patient_id": patient_id,
+            "full_name": patient_data["full_name"],
+            "date_of_birth": patient_data["date_of_birth"],
+            "gender": patient_data["gender"],
+            "phone": patient_data.get("phone"),
+            "email": patient_data.get("email"),
+            "language": patient_data["language"],
+            "address": patient_data.get("address"),
+            "created_at": now_str,
+            "updated_at": now_str,
+        }
+        usr_rec = {
+            **user_data,
+            "user_id": user_id,
+            "role": "patient",
+            "patient_id": patient_id,
+            "doctor_id": None,
+            "is_active": True,
+            "created_at": now_str,
+        }
+        _MEM_STORE["patients"][patient_id] = copy.deepcopy(pat_rec)
+        _MEM_STORE["medical_history"][patient_id] = []
+        _MEM_STORE["medications"][patient_id] = []
+        _MEM_STORE["visits"][patient_id] = []
+        _CLINIC_STORE["users"][user_id] = usr_rec
+        safe = copy.deepcopy(usr_rec)
+        safe.pop("password_hash", None)
+        return safe
+
+    @staticmethod
+    def store_refresh_token(user_id: str, token_hash: str, expires_at_ts: float) -> str:
+        from datetime import datetime, timezone
+        from repositories.store import _use_postgres
+
+        token_id = f"rt_{uuid.uuid4().hex[:10]}"
+        exp_iso = datetime.fromtimestamp(expires_at_ts, tz=timezone.utc).isoformat()
+        if _use_postgres():
+            with get_db_cursor() as cur:
+                cur.execute(
+                    """
+                    INSERT INTO refresh_tokens (token_id, user_id, token_hash, expires_at)
+                    VALUES (%s, %s, %s, %s)
+                    """,
+                    (token_id, user_id, token_hash, exp_iso),
+                )
+            return token_id
+        _CLINIC_STORE["refresh_tokens"][token_hash] = {
+            "token_id": token_id,
+            "user_id": user_id,
+            "token_hash": token_hash,
+            "expires_at_ts": float(expires_at_ts),
+            "revoked": False,
+        }
+        return token_id
+
+    @staticmethod
+    def consume_refresh_token(token_hash: str, now_ts: float) -> Optional[str]:
+        """Validate & rotate a refresh token.
+
+        If a previously revoked token is presented (reuse / theft), revoke all
+        refresh tokens for that user and return None.
+        """
+        from datetime import datetime, timezone
+        from repositories.store import _use_postgres
+
+        if _use_postgres():
+            now_dt = datetime.fromtimestamp(now_ts, tz=timezone.utc)
+            with get_db_cursor() as cur:
+                cur.execute(
+                    """
+                    SELECT token_id, user_id, expires_at, revoked_at
+                    FROM refresh_tokens
+                    WHERE token_hash = %s
+                    FOR UPDATE
+                    """,
+                    (token_hash,),
+                )
+                row = cur.fetchone()
+                if not row:
+                    return None
+                if row["revoked_at"] is not None:
+                    cur.execute(
+                        "UPDATE refresh_tokens SET revoked_at = NOW() WHERE user_id = %s AND revoked_at IS NULL",
+                        (row["user_id"],),
+                    )
+                    return None
+                if row["expires_at"] <= now_dt:
+                    return None
+                cur.execute(
+                    "UPDATE refresh_tokens SET revoked_at = NOW() WHERE token_id = %s",
+                    (row["token_id"],),
+                )
+                return row["user_id"]
+
+        rec = _CLINIC_STORE["refresh_tokens"].get(token_hash)
+        if not rec:
+            return None
+        if rec["revoked"]:
+            for entry in _CLINIC_STORE["refresh_tokens"].values():
+                if entry["user_id"] == rec["user_id"]:
+                    entry["revoked"] = True
+            return None
+        if rec["expires_at_ts"] <= now_ts:
+            return None
+        rec["revoked"] = True
+        return rec["user_id"]
+
+    @staticmethod
+    def revoke_refresh_token(token_hash: str) -> None:
+        from repositories.store import _use_postgres
+
+        if _use_postgres():
+            with get_db_cursor() as cur:
+                cur.execute(
+                    "UPDATE refresh_tokens SET revoked_at = NOW() WHERE token_hash = %s AND revoked_at IS NULL",
+                    (token_hash,),
+                )
+            return
+        rec = _CLINIC_STORE["refresh_tokens"].get(token_hash)
+        if rec:
+            rec["revoked"] = True
+
+    @staticmethod
+    def revoke_all_refresh_tokens(user_id: str) -> None:
+        from repositories.store import _use_postgres
+
+        if _use_postgres():
+            with get_db_cursor() as cur:
+                cur.execute(
+                    "UPDATE refresh_tokens SET revoked_at = NOW() WHERE user_id = %s AND revoked_at IS NULL",
+                    (user_id,),
+                )
+            return
+        for entry in _CLINIC_STORE["refresh_tokens"].values():
+            if entry["user_id"] == user_id:
+                entry["revoked"] = True
+
+    @staticmethod
+    def create_password_reset_token(user_id: str, token_hash: str, expires_at_ts: float) -> str:
+        from datetime import datetime, timezone
+        from repositories.store import _use_postgres
+
+        reset_id = f"prt_{uuid.uuid4().hex[:10]}"
+        exp_iso = datetime.fromtimestamp(expires_at_ts, tz=timezone.utc).isoformat()
+        if _use_postgres():
+            with get_db_cursor() as cur:
+                cur.execute(
+                    "INSERT INTO password_reset_tokens (reset_id, user_id, token_hash, expires_at) VALUES (%s, %s, %s, %s)",
+                    (reset_id, user_id, token_hash, exp_iso),
+                )
+            return reset_id
+        _CLINIC_STORE["password_reset_tokens"][token_hash] = {
+            "reset_id": reset_id,
+            "user_id": user_id,
+            "token_hash": token_hash,
+            "expires_at_ts": float(expires_at_ts),
+            "used": False,
+        }
+        return reset_id
+
+    @staticmethod
+    def consume_password_reset_token(token_hash: str, now_ts: float) -> Optional[str]:
+        from datetime import datetime, timezone
+        from repositories.store import _use_postgres
+
+        if _use_postgres():
+            now_dt = datetime.fromtimestamp(now_ts, tz=timezone.utc)
+            with get_db_cursor() as cur:
+                cur.execute(
+                    """
+                    SELECT reset_id, user_id, expires_at, used_at
+                    FROM password_reset_tokens
+                    WHERE token_hash = %s
+                    FOR UPDATE
+                    """,
+                    (token_hash,),
+                )
+                row = cur.fetchone()
+                if not row or row["used_at"] is not None or row["expires_at"] <= now_dt:
+                    return None
+                cur.execute("UPDATE password_reset_tokens SET used_at = NOW() WHERE reset_id = %s", (row["reset_id"],))
+                return row["user_id"]
+
+        rec = _CLINIC_STORE["password_reset_tokens"].get(token_hash)
+        if not rec or rec["used"] or rec["expires_at_ts"] <= now_ts:
+            return None
+        rec["used"] = True
+        return rec["user_id"]

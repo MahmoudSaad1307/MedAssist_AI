@@ -1,0 +1,102 @@
+{
+  "page": {
+    "title": "Medical documents",
+    "description": "Upload and organize patient files before extraction and clinical review.",
+    "reviewResults": "Review lab results"
+  },
+  "stats": {
+    "title": "Document statistics",
+    "total": "Total documents",
+    "laboratory": "Laboratory reports",
+    "needsReview": "Needs review"
+  },
+  "upload": {
+    "title": "Add a medical document",
+    "help": "PDF, PNG or JPG · Maximum 15 MB",
+    "dropPrompt": "Drag a file here, or choose a file to upload.",
+    "chooseFile": "Choose file",
+    "category": "Document category",
+    "categoryNote": "The processing pipeline may assign a final category after review.",
+    "submit": "Upload document",
+    "progress": "Upload progress",
+    "cancel": "Cancel upload",
+    "retry": "Retry upload",
+    "removeFile": "Remove selected file",
+    "fileSelected": "Selected {{fileName}}",
+    "started": "Upload started.",
+    "complete": "Upload complete. The document is now in the library.",
+    "cancelled": "Upload cancelled.",
+    "failed": "The upload could not be completed. Try again.",
+    "errors": {
+      "empty": "This file is empty. Choose a file that contains content.",
+      "size": "This file is larger than the 15 MB limit.",
+      "extension": "Unsupported file extension. Choose a PDF, PNG or JPG file.",
+      "mime": "The file type does not match its extension. Choose a valid PDF, PNG or JPG file."
+    },
+    "progressAnnouncement": "Upload progress: {{progress}} percent."
+  },
+  "library": {
+    "title": "Document library",
+    "emptyTitle": "No documents found",
+    "emptyDescription": "No documents match these filters. Try changing the category or status.",
+    "errorTitle": "Unable to load documents",
+    "loading": "Loading documents…"
+  },
+  "filters": {
+    "category": "Category",
+    "status": "Status",
+    "allCategories": "All categories",
+    "allStatuses": "All statuses"
+  },
+  "table": {
+    "caption": "Uploaded medical documents with category, upload date, file size, status and detail link.",
+    "scrollRegion": "Scrollable document list table",
+    "file": "File",
+    "category": "Category",
+    "uploaded": "Uploaded",
+    "size": "Size",
+    "status": "Status",
+    "action": "Action",
+    "open": "Open details",
+    "openDocument": "Open details for {{fileName}}"
+  },
+  "pagination": {
+    "summary": "{{count}} documents · Page {{page}} of {{pages}}",
+    "previous": "Previous",
+    "next": "Next"
+  },
+  "detail": {
+    "back": "Back to documents",
+    "metadata": "File information",
+    "fileName": "File name",
+    "fileSize": "File size",
+    "uploadedAt": "Uploaded",
+    "pages": "Pages",
+    "notAvailable": "Not available",
+    "processingStatus": "Processing status",
+    "timeline": "Document processing timeline",
+    "processingError": "Processing could not be completed.",
+    "genericProcessingError": "The document needs another processing attempt. No extracted result is available from this attempt.",
+    "retry": "Retry processing",
+    "retryFailed": "The retry could not be started. Please try again.",
+    "errorTitle": "Unable to load document",
+    "classification": "Document classification",
+    "classificationDescription": "Current category assigned to this document. The pipeline may revise the category after processing.",
+    "reviewLink": "Open lab review",
+    "openOriginal": "Open original",
+    "originalUnavailable": "Original-file preview is not available in this mock workflow.",
+    "loading": "Loading document…"
+  },
+  "timeline": {
+    "uploaded": "Uploaded",
+    "processing": "Processing",
+    "needs_review": "Needs review",
+    "validated": "Validated",
+    "failed": "Failed",
+    "reached": "Reached",
+    "waiting": "Waiting",
+    "current": "Current status",
+    "complete": "Completed",
+    "incomplete": "Not reached"
+  }
+}

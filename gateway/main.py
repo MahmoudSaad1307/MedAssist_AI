@@ -1,6 +1,7 @@
 import asyncio
 from contextlib import asynccontextmanager
 from datetime import datetime
+import logging
 import os
 import sys
 
@@ -17,73 +18,110 @@ try:
 except ImportError:
     pass
 
-from fastapi import FastAPI, Request
+from fastapi import Depends, FastAPI, Request
 from fastapi.middleware.cors import CORSMiddleware
-from fastapi.staticfiles import StaticFiles
+from slowapi.errors import RateLimitExceeded
 
 from clients.mazen_client import forward_to_mazen
+from core.deps import current_user
 from core.errors import AppError, register_exception_handlers
+from core.logging_config import configure_logging
+from core.migrate import ensure_database_migrated
 from core.ownership import require_own_doctor, require_own_patient
-from clients.n8n_client import forward_to_n8n
+from core.ratelimit import limiter, rate_limit_exceeded_handler
 from core.security import api_key_middleware
-from core.time import CAIRO_TZ
-from routes import audit, approvals, auth, briefing, clinical, doctors, documents, embed, llm, patients, search, transcribe, tts
-
-
-async def _daily_briefing_scheduler_loop():
-    """
-    Lightweight background cron loop that checks every 60s whether it is 07:00 in
-    Africa/Cairo (+02:00) and generates the daily briefing for active doctors.
-    """
-    last_triggered_date: str | None = None
-    while True:
-        try:
-            now_cairo = datetime.now(CAIRO_TZ)
-            date_str = now_cairo.strftime("%Y-%m-%d")
-            if now_cairo.hour == 7 and now_cairo.minute == 0 and last_triggered_date != date_str:
-                await briefing.generate_briefing_for_doctor("doc_003", "ar")
-                await briefing.generate_briefing_for_doctor("doc_003", "en")
-                last_triggered_date = date_str
-        except Exception:
-            pass
-        await asyncio.sleep(60)
+from core.settings import load_settings
+from core.startup_checks import assert_secure_configuration
+from database import close_db_pool, init_db_pool
+from routes import (
+    audit,
+    approvals,
+    auth,
+    briefing,
+    clinical,
+    doctors,
+    documents,
+    education,
+    embed,
+    internal,
+    internal_svc,
+    karim,
+    knowledge,
+    lab_explanations,
+    llm,
+    patients,
+    search,
+    transcribe,
+    tts,
+    uploads,
+)
+import uuid
 
 
 @asynccontextmanager
 async def lifespan(app: FastAPI):
-    task = asyncio.create_task(_daily_briefing_scheduler_loop())
+    settings = load_settings()
+    configure_logging(settings.is_production)
+    # Fails the start-up (instead of serving patient data) when production still uses the public dev secrets.
+    assert_secure_configuration()
+    if settings.database_url and settings.storage_mode != "memory":
+        try:
+            init_db_pool()
+            ensure_database_migrated()
+        except Exception as exc:
+            logging.getLogger("medassist.startup").exception("Database initialization/migration failed: %s", exc.__class__.__name__)
+            if settings.is_production:
+                raise
     try:
         yield
     finally:
-        task.cancel()
+        close_db_pool()
 
+
+_startup_settings = load_settings()
 
 app = FastAPI(
     title="MedAssist AI Gateway",
     description="API Gateway, Pure-Python Clinical Automation & Shared AI/TTS/Audit Services (Owner: Mahmoud)",
     version="0.3.0",
     lifespan=lifespan,
+    docs_url=None if _startup_settings.is_production else "/docs",
+    redoc_url=None if _startup_settings.is_production else "/redoc",
+    openapi_url=None if _startup_settings.is_production else "/openapi.json",
 )
+
+app.state.limiter = limiter
+app.add_exception_handler(RateLimitExceeded, rate_limit_exceeded_handler)
 
 # Register contract-compliant exception handlers (400 INVALID_INPUT, AppError, etc.)
 register_exception_handlers(app)
 
-# Enable CORS for the Vite frontend
+# Enable strict origin-allowlisted CORS (no wildcard origins with credentials)
 app.add_middleware(
     CORSMiddleware,
-    allow_origins=["*"],
+    allow_origins=load_settings().cors_origins,
     allow_credentials=True,
     allow_methods=["*"],
     allow_headers=["*"],
 )
 
-# Register constant-time X-MedAssist-Key middleware
+# Register constant-time X-MedAssist-Key middleware + request_id context
 app.middleware("http")(api_key_middleware)
 
-AUDIO_STORE_DIR = os.path.join(os.path.dirname(__file__), "audio_store")
-os.makedirs(AUDIO_STORE_DIR, exist_ok=True)
-app.mount("/audio", StaticFiles(directory=AUDIO_STORE_DIR), name="audio")
 
+@app.middleware("http")
+async def request_context_middleware(request: Request, call_next):
+    req_id = request.headers.get("x-request-id") or f"req_{uuid.uuid4().hex[:12]}"
+    try:
+        import structlog  # type: ignore
+
+        structlog.contextvars.clear_contextvars()
+        structlog.contextvars.bind_contextvars(request_id=req_id)
+    except ImportError:
+        pass
+    response = await call_next(request)
+    response.headers.setdefault("X-Request-ID", req_id)
+    return response
 
 @app.get("/health")
 def health_check():
@@ -106,6 +144,21 @@ app.include_router(doctors.router)
 app.include_router(search.router)
 app.include_router(clinical.router)
 app.include_router(documents.router)
+app.include_router(uploads.router)
+app.include_router(lab_explanations.router)
+
+# Karim: Safety Check (K1), Patient Timeline (K2), Clinical Draft Review (S4)
+app.include_router(karim.router)
+
+# Register Medical Knowledge (N1–N6, X1) & Patient Education (N7–N10, X2)
+app.include_router(knowledge.router)
+app.include_router(education.router)
+
+# Internal service-to-service endpoints (Mazen <-> Gateway only)
+app.include_router(internal_svc.router)
+
+# Password + TOTP protected Internal Operations & Sandbox Console (/api/internal/*)
+app.include_router(internal.router)
 
 
 # ── Mazen's Endpoints Proxy (M1–M13) ──
@@ -126,7 +179,13 @@ async def m1_parse_intent(request: Request):
 
 
 @app.get("/api/appointments/slots")
-async def m2_slots(date_from: str, date_to: str, time_of_day: str = "any", doctor_id: str | None = None):
+async def m2_slots(
+    date_from: str,
+    date_to: str,
+    time_of_day: str = "any",
+    doctor_id: str | None = None,
+    _user: dict = Depends(current_user),
+):
     # Free slots belong to no patient: anyone signed in may look.
     return await forward_to_mazen(
         "appointments-slots",
@@ -214,60 +273,3 @@ async def m13_doctor_followups(
         "followups-doctor-list",
         {"doctor_id": doctor_id, "status": status, "flagged_only": flagged_only, "limit": limit},
     )
-
-
-# ── Nourhan's Endpoints Proxy (N1–N10) ──
-@app.post("/api/knowledge/search")
-async def n1_knowledge_search(request: Request):
-    return await forward_to_n8n("knowledge-search", await request.json())
-
-
-@app.post("/api/knowledge/documents")
-async def n2_knowledge_doc_create(request: Request):
-    return await forward_to_n8n("knowledge-documents-create", await request.json())
-
-
-@app.get("/api/knowledge/documents")
-async def n3_knowledge_doc_list(status: str | None = None, topic: str | None = None, limit: int = 50):
-    return await forward_to_n8n("knowledge-documents-list", {"status": status, "topic": topic, "limit": limit})
-
-
-@app.get("/api/knowledge/documents/{document_id}")
-async def n4_knowledge_doc_get(document_id: str):
-    return await forward_to_n8n("knowledge-documents-get", {"document_id": document_id})
-
-
-@app.delete("/api/knowledge/documents/{document_id}")
-async def n5_knowledge_doc_delete(document_id: str):
-    return await forward_to_n8n("knowledge-documents-delete", {"document_id": document_id})
-
-
-@app.post("/api/knowledge/documents/{document_id}/reingest")
-async def n6_knowledge_doc_reingest(document_id: str):
-    return await forward_to_n8n("knowledge-documents-reingest", {"document_id": document_id})
-
-
-@app.get("/api/education")
-async def n7_education_list(audience: str = "patient", topic: str | None = None, language: str | None = None):
-    return await forward_to_n8n("education-list", {"audience": audience, "topic": topic, "language": language})
-
-
-@app.get("/api/education/pending")
-async def n10_education_pending(language: str | None = None, limit: int = 50):
-    return await forward_to_n8n("education-pending-list", {"language": language, "limit": limit})
-
-
-@app.get("/api/education/{content_id}")
-async def n8_education_get(content_id: str, audience: str = "patient"):
-    return await forward_to_n8n("education-get", {"content_id": content_id, "audience": audience})
-
-
-@app.post("/api/education/generate")
-async def n9_education_generate(request: Request):
-    return await forward_to_n8n("education-generate", await request.json())
-
-
-# Karim: safety check (K1), timeline (K2), review of clinical drafts (S4)
-from routes import karim as karim_routes  # noqa: E402
-
-app.include_router(karim_routes.router)

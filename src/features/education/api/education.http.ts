@@ -23,11 +23,16 @@ class EducationHttpApi implements EducationApi {
   }
 
   async getContent(req: GetContentRequest): Promise<EducationContent> {
-    return apiClient.post<EducationContent>('/api/education/get', req);
+    return apiClient.get<EducationContent>(
+      `/api/education/${encodeURIComponent(req.content_id)}`,
+      { params: { audience: req.audience } }
+    );
   }
 
   async generateContent(req: GenerateContentRequest): Promise<GenerateContentResponse> {
-    return apiClient.post<GenerateContentResponse>('/api/education/generate', req);
+    return apiClient.post<GenerateContentResponse>('/api/education/generate', req, {
+      timeoutMs: 90000,
+    });
   }
 
   async listPendingReview(req: ListPendingRequest): Promise<ListPendingResponse> {

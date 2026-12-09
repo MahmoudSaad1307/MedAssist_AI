@@ -7,7 +7,6 @@ RUN uv sync --frozen --no-dev
 ENV PATH="/service/.venv/bin:$PATH"
 
 COPY app ./app
-COPY gateway_stub ./gateway_stub
 # Loaded into its own schema when the service shares a database (DATABASE_SCHEMA).
 COPY sql ./sql
 

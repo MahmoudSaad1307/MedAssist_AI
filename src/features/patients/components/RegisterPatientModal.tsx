@@ -2,7 +2,7 @@ import React from 'react';
 import { useForm } from 'react-hook-form';
 import { zodResolver } from '@hookform/resolvers/zod';
 import { UserPlus, X } from 'lucide-react';
-import { useDevStore } from '@/dev/dev-store';
+import { usePreferencesStore } from '@/core/preferences/preferences.store';
 import {
   registerPatientSchema,
   type RegisterPatientFormValues,
@@ -22,7 +22,7 @@ export const RegisterPatientModal: React.FC<RegisterPatientModalProps> = ({
   onClose,
   onSubmit,
 }) => {
-  const { language } = useDevStore();
+  const { language } = usePreferencesStore();
   const isAr = language === 'ar';
   const {
     register,

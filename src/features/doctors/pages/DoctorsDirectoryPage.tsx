@@ -1,12 +1,12 @@
 import React, { useEffect, useState } from 'react';
 import { Link, useSearchParams } from 'react-router-dom';
 import { Search, Star, Clock, MapPin, Calendar, Award } from 'lucide-react';
-import { useDevStore } from '@/dev/dev-store';
+import { usePreferencesStore } from '@/core/preferences/preferences.store';
 import { clinicApi } from '@/features/clinic/api/clinic.api';
 import type { ClinicBranch, DoctorProfile, Specialty } from '@/features/clinic/mocks/clinic.data';
 
 const DoctorsDirectoryPage: React.FC = () => {
-  const { language } = useDevStore();
+  const { language } = usePreferencesStore();
   const isAr = language === 'ar';
   const [searchParams, setSearchParams] = useSearchParams();
 
@@ -19,6 +19,7 @@ const DoctorsDirectoryPage: React.FC = () => {
   const [specialties, setSpecialties] = useState<Specialty[]>([]);
   const [branches, setBranches] = useState<ClinicBranch[]>([]);
   const [loading, setLoading] = useState(true);
+  const [loadError, setLoadError] = useState<string | null>(null);
 
   useEffect(() => {
     clinicApi.getSpecialties().then(setSpecialties).catch(() => {});
@@ -27,6 +28,7 @@ const DoctorsDirectoryPage: React.FC = () => {
 
   useEffect(() => {
     setLoading(true);
+    setLoadError(null);
     clinicApi
       .getDoctors({
         specialty_id: specialtyId || undefined,
@@ -34,8 +36,9 @@ const DoctorsDirectoryPage: React.FC = () => {
         q: q || undefined,
       })
       .then(setDoctors)
+      .catch(() => setLoadError(isAr ? 'تعذر تحميل قائمة الأطباء.' : 'Unable to load doctors directory.'))
       .finally(() => setLoading(false));
-  }, [specialtyId, branchId, q]);
+  }, [specialtyId, branchId, q, isAr]);
 
   const handleSpecialtyChange = (val: string) => {
     setSpecialtyId(val);
@@ -156,6 +159,12 @@ const DoctorsDirectoryPage: React.FC = () => {
       </div>
 
       {/* Results */}
+      {loadError && (
+        <div role="alert" className="rounded-xl border border-rose-500/30 bg-rose-500/10 p-3 text-xs font-semibold text-rose-700 dark:text-rose-300">
+          {loadError}
+        </div>
+      )}
+
       {loading ? (
         <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-5">
           {[1, 2, 3].map((i) => (

@@ -2,7 +2,8 @@ import React, { useId } from 'react';
 import { BookOpen, Filter } from 'lucide-react';
 import { useNavigate } from 'react-router-dom';
 import { QueryBoundary } from '@/shared/ui/QueryBoundary';
-import { useDevStore } from '@/dev/dev-store';
+import { useAuthStore } from '@/core/auth/auth.store';
+import { usePreferencesStore } from '@/core/preferences/preferences.store';
 import { useEducationList } from '../api/education.queries';
 import EducationCard from '../components/EducationCard';
 import ScrollAnimation from '@/shared/ui/ScrollAnimation';
@@ -20,7 +21,9 @@ const TOPIC_LABELS: Record<string, { ar: string; en: string }> = {
 const TOPICS = Object.keys(TOPIC_LABELS);
 
 const EducationLibraryPage: React.FC = () => {
-  const { role, language: appLang } = useDevStore();
+  const { user } = useAuthStore();
+  const appLang = usePreferencesStore((state) => state.language);
+  const role = user?.role ?? 'patient';
   const navigate = useNavigate();
 
   // Filters (local UI state)

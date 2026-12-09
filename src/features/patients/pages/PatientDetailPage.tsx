@@ -10,7 +10,8 @@ import {
   Sparkles,
 } from 'lucide-react';
 import { QueryBoundary } from '@/shared/ui/QueryBoundary';
-import { useDevStore } from '@/dev/dev-store';
+import { useAuthStore } from '@/core/auth/auth.store';
+import { usePreferencesStore } from '@/core/preferences/preferences.store';
 import {
   usePatientDetail,
   useSummarizePatient,
@@ -23,7 +24,9 @@ import type { RecordLanguage } from '../models/patient';
 
 const PatientDetailPage: React.FC = () => {
   const { patientId } = useParams<{ patientId: string }>();
-  const { role, language: appLang } = useDevStore();
+  const { user } = useAuthStore();
+  const role = user?.role ?? 'patient';
+  const appLang = usePreferencesStore((state) => state.language);
   const [selectedLang, setSelectedLang] = useState<RecordLanguage>(appLang);
   const [activeTab, setActiveTab] = useState<'overview' | 'readaloud'>('overview');
   const [playbackSpeed, setPlaybackSpeed] = useState<number>(1.0);
@@ -68,7 +71,7 @@ const PatientDetailPage: React.FC = () => {
       entity_type: 'patient_summary',
       entity_id: latestSummary.summary_id,
       decision,
-      reviewer_id: 'doc_003',
+      reviewer_id: user?.doctor_id || user?.user_id || '',
       edited_fields: editedSummary ? { summary: editedSummary } : null,
       reason: rejectReason ?? null,
     });

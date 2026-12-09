@@ -7,7 +7,7 @@ import pytest
 from app import db
 from app.follow_up_automation import create_followups
 from app.timeutil import now
-from gateway_stub import main as stub
+from tests import _gateway_test_stub as stub
 from tests.helpers import book, finish_visit, free_slot, reminders_of, tomorrow
 
 APPOINTMENT_FIELDS = {"appointment_id", "patient_id", "doctor_id", "doctor_name", "start", "end", "status", "reminder_at"}
@@ -346,3 +346,18 @@ def test_reschedule_someone_elses_appointment_is_not_found(client):
     )
     assert response.status_code == 404
     assert response.json()["code"] == "APPOINTMENT_NOT_FOUND"
+
+
+def test_list_marks_overdue_visit_completed_without_waiting_for_job(client):
+    overdue = book(client, patient_id="pat_001", slot=free_slot(client, index=0))
+    other_patient = book(client, patient_id="pat_002", slot=free_slot(client, index=1))
+    db.execute(
+        "UPDATE doctor_slots SET start_at = now() - interval '90 minutes', end_at = now() - interval '60 minutes' WHERE slot_id = ANY(%s)",
+        [[overdue["slot_id"], other_patient["slot_id"]]],
+    )
+
+    [item] = client.post("/appointments-list", json={"patient_id": "pat_001"}).json()["items"]
+    assert item["status"] == "completed"
+    # Other patients' visits are reconciled when their own data is read (or by the background job).
+    other_status = db.query_one("SELECT status FROM appointments WHERE appointment_id = %s", [other_patient["appointment_id"]])["status"]
+    assert other_status == "booked"

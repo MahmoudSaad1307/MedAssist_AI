@@ -319,7 +319,12 @@ def reset_memory_store() -> None:
     global _MEM_STORE
     _MEM_STORE = _INITIAL_STATE()
     from repositories.clinic_store import reset_clinic_store
+    from core.ratelimit import reset_rate_limits
+    from routes.internal import reset_internal_flags_store
+
     reset_clinic_store()
+    reset_rate_limits()
+    reset_internal_flags_store()
 
 
 def _use_postgres() -> bool:
@@ -387,8 +392,27 @@ class StoreRepository:
         return audit_id
 
     @staticmethod
-    def list_audit_logs() -> List[Dict[str, Any]]:
-        return list(_MEM_STORE["audit_log"])
+    def list_audit_logs(limit: int = 200) -> List[Dict[str, Any]]:
+        if _use_postgres():
+            with get_db_cursor() as cur:
+                cur.execute(
+                    """
+                    SELECT audit_id, actor, action, workflow_id, entity_type, entity_id,
+                           model, prompt_version, details, logged_at
+                    FROM audit_log
+                    ORDER BY logged_at DESC
+                    LIMIT %s
+                    """,
+                    (limit,),
+                )
+                rows = []
+                for r in cur.fetchall():
+                    item = dict(r)
+                    if item.get("logged_at") is not None and hasattr(item["logged_at"], "isoformat"):
+                        item["logged_at"] = item["logged_at"].isoformat()
+                    rows.append(item)
+                return rows
+        return list(reversed(_MEM_STORE["audit_log"]))[:limit]
 
     @staticmethod
     def create_patient(data: Dict[str, Any]) -> Dict[str, Any]:
@@ -692,7 +716,52 @@ class StoreRepository:
                             now_str,
                         ),
                     )
-                    if entity_type == "patient_summary":
+                    if entity_type == "education_content":
+                        cur.execute(
+                            "SELECT review_status FROM education_content WHERE content_id = %s FOR UPDATE",
+                            (entity_id,),
+                        )
+                        edu_row = cur.fetchone()
+                        if not edu_row:
+                            raise AppError(404, "ENTITY_NOT_FOUND", f"education_content '{entity_id}' not found")
+                        if edu_row["review_status"] != "pending":
+                            raise AppError(409, "ALREADY_REVIEWED", f"education_content '{entity_id}' has already been reviewed")
+                        if review_status == "approved":
+                            cur.execute(
+                                "SELECT 1 FROM education_sources WHERE content_id = %s LIMIT 1",
+                                (entity_id,),
+                            )
+                            if not cur.fetchone():
+                                raise AppError(400, "INVALID_INPUT", "Educational content must cite at least one source before approval")
+                        ef = edited_fields or {}
+                        cur.execute(
+                            """
+                            UPDATE education_content
+                               SET title = COALESCE(%s, title),
+                                   text = COALESCE(%s, text),
+                                   caption = COALESCE(%s, caption),
+                                   image_alt_text = COALESCE(%s, image_alt_text),
+                                   audio_transcript = COALESCE(%s, audio_transcript),
+                                   review_status = %s,
+                                   reviewed_by = %s,
+                                   reviewed_at = %s,
+                                   review_reason = %s
+                             WHERE content_id = %s
+                            """,
+                            (
+                                ef.get("title"),
+                                ef.get("text"),
+                                ef.get("caption"),
+                                ef.get("alt_text"),
+                                ef.get("audio_transcript"),
+                                review_status,
+                                reviewer_id,
+                                now_str,
+                                reason if review_status == "rejected" else None,
+                                entity_id,
+                            ),
+                        )
+                    elif entity_type == "patient_summary":
                         if edited_fields and "summary" in edited_fields:
                             cur.execute(
                                 """
@@ -726,7 +795,37 @@ class StoreRepository:
             if key in _MEM_STORE["approvals"]:
                 raise AppError(409, "ALREADY_REVIEWED", f"{entity_type} '{entity_id}' has already been reviewed")
 
-            if entity_type == "patient_summary":
+            if entity_type == "education_content":
+                from services import knowledge_service as ks
+
+                with ks._MEM_LOCK:
+                    edu_map = ks._KNOWLEDGE_MEM_STORE.get("education", {})
+                    target = edu_map.get(entity_id)
+                    if not target:
+                        raise AppError(404, "ENTITY_NOT_FOUND", f"education_content '{entity_id}' not found")
+                    if target["review_status"] != "pending":
+                        raise AppError(409, "ALREADY_REVIEWED", f"education_content '{entity_id}' has already been reviewed")
+                    if review_status == "approved":
+                        has_src = any(s.get("content_id") == entity_id for s in ks._KNOWLEDGE_MEM_STORE.get("education_sources", []))
+                        if not has_src:
+                            raise AppError(400, "INVALID_INPUT", "Educational content must cite at least one source before approval")
+                    if edited_fields:
+                        if "title" in edited_fields:
+                            target["title"] = edited_fields["title"]
+                        if "text" in edited_fields:
+                            target["text"] = edited_fields["text"]
+                        if "caption" in edited_fields:
+                            target["caption"] = edited_fields["caption"]
+                        if "alt_text" in edited_fields:
+                            target["image_alt_text"] = edited_fields["alt_text"]
+                        if "audio_transcript" in edited_fields:
+                            target["audio_transcript"] = edited_fields["audio_transcript"]
+                    target["review_status"] = review_status
+                    target["reviewed_by"] = reviewer_id
+                    target["reviewed_at"] = now_str
+                    target["review_reason"] = reason if review_status == "rejected" else None
+                    target["updated_at"] = now_str
+            elif entity_type == "patient_summary":
                 target = _MEM_STORE["summaries"].get(entity_id)
                 if not target:
                     raise AppError(404, "ENTITY_NOT_FOUND", f"Summary '{entity_id}' not found")
@@ -759,6 +858,53 @@ class StoreRepository:
 
     @staticmethod
     def get_doctor_briefing_facts(doctor_id: str) -> Dict[str, Any]:
+        if _use_postgres():
+            with get_db_cursor() as cur:
+                cur.execute("SELECT * FROM doctors WHERE doctor_id = %s", (doctor_id,))
+                doc_row = cur.fetchone()
+                if not doc_row:
+                    raise AppError(404, "DOCTOR_NOT_FOUND", f"Doctor '{doctor_id}' not found")
+                doctor = dict(doc_row)
+                if doctor.get("rating_avg") is not None:
+                    doctor["rating_avg"] = float(doctor["rating_avg"])
+                cur.execute(
+                    """
+                    SELECT a.appointment_id, a.patient_id, a.doctor_id, a.slot_id,
+                           a.start_at, a.end_at, a.status, a.reason_text,
+                           p.full_name AS patient_name
+                    FROM appointments a
+                    LEFT JOIN patients p ON p.patient_id = a.patient_id
+                    WHERE a.doctor_id = %s AND a.status = 'booked'
+                    ORDER BY a.start_at ASC
+                    """,
+                    (doctor_id,),
+                )
+                apts = []
+                patient_ids = []
+                for row in cur.fetchall():
+                    item = dict(row)
+                    for tf in ("start_at", "end_at"):
+                        if item.get(tf) is not None and hasattr(item[tf], "isoformat"):
+                            item[tf] = item[tf].isoformat()
+                    apts.append(item)
+                    if item.get("patient_id"):
+                        patient_ids.append(item["patient_id"])
+                cur.execute("SELECT COUNT(*) AS cnt FROM patient_summaries WHERE approval_status = 'draft'")
+                pending_count = int(cur.fetchone()["cnt"])
+                meds: List[str] = []
+                if patient_ids:
+                    cur.execute(
+                        "SELECT DISTINCT name FROM medications WHERE patient_id = ANY(%s) ORDER BY name ASC LIMIT 5",
+                        (list(set(patient_ids)),),
+                    )
+                    meds = [r["name"] for r in cur.fetchall() if r.get("name")]
+                return {
+                    "doctor": doctor,
+                    "appointments": apts,
+                    "pending_approvals_count": pending_count,
+                    "medication_names": meds,
+                }
+
         doctor = _MEM_STORE["doctors"].get(doctor_id)
         if not doctor:
             raise AppError(404, "DOCTOR_NOT_FOUND", f"Doctor '{doctor_id}' not found")
@@ -773,21 +919,87 @@ class StoreRepository:
             for s in _MEM_STORE["summaries"].values()
             if s["approval_status"] == "draft"
         ]
+        meds_seen: List[str] = []
+        for a in apts:
+            for m in _MEM_STORE["medications"].get(a["patient_id"], []):
+                if m.get("name") and m["name"] not in meds_seen:
+                    meds_seen.append(m["name"])
         return {
             "doctor": copy.deepcopy(doctor),
             "appointments": apts,
             "pending_approvals_count": len(pending_drafts),
+            "medication_names": meds_seen[:5],
         }
 
     @staticmethod
     def save_briefing(briefing: Dict[str, Any]) -> Dict[str, Any]:
-        key = f"{briefing['doctor_id']}:{briefing['date']}"
+        if _use_postgres():
+            with get_db_cursor() as cur:
+                cur.execute(
+                    """
+                    INSERT INTO daily_briefings
+                    (briefing_id, doctor_id, briefing_date, summary_text, audio_url, audio_transcript, agenda_items, urgent_alerts)
+                    VALUES (%s, %s, %s, %s, %s, %s, %s::jsonb, %s::jsonb)
+                    ON CONFLICT (doctor_id, briefing_date) DO UPDATE SET
+                        briefing_id = EXCLUDED.briefing_id,
+                        summary_text = EXCLUDED.summary_text,
+                        audio_url = EXCLUDED.audio_url,
+                        audio_transcript = EXCLUDED.audio_transcript,
+                        agenda_items = EXCLUDED.agenda_items,
+                        urgent_alerts = EXCLUDED.urgent_alerts
+                    """,
+                    (
+                        briefing["briefing_id"],
+                        briefing["doctor_id"],
+                        briefing["date"],
+                        briefing["summary"],
+                        briefing.get("audio_url"),
+                        briefing.get("audio_transcript"),
+                        json.dumps(briefing.get("agenda_items", []), ensure_ascii=False),
+                        json.dumps(briefing.get("urgent_alerts", []), ensure_ascii=False),
+                    ),
+                )
+            return briefing
+        key = f"{briefing['doctor_id']}:{briefing['date']}:{briefing.get('language', 'ar')}"
         _MEM_STORE["briefings"][key] = copy.deepcopy(briefing)
         return briefing
 
     @staticmethod
-    def get_cached_briefing(doctor_id: str, date_str: str) -> Optional[Dict[str, Any]]:
-        key = f"{doctor_id}:{date_str}"
+    def get_cached_briefing(doctor_id: str, date_str: str, language: str = "ar") -> Optional[Dict[str, Any]]:
+        if _use_postgres():
+            with get_db_cursor() as cur:
+                cur.execute(
+                    """
+                    SELECT db.*, d.full_name AS doctor_name, d.specialty
+                    FROM daily_briefings db
+                    JOIN doctors d ON d.doctor_id = db.doctor_id
+                    WHERE db.doctor_id = %s AND db.briefing_date = %s
+                      AND db.briefing_id LIKE %s
+                    LIMIT 1
+                    """,
+                    (doctor_id, date_str, f"%_{language}"),
+                )
+                row = cur.fetchone()
+                if not row:
+                    return None
+                return {
+                    "briefing_id": row["briefing_id"],
+                    "doctor_id": row["doctor_id"],
+                    "doctor_name": row["doctor_name"],
+                    "specialty": row["specialty"],
+                    "date": str(row["briefing_date"]),
+                    "language": language,
+                    "summary": row["summary_text"],
+                    "audio_url": row.get("audio_url"),
+                    "audio_duration_seconds": 0.0,
+                    "audio_transcript": row.get("audio_transcript") or "",
+                    "appointments_count": len(row.get("agenda_items") or []),
+                    "pending_approvals_count": 0,
+                    "agenda_items": row.get("agenda_items") or [],
+                    "urgent_alerts": row.get("urgent_alerts") or [],
+                    "generated_at": row["created_at"].isoformat() if hasattr(row.get("created_at"), "isoformat") else str(row.get("created_at") or ""),
+                }
+        key = f"{doctor_id}:{date_str}:{language}"
         found = _MEM_STORE["briefings"].get(key)
         return copy.deepcopy(found) if found else None
 

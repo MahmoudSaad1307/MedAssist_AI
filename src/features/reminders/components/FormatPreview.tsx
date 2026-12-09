@@ -2,7 +2,6 @@ import React from 'react';
 import { useTranslation } from 'react-i18next';
 import type { ReminderFormat } from '../models/reminder';
 import { Pill, Volume2, CheckCircle2, Clock } from 'lucide-react';
-import { AudioPlayer } from '@/shared/ui/AudioPlayer';
 import { TranscriptView } from '@/shared/ui/TranscriptView';
 import { formatBilingualMedicineTranscript } from '@/shared/utils/bilingual-medicine';
 
@@ -97,15 +96,15 @@ export const FormatPreview: React.FC<FormatPreviewProps> = ({ format }) => {
 
         {format === 'audio' && (
           <div className="rounded-xl border border-[var(--border-default)] bg-[var(--surface-card)] p-4 space-y-4">
-            <div className="flex items-center gap-2 text-xs font-bold text-teal-700 dark:text-teal-300">
-              <Volume2 className="h-4 w-4" />
-              <span>{sampleData.title}</span>
+            <div className="flex items-center justify-between gap-2">
+              <div className="flex items-center gap-2 text-xs font-bold text-teal-700 dark:text-teal-300">
+                <Volume2 className="h-4 w-4" />
+                <span>{sampleData.title}</span>
+              </div>
+              <span className="rounded-md bg-teal-500/10 px-2 py-0.5 text-[11px] font-semibold text-teal-700 dark:text-teal-300">
+                {isAr ? 'معاينة صوتية (TTS)' : 'Audio Preview (TTS)'}
+              </span>
             </div>
-            <AudioPlayer
-              src="http://localhost:8000/audio/rem_preview.wav"
-              transcript={sampleData.transcript}
-              title={sampleData.title}
-            />
             <TranscriptView
               transcript={formatBilingualMedicineTranscript(sampleData.transcript)}
               title={isAr ? 'النص المكتوب للصوت' : 'Narration Transcript'}

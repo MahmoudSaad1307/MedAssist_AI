@@ -4,6 +4,45 @@ import { ApiError } from './api-error';
 export interface RequestOptions extends RequestInit {
   params?: Record<string, string | number | boolean | null | undefined>;
   timeoutMs?: number;
+  skipAuthRefresh?: boolean;
+  skipSandbox?: boolean;
+}
+
+const UNSAFE_METHODS = new Set(['POST', 'PUT', 'PATCH', 'DELETE']);
+const REFRESH_SKIP_PATHS = new Set([
+  '/api/auth/login',
+  '/api/auth/register',
+  '/api/auth/refresh',
+  '/api/auth/logout',
+  '/api/auth/me',
+]);
+
+let refreshPromise: Promise<boolean> | null = null;
+let unauthorizedHandler: (() => void) | null = null;
+let sandboxHeadersProvider: (() => Record<string, string>) | null = null;
+
+export function registerUnauthorizedHandler(handler: () => void): void {
+  unauthorizedHandler = handler;
+}
+
+export function registerSandboxHeadersProvider(provider: (() => Record<string, string>) | null): void {
+  sandboxHeadersProvider = provider;
+}
+
+export function getActiveSandboxHeaders(): Record<string, string> {
+  return sandboxHeadersProvider ? sandboxHeadersProvider() : {};
+}
+
+export function getCsrfTokenFromCookie(): string | null {
+  try {
+    if (typeof document === 'undefined' || !document.cookie) return null;
+    const match = document.cookie
+      .split('; ')
+      .find((entry) => entry.startsWith('ma_csrf='));
+    return match ? decodeURIComponent(match.slice('ma_csrf='.length)) : null;
+  } catch {
+    return null;
+  }
 }
 
 export class ApiClient {
@@ -20,7 +59,8 @@ export class ApiClient {
    */
   private buildUrl(path: string, params?: RequestOptions['params']): string {
     const cleanPath = path.startsWith('/') ? path : `/${path}`;
-    const url = new URL(`${this.baseUrl}${cleanPath}`, window.location.origin);
+    const origin = typeof window !== 'undefined' ? window.location.origin : 'http://localhost';
+    const url = new URL(`${this.baseUrl}${cleanPath}`, origin);
 
     if (params) {
       Object.entries(params).forEach(([key, val]) => {
@@ -33,44 +73,76 @@ export class ApiClient {
     return url.toString();
   }
 
+  private async tryRefreshSession(): Promise<boolean> {
+    if (!refreshPromise) {
+      refreshPromise = (async () => {
+        try {
+          const headers = new Headers({ 'Content-Type': 'application/json' });
+          const csrf = getCsrfTokenFromCookie();
+          if (csrf) headers.set('X-CSRF-Token', csrf);
+          const res = await fetch(this.buildUrl('/api/auth/refresh'), {
+            method: 'POST',
+            headers,
+            credentials: 'include',
+          });
+          return res.ok;
+        } catch {
+          return false;
+        } finally {
+          refreshPromise = null;
+        }
+      })();
+    }
+    return refreshPromise;
+  }
+
   /**
-   * Main fetch method with interceptors, timeout handling, and ApiError conversion
+   * Main fetch method with cookie credentials, CSRF header, 401 refresh, timeout, and ApiError conversion
    */
   public async request<TResponse>(path: string, options: RequestOptions = {}): Promise<TResponse> {
-    const { params, timeoutMs = this.defaultTimeoutMs, headers, ...customConfig } = options;
+    const {
+      params,
+      timeoutMs = this.defaultTimeoutMs,
+      headers,
+      skipAuthRefresh = false,
+      skipSandbox = false,
+      ...customConfig
+    } = options;
     const url = this.buildUrl(path, params);
+    const method = (customConfig.method || 'GET').toUpperCase();
 
-    // Timeout controller
     const controller = new AbortController();
     const timeoutId = setTimeout(() => controller.abort(), timeoutMs);
 
-    // Request headers with mandatory Gateway Authentication Key
     const reqHeaders = new Headers(headers);
     if (!reqHeaders.has('Content-Type') && !(customConfig.body instanceof FormData)) {
       reqHeaders.set('Content-Type', 'application/json');
     }
-    if (env.apiKey) {
-      reqHeaders.set('X-MedAssist-Key', env.apiKey);
+    if (UNSAFE_METHODS.has(method) && !reqHeaders.has('X-CSRF-Token')) {
+      const csrf = getCsrfTokenFromCookie();
+      if (csrf) reqHeaders.set('X-CSRF-Token', csrf);
     }
-    try {
-      const token = localStorage.getItem('medassist_auth_token');
-      if (token && !reqHeaders.has('Authorization')) {
-        reqHeaders.set('Authorization', `Bearer ${token}`);
+    const cleanPath = path.startsWith('/') ? path : `/${path}`;
+    if (!skipSandbox && !cleanPath.startsWith('/api/internal')) {
+      const sandboxHeaders = getActiveSandboxHeaders();
+      for (const [key, val] of Object.entries(sandboxHeaders)) {
+        if (val && !reqHeaders.has(key)) {
+          reqHeaders.set(key, val);
+        }
       }
-    } catch {
-      // ignore storage access errors
     }
 
     try {
       const response = await fetch(url, {
         ...customConfig,
+        method,
+        credentials: 'include',
         headers: reqHeaders,
         signal: controller.signal,
       });
 
       clearTimeout(timeoutId);
 
-      // Handle successful status codes (200, 201, 202)
       if (response.ok) {
         if (response.status === 204) {
           return {} as TResponse;
@@ -79,7 +151,14 @@ export class ApiClient {
         return json as TResponse;
       }
 
-      // Handle contract error shapes: { "error": "...", "code": "...", "details": [] }
+      if (response.status === 401 && !skipAuthRefresh && !REFRESH_SKIP_PATHS.has(cleanPath)) {
+        const refreshed = await this.tryRefreshSession();
+        if (refreshed) {
+          return this.request<TResponse>(path, { ...options, skipAuthRefresh: true });
+        }
+        unauthorizedHandler?.();
+      }
+
       let errorBody: { error?: string; code?: string; details?: string[] } = {};
       try {
         errorBody = await response.json();
@@ -94,23 +173,19 @@ export class ApiClient {
     } catch (err: unknown) {
       clearTimeout(timeoutId);
 
-      // Already an ApiError
       if (err instanceof ApiError) {
         throw err;
       }
 
-      // Timeout abort
       if (err instanceof Error && err.name === 'AbortError') {
         throw ApiError.timeout(`Request to ${path} timed out after ${timeoutMs}ms`);
       }
 
-      // Network or connection failure
       const message = err instanceof Error ? err.message : 'Network request failed';
       throw ApiError.networkError(message);
     }
   }
 
-  // Convenience methods
   public get<T>(path: string, options?: RequestOptions): Promise<T> {
     return this.request<T>(path, { ...options, method: 'GET' });
   }
@@ -136,6 +211,4 @@ export class ApiClient {
   }
 }
 
-// Global singleton instance
 export const apiClient = new ApiClient();
-

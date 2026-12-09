@@ -1,6 +1,6 @@
 import React from 'react';
 import { ShieldAlert, BookX } from 'lucide-react';
-import { useDevStore } from '@/dev/dev-store';
+import { usePreferencesStore } from '@/core/preferences/preferences.store';
 
 interface NoSourcesFoundProps {
   query: string;
@@ -11,7 +11,7 @@ export const NoSourcesFound: React.FC<NoSourcesFoundProps> = ({
   query,
   message,
 }) => {
-  const { language } = useDevStore();
+  const { language } = usePreferencesStore();
   const isAr = language === 'ar';
   const title =
     message ||

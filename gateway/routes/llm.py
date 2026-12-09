@@ -1,7 +1,9 @@
-from fastapi import APIRouter
+from fastapi import APIRouter, Depends, Request
 from pydantic import BaseModel, ConfigDict
 from typing import Optional, Dict, Any
+from core.deps import roles
 from core.errors import AppError
+from core.ratelimit import limiter
 from clients.ollama_client import generate_llm_completion
 from repositories.store import StoreRepository
 
@@ -20,7 +22,8 @@ class LLMRequest(BaseModel):
 
 
 @router.post("/llm")
-async def call_llm(req: LLMRequest):
+@limiter.limit("30/minute")
+async def call_llm(request: Request, req: LLMRequest, _user: dict = Depends(roles("doctor", "admin"))):
     temp = 0.2 if req.temperature is None else float(req.temperature)
     if temp < 0.0 or temp > 1.0:
         raise AppError(400, "INVALID_INPUT", "temperature must be between 0.0 and 1.0")

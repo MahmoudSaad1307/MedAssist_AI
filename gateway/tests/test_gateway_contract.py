@@ -11,6 +11,7 @@ os.environ["MEDASSIST_AI_MODE"] = "local"
 os.environ["MEDASSIST_TTS_MODE"] = "local"
 os.environ["MEDASSIST_WEBHOOK_KEY"] = "dev_local_gateway_key_secret_123"
 
+from core.auth_utils import create_access_token  # noqa: E402
 from main import app  # noqa: E402
 from clients.tts_engine import (  # noqa: E402
     _split_natural_sentences,
@@ -22,7 +23,9 @@ from clients.tts_engine import (  # noqa: E402
 from repositories.store import reset_memory_store  # noqa: E402
 from routes.patients import build_deidentified_clinical_prompt  # noqa: E402
 
-AUTH_HEADERS = {"X-MedAssist-Key": "dev_local_gateway_key_secret_123"}
+AUTH_HEADERS = {
+    "Authorization": f"Bearer {create_access_token({'sub': 'usr_doc_003', 'role': 'doctor', 'doctor_id': 'doc_003'})}"
+}
 
 
 @pytest.fixture(autouse=True)
@@ -52,6 +55,10 @@ def test_missing_or_wrong_api_key_returns_401():
     res_bad_key = client.get("/api/patients", headers={"X-MedAssist-Key": "wrong_key"})
     assert res_bad_key.status_code == 401
     assert res_bad_key.json()["code"] == "UNAUTHORIZED"
+
+    res_bare_service_key = client.get("/api/patients", headers={"X-MedAssist-Key": "dev_local_gateway_key_secret_123"})
+    assert res_bare_service_key.status_code == 401
+    assert res_bare_service_key.json()["code"] == "UNAUTHORIZED"
 
 
 def test_validation_error_returns_400_invalid_input_not_422():
@@ -422,6 +429,58 @@ def test_s2_cloud_llm_returns_meaningful_503_errors_for_model_and_auth_failures(
     )
     assert res_401.status_code == 503
     assert "check LLM_API_KEY" in res_401.json()["error"]
+
+
+def test_s2_auto_mode_missing_key_raises_instead_of_silent_fallback(monkeypatch):
+    import httpx
+
+    real_async_client = httpx.AsyncClient
+    monkeypatch.setenv("MEDASSIST_AI_MODE", "auto")
+    monkeypatch.delenv("LLM_API_KEY", raising=False)
+    monkeypatch.delenv("GROQ_API_KEY", raising=False)
+    monkeypatch.setattr(
+        httpx,
+        "AsyncClient",
+        lambda **kwargs: real_async_client(
+            transport=httpx.MockTransport(lambda req: (_ for _ in ()).throw(httpx.ConnectError("refused"))),
+            **kwargs,
+        ),
+    )
+
+    res = client.post(
+        "/api/llm",
+        headers=AUTH_HEADERS,
+        json={
+            "workflow_id": "appointments-parse-intent",
+            "prompt_version": "intent_v6",
+            "system_prompt": "Parse.",
+            "user_prompt": "tomorrow",
+        },
+    )
+    assert res.status_code == 503
+    assert res.json()["code"] == "AI_UNAVAILABLE"
+    assert "LLM_API_KEY" in res.json()["error"]
+
+
+def test_s1_auto_mode_raises_503_instead_of_silent_noise_when_providers_fail(monkeypatch):
+    from clients import tts_engine
+
+    monkeypatch.setenv("MEDASSIST_TTS_MODE", "auto")
+    monkeypatch.delenv("GEMINI_API_KEY", raising=False)
+    monkeypatch.delenv("GOOGLE_API_KEY", raising=False)
+    monkeypatch.delenv("OPENAI_API_KEY", raising=False)
+    monkeypatch.setattr(tts_engine, "_synthesize_edge_neural_tts", lambda *a, **kw: None)
+
+    res = client.post(
+        "/api/tts",
+        headers=AUTH_HEADERS,
+        json={"text": "Hello patient", "language": "en", "voice": None, "speed": 1.0},
+    )
+    assert res.status_code == 503
+    assert res.json()["code"] == "TTS_UNAVAILABLE"
+    assert "GEMINI_API_KEY" in res.json()["error"]
+
+
 
 
 

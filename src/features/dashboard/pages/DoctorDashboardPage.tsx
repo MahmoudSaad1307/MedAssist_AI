@@ -12,33 +12,42 @@ import {
   Loader2,
 } from 'lucide-react';
 import { useAuthStore } from '@/core/auth/auth.store';
-import { useDevStore } from '@/dev/dev-store';
+import { usePreferencesStore } from '@/core/preferences/preferences.store';
+import { getErrorMessage } from '@/core/api/error-messages';
 import { clinicApi } from '@/features/clinic/api/clinic.api';
 import type { ReviewQueueItem, SafetyAlert } from '@/features/clinic/mocks/clinic.data';
 
 const DoctorDashboardPage: React.FC = () => {
   const { user } = useAuthStore();
-  const { language } = useDevStore();
+  const { language } = usePreferencesStore();
   const isAr = language === 'ar';
 
   const [alerts, setAlerts] = useState<SafetyAlert[]>([]);
   const [queue, setQueue] = useState<ReviewQueueItem[]>([]);
   const [loading, setLoading] = useState(true);
   const [resolvingId, setResolvingId] = useState<string | null>(null);
+  const [errorMsg, setErrorMsg] = useState<string | null>(null);
 
   useEffect(() => {
     setLoading(true);
-    Promise.all([
-      clinicApi.getAlerts('open').then(setAlerts).catch(() => {}),
-      clinicApi.getReviewQueue('pending').then(setQueue).catch(() => {}),
-    ]).finally(() => setLoading(false));
+    setErrorMsg(null);
+    Promise.all([clinicApi.getAlerts('open'), clinicApi.getReviewQueue('pending')])
+      .then(([alertsList, queueList]) => {
+        setAlerts(alertsList);
+        setQueue(queueList);
+      })
+      .catch((err) => setErrorMsg(getErrorMessage(err)))
+      .finally(() => setLoading(false));
   }, []);
 
   const handleResolveAlert = async (alertId: string) => {
     setResolvingId(alertId);
+    setErrorMsg(null);
     try {
       await clinicApi.resolveAlert(alertId);
       setAlerts((prev) => prev.filter((a) => a.alert_id !== alertId));
+    } catch (err) {
+      setErrorMsg(getErrorMessage(err));
     } finally {
       setResolvingId(null);
     }
@@ -82,6 +91,12 @@ const DoctorDashboardPage: React.FC = () => {
       </div>
 
       {/* Urgent & Elevated Safety Alerts */}
+      {errorMsg && (
+        <div role="alert" className="rounded-xl border border-rose-500/30 bg-rose-500/10 p-3 text-xs font-semibold text-rose-700 dark:text-rose-300">
+          {errorMsg}
+        </div>
+      )}
+
       <section className="space-y-3">
         <h2 className="text-base font-bold flex items-center gap-2">
           <AlertTriangle className="h-5 w-5 text-red-600" />

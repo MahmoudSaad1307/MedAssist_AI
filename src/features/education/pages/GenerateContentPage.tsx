@@ -1,8 +1,8 @@
 import React, { useState } from 'react';
 import { Link, Navigate } from 'react-router-dom';
-import { Sparkles, CheckCircle2, ArrowRight } from 'lucide-react';
+import { Sparkles, CheckCircle2, ArrowRight, AlertTriangle } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
-import { useDevStore } from '@/dev/dev-store';
+import { useAuthStore } from '@/core/auth/auth.store';
 import ScrollAnimation from '@/shared/ui/ScrollAnimation';
 import GenerateForm from '../components/GenerateForm';
 import type { GeneratedContentItem } from '../models/education';
@@ -10,19 +10,25 @@ import type { GeneratedContentItem } from '../models/education';
 const GenerateContentPage: React.FC = () => {
   const { i18n } = useTranslation('common');
   const isAr = i18n.language === 'ar';
-  const { role } = useDevStore();
+  const { user } = useAuthStore();
+  const role = user?.role ?? 'patient';
   const [generatedItems, setGeneratedItems] = useState<GeneratedContentItem[] | null>(null);
+  const [generationWarnings, setGenerationWarnings] = useState<string[]>([]);
 
   // Guard: only doctor/admin
   if (role === 'patient') {
     return <Navigate to="/education" replace />;
   }
 
-  const reviewerId = role === 'doctor' ? 'doc_003' : 'admin_001';
+  const reviewerId = user?.doctor_id || user?.user_id || '';
 
-  const handleSuccess = (items: GeneratedContentItem[]) => {
+  const handleSuccess = (items: GeneratedContentItem[], warnings?: string[]) => {
     setGeneratedItems(items);
+    setGenerationWarnings(warnings ?? []);
   };
+
+  const hasFallbackItems = Boolean(generatedItems?.some((item) => item.source === 'fallback'));
+  const showAiWarning = hasFallbackItems || generationWarnings.length > 0;
 
   return (
     <div className="mx-auto max-w-xl space-y-6">
@@ -59,6 +65,29 @@ const GenerateContentPage: React.FC = () => {
               </div>
             </div>
 
+            {showAiWarning && (
+              <div
+                className="flex items-start gap-3 rounded-xl border border-amber-300 bg-amber-50 p-4 dark:border-amber-700/50 dark:bg-amber-900/20"
+                role="alert"
+              >
+                <AlertTriangle className="h-5 w-5 flex-shrink-0 text-amber-600 dark:text-amber-400 mt-0.5" aria-hidden="true" />
+                <div className="space-y-1 text-xs text-amber-800 dark:text-amber-200">
+                  <p className="font-semibold">
+                    {isAr
+                      ? 'تنبيه: تعذر استخدام الذكاء الاصطناعي — تم حفظ مسودة من المصادر مباشرة'
+                      : 'Warning: AI was unavailable — extractive fallback draft saved instead'}
+                  </p>
+                  {generationWarnings.length > 0 && (
+                    <ul className="list-disc ps-4 space-y-0.5">
+                      {generationWarnings.map((w, idx) => (
+                        <li key={idx}>{w}</li>
+                      ))}
+                    </ul>
+                  )}
+                </div>
+              </div>
+            )}
+
             <ul className="space-y-2" aria-label="Generated content items">
               {generatedItems.map((item) => (
                 <li
@@ -69,9 +98,16 @@ const GenerateContentPage: React.FC = () => {
                     <span className="font-medium text-[var(--text-primary)] uppercase">{item.language}</span>
                     <span className="ms-2 text-xs text-[var(--text-secondary)]">{item.content_id}</span>
                   </div>
-                  <span className="inline-flex items-center rounded-full bg-amber-100 px-2 py-0.5 text-xs font-medium text-amber-700 dark:bg-amber-900/30 dark:text-amber-300">
-                    {item.review_status}
-                  </span>
+                  <div className="flex items-center gap-2">
+                    {item.source === 'fallback' && (
+                      <span className="inline-flex items-center rounded-full bg-red-100 px-2 py-0.5 text-xs font-medium text-red-700 dark:bg-red-900/30 dark:text-red-300">
+                        {isAr ? 'بديل بدون AI' : 'Fallback (No AI)'}
+                      </span>
+                    )}
+                    <span className="inline-flex items-center rounded-full bg-amber-100 px-2 py-0.5 text-xs font-medium text-amber-700 dark:bg-amber-900/30 dark:text-amber-300">
+                      {item.review_status}
+                    </span>
+                  </div>
                 </li>
               ))}
             </ul>
@@ -86,7 +122,10 @@ const GenerateContentPage: React.FC = () => {
               </Link>
               <button
                 type="button"
-                onClick={() => setGeneratedItems(null)}
+                onClick={() => {
+                  setGeneratedItems(null);
+                  setGenerationWarnings([]);
+                }}
                 className="inline-flex min-h-[44px] items-center gap-1.5 rounded-lg border border-[var(--border-default)] bg-[var(--surface-card)] px-4 py-2.5 text-sm font-semibold text-[var(--text-primary)] hover:bg-[var(--surface-subtle)] focus-ring"
               >
                 {isAr ? 'توليد المزيد' : 'Generate More'}

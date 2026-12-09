@@ -1,8 +1,8 @@
 """Karim's logic: safety check (K1), patient timeline (K2) and review of clinical drafts (S4).
 
 Runs inside the gateway the same way the other repositories do: psycopg2 + get_db_cursor, AppError for
-every error. Needs PostgreSQL with migrations 001-003, 04, 005 and 06 (the timeline skips any table
-that is not there yet, so it keeps working while a migration is still missing).
+every error. Needs PostgreSQL migrated by the gateway's Alembic chain up to 0006_karim_safety_review
+(public and sandbox). The timeline skips any table that is not there yet.
 """
 import uuid
 from contextlib import contextmanager
@@ -90,16 +90,17 @@ def load_rules(cur) -> List[Dict[str, Any]]:
 # K1: safety check
 # --------------------------------------------------------------------------------------
 INSERT_ALERT = (
-    "INSERT INTO alerts (alert_id, source, patient_id, doctor_id, priority, reason_ar, reason_en, status, "
-    "source_type, source_id, rule_id, detected_by) "
-    "VALUES (%s, %s, %s, (SELECT v.doctor_id FROM visits v WHERE v.patient_id = %s "
+    "INSERT INTO alerts (alert_id, source, patient_id, patient_name, doctor_id, priority, reason_ar, reason_en, "
+    "status, source_type, source_id, rule_id, detected_by) "
+    "VALUES (%s, %s, %s, (SELECT p.full_name FROM patients p WHERE p.patient_id = %s), "
+    "(SELECT v.doctor_id FROM visits v WHERE v.patient_id = %s "
     "ORDER BY v.visited_at DESC LIMIT 1), %s, %s, %s, 'open', %s, %s, %s, 'rule') "
     "ON CONFLICT DO NOTHING RETURNING alert_id"
 )
 
 
 def safety_check(source_type: str, source_id: str, patient_id: Optional[str],
-                 answers: Optional[List[Dict[str, Any]]]) -> Dict[str, Any]:
+                 answers: Optional[List[Dict[str, Any]]], actor: str = "system") -> Dict[str, Any]:
     with _db() as cur:
         observation = None
         if source_type == "observation":
@@ -131,11 +132,11 @@ def safety_check(source_type: str, source_id: str, patient_id: Optional[str],
                 raise AppError(404, "PATIENT_NOT_FOUND", "Unknown patient_id")
 
         for rule in match_rules(load_rules(cur), observation, answers):
-            cur.execute(INSERT_ALERT, (new_id("alt"), source_type, patient_id, patient_id, rule["priority"],
+            cur.execute(INSERT_ALERT, (new_id("alt"), source_type, patient_id, patient_id, patient_id, rule["priority"],
                                        rule["name_ar"], rule["name_en"], source_type, source_id, rule["rule_id"]))
             created = cur.fetchone()
             if created is not None:  # a new alert (an existing open one is returned below instead)
-                write_audit(cur, "system", "alert_created", "safety-check", "alert", created["alert_id"], patient_id)
+                write_audit(cur, actor, "alert_created", "safety-flag-detection", "alert", created["alert_id"], patient_id)
 
         cur.execute("SELECT alert_id, priority, reason_ar, reason_en, detected_by, status FROM alerts "
                     "WHERE source_type = %s AND source_id = %s AND status IN ('open', 'acknowledged') "
@@ -195,7 +196,8 @@ EVENT_BLOCKS = [
      "s.approval_status, 'patient_summary', s.summary_id FROM patient_summaries s WHERE s.patient_id = %(pid)s"),
     (["lab_explanation_drafts"],
      "SELECT 'lab_explanation:' || e.explanation_id, 'lab_explanation', e.created_at, 'Lab report explanation', "
-     "NULL::text, e.approval_status, 'lab_explanation', e.explanation_id "
+     "NULL::text, CASE e.review_status WHEN 'pending' THEN 'draft' ELSE e.review_status END, "
+     "'lab_explanation', e.explanation_id "
      "FROM lab_explanation_drafts e WHERE e.patient_id = %(pid)s"),
     (["alerts"],
      "SELECT 'alert:' || al.alert_id, 'alert', al.created_at, 'Alert (' || al.priority || ')', NULL::text, "
@@ -265,11 +267,15 @@ def timeline(patient_id: str, audience: str, types: Optional[List[str]], from_da
 
 
 # --------------------------------------------------------------------------------------
-# S4 for clinical drafts: symptom_report, clinical_note (Beshoy's trigger) and lab_explanation (Marwan's table)
+# S4 for clinical drafts: symptom_report / clinical_note (ai_analysis) and lab_explanation
+# The review is applied here, in one transaction, so it no longer depends on the old
+# 04_beshoy apply_review() trigger (not part of the Alembic chain). If that trigger still exists
+# on an older database it runs on the approvals INSERT and does the same thing first.
 # --------------------------------------------------------------------------------------
 REVIEW_TYPES = {"symptom_report", "clinical_note", "lab_explanation"}
 DECISIONS = {"approve", "edit", "reject"}
 REQUIRE_CITATIONS = True  # a lab explanation must cite what it was written from before a patient can see it
+NOTE_FIELDS = ("complaint", "history", "vitals", "assessment", "plan")
 
 
 def _is_text(v: object) -> bool:
@@ -277,10 +283,10 @@ def _is_text(v: object) -> bool:
 
 
 def clean_review(body: Dict[str, Any], reviewer_id: Optional[str]) -> Dict[str, Any]:
+    """reviewer_id always comes from the verified JWT; any reviewer_id in the body is ignored."""
     errors: List[str] = []
     entity_type, decision = body.get("entity_type"), body.get("decision")
     edited_fields, reason = body.get("edited_fields"), body.get("reason")
-    reviewer = reviewer_id or body.get("reviewer_id")
 
     if not (isinstance(entity_type, str) and entity_type in REVIEW_TYPES):
         errors.append("entity_type must be symptom_report, clinical_note, or lab_explanation")
@@ -288,7 +294,7 @@ def clean_review(body: Dict[str, Any], reviewer_id: Optional[str]) -> Dict[str, 
         errors.append("entity_id is required")
     if not (isinstance(decision, str) and decision in DECISIONS):
         errors.append("decision must be approve, edit, or reject")
-    if not _is_text(reviewer):
+    if not _is_text(reviewer_id):
         errors.append("reviewer_id is required")
 
     if decision == "edit":
@@ -308,37 +314,82 @@ def clean_review(body: Dict[str, Any], reviewer_id: Optional[str]) -> Dict[str, 
 
     if errors:
         raise AppError(400, "INVALID_INPUT", "Missing or invalid input", errors)
-    return {"entity_type": entity_type, "entity_id": body["entity_id"], "decision": decision,
-            "reviewer_id": reviewer, "edited_fields": edited_fields if decision == "edit" else None,
-            "reason": reason if decision == "reject" else None}
+    return {"entity_type": entity_type, "entity_id": body["entity_id"].strip(), "decision": decision,
+            "reviewer_id": reviewer_id, "edited_fields": edited_fields if decision == "edit" else None,
+            "reason": reason.strip() if decision == "reject" else None}
 
 
-def _review_lab_explanation(cur, d: Dict[str, Any], status: str) -> None:
-    cur.execute("SELECT approval_status, citations FROM lab_explanation_drafts WHERE explanation_id = %s FOR UPDATE",
-                (d["entity_id"],))
+def _bad(detail: str) -> AppError:
+    return AppError(400, "INVALID_INPUT", "Missing or invalid input", [detail])
+
+
+def _require_doctor(cur, reviewer_id: str) -> None:
+    cur.execute("SELECT 1 FROM doctors WHERE doctor_id = %s", (reviewer_id,))
+    if cur.fetchone() is None:
+        raise AppError(403, "FORBIDDEN", "Only a doctor can review clinical drafts")
+
+
+def _review_analysis(cur, d: Dict[str, Any], status: str) -> str:
+    cur.execute("SELECT analysis_id, patient_id, visit_id, kind, result, review_status FROM ai_analysis "
+                "WHERE analysis_id = %s AND kind = %s FOR UPDATE", (d["entity_id"], d["entity_type"]))
+    a = cur.fetchone()
+    if a is None:
+        raise AppError(404, "ENTITY_NOT_FOUND", "Entity not found")
+    if a["review_status"] != "pending":
+        raise AppError(409, "ALREADY_REVIEWED", "Already reviewed")
+    _require_doctor(cur, d["reviewer_id"])
+
+    result = dict(a["result"] or {})
+    if status == "approved":
+        if d["edited_fields"]:
+            result.update(d["edited_fields"])  # shallow patch of the draft only, never ids/status
+        if a["kind"] == "clinical_note":
+            if set(result) - set(NOTE_FIELDS) or any(not _is_text(result.get(k)) for k in NOTE_FIELDS):
+                raise _bad(f"a clinical note needs exactly these non-empty fields: {', '.join(NOTE_FIELDS)}")
+            cur.execute("SELECT patient_id, doctor_id FROM visits WHERE visit_id = %s FOR UPDATE", (a["visit_id"],))
+            v = cur.fetchone()
+            if v is None or v["patient_id"] != a["patient_id"]:
+                raise _bad("the clinical note is not linked to a valid visit")
+            if v["doctor_id"] != d["reviewer_id"]:
+                raise AppError(403, "FORBIDDEN", "Only the visit's doctor can approve this clinical note")
+            cur.execute("UPDATE visits SET chief_complaint = %s, clinical_notes = %s WHERE visit_id = %s",
+                        (result["complaint"], Json(result), a["visit_id"]))
+        elif not isinstance(result.get("confirmed_symptoms"), list) or set(result) - {"confirmed_symptoms"}:
+            raise _bad('a symptom report may only contain a "confirmed_symptoms" list')
+
+    _insert_approval(cur, d, status)
+    cur.execute("UPDATE ai_analysis SET result = %s, review_status = %s, reviewed_by = %s, reviewed_at = now(), "
+                "reject_reason = %s WHERE analysis_id = %s",
+                (Json(result), status, d["reviewer_id"], d["reason"] if status == "rejected" else None,
+                 d["entity_id"]))
+    return a["patient_id"]
+
+
+def _review_lab_explanation(cur, d: Dict[str, Any], status: str) -> str:
+    cur.execute("SELECT patient_id, review_status, sources FROM lab_explanation_drafts "
+                "WHERE explanation_id = %s FOR UPDATE", (d["entity_id"],))
     row = cur.fetchone()
     if row is None:
         raise AppError(404, "ENTITY_NOT_FOUND", "Entity not found")
-    if row["approval_status"] != "draft":
+    if row["review_status"] != "pending":
         raise AppError(409, "ALREADY_REVIEWED", "Already reviewed")
-    cur.execute("SELECT 1 FROM doctors WHERE doctor_id = %s", (d["reviewer_id"],))
-    if cur.fetchone() is None:
-        raise AppError(400, "INVALID_INPUT", "Missing or invalid input", ["reviewer_id is not a doctor"])
-    if status == "approved" and REQUIRE_CITATIONS and not row["citations"]:
-        raise AppError(400, "INVALID_INPUT", "Missing or invalid input", ["explanation has no citations"])
-    new_summary = d["edited_fields"]["summary"] if d["edited_fields"] else None
-    cur.execute("UPDATE lab_explanation_drafts SET summary_text = COALESCE(%s, summary_text), "
-                "approval_status = %s, reviewed_by = %s, reviewed_at = now() WHERE explanation_id = %s",
-                (new_summary, status, d["reviewer_id"], d["entity_id"]))
+    _require_doctor(cur, d["reviewer_id"])
+    if status == "approved" and REQUIRE_CITATIONS and not row["sources"]:
+        raise _bad("explanation has no citations")
+    new_text = d["edited_fields"]["summary"].strip() if d["edited_fields"] else None
+    _insert_approval(cur, d, status)
+    cur.execute("UPDATE lab_explanation_drafts SET text = COALESCE(%s, text), review_status = %s, "
+                "reviewed_by = %s, reviewed_at = now(), review_reason = %s WHERE explanation_id = %s",
+                (new_text, status, d["reviewer_id"], d["reason"], d["entity_id"]))
+    return row["patient_id"]
 
 
-def _patient_of(cur, d: Dict[str, Any]) -> Optional[str]:
-    if d["entity_type"] == "lab_explanation":
-        cur.execute("SELECT patient_id FROM lab_explanation_drafts WHERE explanation_id = %s", (d["entity_id"],))
-    else:
-        cur.execute("SELECT patient_id FROM ai_analysis WHERE analysis_id = %s", (d["entity_id"],))
-    row = cur.fetchone()
-    return row["patient_id"] if row else None
+def _insert_approval(cur, d: Dict[str, Any], status: str) -> None:
+    cur.execute(
+        "INSERT INTO approvals (approval_id, entity_type, entity_id, review_status, reviewer_id, "
+        "reason, edited_fields, reviewed_at) VALUES (%s, %s, %s, %s, %s, %s, %s, now())",
+        (new_id("apr"), d["entity_type"], d["entity_id"], status, d["reviewer_id"], d["reason"],
+         Json(d["edited_fields"]) if d["edited_fields"] is not None else None))
 
 
 def review(d: Dict[str, Any]) -> Dict[str, Any]:
@@ -346,26 +397,17 @@ def review(d: Dict[str, Any]) -> Dict[str, Any]:
     try:
         with _db() as cur:
             if d["entity_type"] == "lab_explanation":
-                _review_lab_explanation(cur, d, status)
-
-            # For symptom_report / clinical_note the trigger on this INSERT validates the review and
-            # updates ai_analysis (and the visit, for notes) in the same transaction.
-            cur.execute(
-                "INSERT INTO approvals (approval_id, entity_type, entity_id, review_status, reviewer_id, "
-                "reason, edited_fields, reviewed_at) VALUES (%s, %s, %s, %s, %s, %s, %s, now()) "
-                "RETURNING review_status, reviewer_id, reviewed_at",
-                (new_id("apr"), d["entity_type"], d["entity_id"], status, d["reviewer_id"], d["reason"],
-                 Json(d["edited_fields"]) if d["edited_fields"] is not None else None))
-            row = cur.fetchone()
-            write_audit(cur, d["reviewer_id"], f"review_{d['decision']}", "approvals",
-                        d["entity_type"], d["entity_id"], _patient_of(cur, d))
+                patient_id = _review_lab_explanation(cur, d, status)
+            else:
+                patient_id = _review_analysis(cur, d, status)
+            write_audit(cur, d["reviewer_id"], f"review_{d['decision']}", "human-approval",
+                        d["entity_type"], d["entity_id"], patient_id)
+            cur.execute("SELECT now() AS reviewed_at")
+            reviewed_at = cur.fetchone()["reviewed_at"]
     except psycopg2.errors.IntegrityError as e:
-        message = (e.diag.message_primary or "") if e.diag else ""
-        if message == "Review target not found":
-            raise AppError(404, "ENTITY_NOT_FOUND", "Entity not found")
-        if e.pgcode == "23505":  # already reviewed (trigger) or a second approval row (unique index)
+        if e.pgcode == "23505":  # a second approval row for the same draft (unique index)
             raise AppError(409, "ALREADY_REVIEWED", "Already reviewed")
         raise AppError(400, "INVALID_INPUT", "Missing or invalid input")
 
-    return {"entity_type": d["entity_type"], "entity_id": d["entity_id"], "review_status": row["review_status"],
-            "reviewed_by": row["reviewer_id"], "reviewed_at": iso_egypt(row["reviewed_at"])}
+    return {"entity_type": d["entity_type"], "entity_id": d["entity_id"], "review_status": status,
+            "reviewed_by": d["reviewer_id"], "reviewed_at": iso_egypt(reviewed_at)}

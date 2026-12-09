@@ -1,8 +1,9 @@
 import { describe, it, expect, afterEach } from 'vitest';
-import { render, screen } from '@testing-library/react';
+import { render, screen, waitFor } from '@testing-library/react';
 import { MemoryRouter, Routes, Route, useLocation } from 'react-router-dom';
 import { ProtectedRoute } from './ProtectedRoute';
 import { useAuthStore } from './auth.store';
+import type { UserRole } from './types';
 import LoginPage from '@/features/auth/pages/LoginPage';
 import { featureRegistry } from '@/features/_registry';
 
@@ -10,6 +11,23 @@ import { featureRegistry } from '@/features/_registry';
 function Where() {
   const location = useLocation();
   return <p data-testid="where">{`${location.pathname}${location.search}`}</p>;
+}
+
+function signInAs(role: UserRole) {
+  useAuthStore.setState({
+    user: {
+      user_id: `usr_${role}`,
+      email: `${role}@example.com`,
+      full_name: role,
+      role,
+      patient_id: role === 'patient' ? 'pat_001' : null,
+      doctor_id: role === 'doctor' ? 'doc_003' : null,
+      preferred_language: 'ar',
+    },
+    isAuthenticated: true,
+    isInitialized: true,
+    justSignedOut: false,
+  });
 }
 
 function renderAt(path: string, login: React.ReactElement = <Where />) {
@@ -32,7 +50,7 @@ function renderAt(path: string, login: React.ReactElement = <Where />) {
 }
 
 afterEach(() => {
-  useAuthStore.getState().logout();
+  void useAuthStore.getState().logout();
   useAuthStore.getState().clearSignedOut();
 });
 
@@ -43,17 +61,17 @@ describe('Who may open a page', () => {
   });
 
   it("right after Sign Out the login page doesn't bring the next person back to this page", () => {
-    useAuthStore.getState().quickDemoLogin('patient');
-    useAuthStore.getState().logout();
+    signInAs('patient');
+    void useAuthStore.getState().logout();
     renderAt('/appointments');
     expect(screen.getByTestId('where')).toHaveTextContent(/^\/login$/);
   });
 
-  it('opening the login page ends that, so later links are remembered again', () => {
-    useAuthStore.getState().quickDemoLogin('patient');
-    useAuthStore.getState().logout();
+  it('opening the login page ends that, so later links are remembered again', async () => {
+    signInAs('patient');
+    void useAuthStore.getState().logout();
     renderAt('/login', <LoginPage />);
-    expect(useAuthStore.getState().justSignedOut).toBe(false);
+    await waitFor(() => expect(useAuthStore.getState().justSignedOut).toBe(false));
   });
 
   it("the patient's appointments list is for patients (and the admin's sidebar link), not doctors", () => {
@@ -62,7 +80,7 @@ describe('Who may open a page', () => {
   });
 
   it("a doctor opening the patient's appointments goes to the doctor's dashboard", () => {
-    useAuthStore.getState().quickDemoLogin('doctor');
+    signInAs('doctor');
     renderAt('/appointments');
     expect(screen.getByTestId('where')).toHaveTextContent('/portal/doctor');
   });

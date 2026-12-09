@@ -4,24 +4,28 @@ import { Button } from '@/shared/ui/Button';
 import { VoiceInputButton } from '@/shared/ui/VoiceInputButton';
 import { appendSpokenText } from '@/shared/utils/speech-to-text';
 import { useParseIntent } from '../api/appointments.queries';
-import { useDevStore } from '@/dev/dev-store';
+import { usePreferencesStore } from '@/core/preferences/preferences.store';
 import { getErrorMessage } from '@/core/api/error-messages';
 import { Sparkles, ArrowRight, AlertCircle, Bot } from 'lucide-react';
 import { BookingChat } from './BookingChat';
 import {
   FOLLOW_UPS,
   MAX_REQUEST_CHARS,
+  beforeVisitText,
   chatRequest,
   earliestAnswer,
   isNotUnderstood,
   mentionsNoPreference,
   nextFollowUp,
   saidAnyFor,
+  timeAnswer,
   type ChatAnswer,
   type FollowUp,
 } from '../models/booking-chat';
+import { useBookingDoctors } from '../models/doctor-directory';
 import { clinicToday } from '../models/clinic-dates';
-import type { ParseIntentResponse } from '../models/appointment';
+import { fromVisitOn } from '../models/reschedule';
+import type { Appointment, ParseIntentResponse } from '../models/appointment';
 import { useCurrentPatientId } from '@/core/auth/current-patient';
 
 interface IntentFormProps {
@@ -31,11 +35,15 @@ interface IntentFormProps {
   doctorChosen?: boolean;
   /** "book": step 1 of booking. "reschedule": the same box and conversation, to say when to move a visit to. */
   variant?: 'book' | 'reschedule';
+  /** Rescheduling: the visit being moved. A day before it is refused in the conversation, never confirmed. */
+  visit?: Pick<Appointment, 'start'>;
 }
 
 /** The first message left something out, so step 1 goes on as a conversation (BookingChat). */
 interface OpenChat {
   firstMessage: string;
+  /** What M1 reads of it: '' when its day was before the visit being moved. */
+  firstRequest?: string;
   /** What M1 made of the first message, or null when it found no day and no time. */
   result: ParseIntentResponse | null;
   question: FollowUp;
@@ -49,15 +57,17 @@ export const IntentForm: React.FC<IntentFormProps> = ({
   initialText = '',
   doctorChosen = false,
   variant = 'book',
+  visit,
 }) => {
   const [text, setText] = useState(initialText);
   const [errorText, setErrorText] = useState<string | null>(null);
   const [chat, setChat] = useState<OpenChat | null>(null);
-  const { language } = useDevStore();
+  const { language } = usePreferencesStore();
   const patientId = useCurrentPatientId();
   const isAr = language === 'ar';
   const moving = variant === 'reschedule';
   const parseMutation = useParseIntent();
+  useBookingDoctors();
 
   const quickPresets = moving
     ? isAr
@@ -116,6 +126,26 @@ export const IntentForm: React.FC<IntentFormProps> = ({
         opening = FOLLOW_UPS.when.noPreference[language];
       }
 
+      if (result && visit) {
+        const later = fromVisitOn(result, visit);
+        if (later === 'before') {
+          // Its day is before the visit being moved: say so and ask for another day. M1 won't read the message
+          // again, or it might keep that day; the time it asked for is kept as an answer.
+          const time = timeAnswer(result, language);
+          setChat({
+            firstMessage: request,
+            firstRequest: '',
+            result: null,
+            question: 'day',
+            settled,
+            answers: time ? [time] : [],
+            opening: beforeVisitText(result, visit.start, language),
+          });
+          return;
+        }
+        result = later;
+      }
+
       // A missing day, time or doctor is asked for before step 2; a complete request goes straight on.
       const question = nextFollowUp(result, settled);
       if (question) setChat({ firstMessage: request, result, question, settled, answers, opening });
@@ -154,6 +184,7 @@ export const IntentForm: React.FC<IntentFormProps> = ({
         {header}
         <BookingChat
           {...chat}
+          visit={visit}
           language={language}
           onDone={onSuccess}
           onEdit={(requestText) => {

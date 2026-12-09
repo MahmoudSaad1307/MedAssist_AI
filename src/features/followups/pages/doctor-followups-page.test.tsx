@@ -1,9 +1,9 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
-import { render, screen, fireEvent, waitFor, within } from '@testing-library/react';
+import { cleanup, render, screen, fireEvent, waitFor, within } from '@testing-library/react';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { MemoryRouter } from 'react-router-dom';
 import i18n from '@/core/i18n/i18n';
-import { useDevStore } from '@/dev/dev-store';
+import { usePreferencesStore } from '@/core/preferences/preferences.store';
 import { useAuthStore, type AuthUser } from '@/core/auth/auth.store';
 import { ToastContext } from '@/shared/ui/use-toast';
 import DoctorFollowupsPage from './DoctorFollowupsPage';
@@ -60,7 +60,7 @@ function renderPage() {
 
 beforeEach(async () => {
   await i18n.changeLanguage('en');
-  useDevStore.getState().setLanguage('en');
+  usePreferencesStore.getState().setLanguage('en');
   useAuthStore.setState({ user: DOCTOR });
   vi.stubGlobal(
     'ResizeObserver',
@@ -90,6 +90,7 @@ beforeEach(async () => {
   );
 });
 afterEach(() => {
+  cleanup();
   vi.restoreAllMocks();
   vi.unstubAllGlobals();
   useAuthStore.setState({ user: null });
@@ -153,7 +154,7 @@ describe('Doctor follow-ups page', () => {
 
   it('Arabic: the page speaks Arabic, and an English summary keeps reading left to right', async () => {
     await i18n.changeLanguage('ar');
-    useDevStore.getState().setLanguage('ar');
+    usePreferencesStore.getState().setLanguage('ar');
     vi.spyOn(followupsApi, 'listDoctorFollowups').mockResolvedValue({ items: [FLAGGED, NO_SUMMARY], total: 2 });
     renderPage();
 

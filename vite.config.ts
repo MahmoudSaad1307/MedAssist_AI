@@ -7,9 +7,21 @@ import path from 'node:path';
 export default defineConfig(({ mode }) => {
   // Optional: set API_PROXY_TARGET in .env.local (and VITE_API_BASE_URL=/) to have this dev server pass every
   // /api request on to the backend, so the browser only ever talks to this one address. Unset, nothing changes.
-  const { API_PROXY_TARGET } = loadEnv(mode, process.cwd(), '');
+  const loaded = loadEnv(mode, process.cwd(), '');
+  const API_PROXY_TARGET = loaded.API_PROXY_TARGET;
+  const rawApiBase = (loaded.VITE_API_BASE_URL || '').trim();
+  const prodApiBase =
+    !rawApiBase || /^https?:\/\/(localhost|127\.0\.0\.1)(:\d+)?/i.test(rawApiBase)
+      ? ''
+      : rawApiBase;
 
   return {
+    define: {
+      __MOCKS_ENABLED__: JSON.stringify(mode !== 'production'),
+      ...(mode === 'production'
+        ? { 'import.meta.env.VITE_API_BASE_URL': JSON.stringify(prodApiBase) }
+        : {}),
+    },
     plugins: [
       react(),
       tailwindcss(),

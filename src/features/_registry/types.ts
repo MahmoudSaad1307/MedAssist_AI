@@ -1,6 +1,6 @@
 import type { ComponentType } from 'react';
 import type { LucideIcon } from 'lucide-react';
-import type { UserRole } from '@/core/auth/auth-stub';
+import type { UserRole } from '@/core/auth/types';
 
 export type FeatureStatus = 'mock' | 'live';
 export type FeatureSection = 'care' | 'knowledge' | 'coming-soon';

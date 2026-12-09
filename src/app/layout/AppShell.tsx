@@ -5,7 +5,6 @@ import { Sidebar } from './Sidebar';
 import { MobileDrawer } from './MobileDrawer';
 import { SkipToContent } from './SkipToContent';
 import { Breadcrumbs } from '@/shared/ui/Breadcrumbs';
-import { DevPanel } from '@/dev/DevPanel';
 import { RouteProgressBar } from '@/shared/ui/RouteProgressBar';
 import { PageTransition } from '@/shared/ui/PageTransition';
 import { featureRegistry } from '@/features/_registry';
@@ -73,9 +72,6 @@ export const AppShell: React.FC = () => {
           </PageTransition>
         </main>
       </div>
-
-      {/* Floating Developer Sandbox Panel (only when explicitly enabled) */}
-      {import.meta.env.DEV && import.meta.env.VITE_ENABLE_DEV_SANDBOX === 'true' && <DevPanel />}
     </div>
   );
 };

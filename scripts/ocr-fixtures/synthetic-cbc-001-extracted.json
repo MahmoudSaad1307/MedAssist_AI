@@ -1,0 +1,47 @@
+{
+  "report_id": "synthetic_cbc_001",
+  "tests": [
+    {
+      "test_name": "Hemoglobin",
+      "canonical_test_key": "hemoglobin",
+      "value_text": "13.6",
+      "value_number": 13.6,
+      "unit": "g/L",
+      "reference_range": {
+        "low": 12,
+        "high": 16,
+        "text": "12.0 - 16.0 g/dL"
+      },
+      "source_page": 1,
+      "source_excerpt": "Synthetic OCR: Hemoglobin 13.6 g/L"
+    },
+    {
+      "test_name": "Platelets",
+      "canonical_test_key": "platelets",
+      "value_text": "248",
+      "value_number": 248,
+      "unit": "10^9/L",
+      "reference_range": {
+        "low": 150,
+        "high": 400,
+        "text": "150 - 400 10^9/L"
+      },
+      "source_page": 1,
+      "source_excerpt": "Synthetic OCR: Platelets 248"
+    },
+    {
+      "test_name": "Urine nitrite",
+      "canonical_test_key": "urine_nitrite",
+      "value_text": "Negative",
+      "value_number": null,
+      "unit": null,
+      "reference_range": {
+        "low": null,
+        "high": null,
+        "text": "Negative"
+      },
+      "source_page": 2,
+      "source_excerpt": "Synthetic OCR: Nitrite Negative"
+    }
+  ]
+}

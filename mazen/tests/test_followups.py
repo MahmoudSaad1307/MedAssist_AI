@@ -13,7 +13,7 @@ from app.follow_up_automation import (
     retry_missing_summaries,
 )
 from app.timeutil import now
-from gateway_stub import main as stub
+from tests import _gateway_test_stub as stub
 from tests.helpers import (
     answer_checkin,
     book,
@@ -475,3 +475,18 @@ def test_an_expired_checkins_reminder_closes_as_dismissed(client):
     create_followups()  # the job that expires old check-ins
     [closed] = followup_reminders(client)
     assert closed["status"] == "dismissed"
+
+
+def test_doctor_list_catches_up_overdue_visits_and_expired_checkins(client):
+    overdue = book(client, patient_id="pat_001", slot=free_slot(client, doctor_id="doc_003", index=0))
+    db.execute(
+        "UPDATE doctor_slots SET start_at = now() - interval '90 minutes', end_at = now() - interval '60 minutes' WHERE slot_id = %s",
+        [overdue["slot_id"]],
+    )
+
+    [pending] = doctor_list(client, doctor_id="doc_003", status="pending")
+    assert pending["patient_id"] == "pat_001"
+
+    db.execute("UPDATE followups SET expires_at = now() - interval '1 minute' WHERE followup_id = %s", [pending["followup_id"]])
+    [expired] = doctor_list(client, doctor_id="doc_003", status="expired")
+    assert expired["followup_id"] == pending["followup_id"]

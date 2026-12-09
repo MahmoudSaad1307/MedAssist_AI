@@ -1,6 +1,6 @@
 import React, { useState } from 'react';
 import { useDocuments } from '../api/knowledge.queries';
-import { useDevStore } from '@/dev/dev-store';
+import { usePreferencesStore } from '@/core/preferences/preferences.store';
 import { QueryBoundary } from '@/shared/ui/QueryBoundary';
 import { DocumentMetadataForm } from '../components/DocumentMetadataForm';
 import { DocumentRow } from '../components/DocumentRow';
@@ -27,7 +27,7 @@ const STATUS_LABELS_AR: Record<DocumentPipelineStatus | 'all', string> = {
 };
 
 const DocumentsAdminPage: React.FC = () => {
-  const { language } = useDevStore();
+  const { language } = usePreferencesStore();
   const isAr = language === 'ar';
 
   const [showUploadForm, setShowUploadForm] = useState(false);
@@ -159,6 +159,14 @@ const DocumentsAdminPage: React.FC = () => {
             );
           }
 
+          const hasInProgress = data.items.some(
+            (doc) =>
+              doc.status === 'uploaded' ||
+              doc.status === 'extracting' ||
+              doc.status === 'chunking' ||
+              doc.status === 'embedding'
+          );
+
           return (
             <div className="space-y-4">
               <div className="flex items-center justify-between text-xs text-[var(--text-muted)] px-2">
@@ -167,10 +175,12 @@ const DocumentsAdminPage: React.FC = () => {
                     ? `عرض ${data.items.length} مستند`
                     : `Showing ${data.items.length} document${data.items.length !== 1 ? 's' : ''}`}
                 </span>
-                <span className="flex items-center gap-1.5 font-medium text-teal-700 dark:text-teal-400">
-                  <span className="h-2 w-2 rounded-full bg-teal-500 animate-pulse" />
-                  <span>{isAr ? 'تحديث الحالة التلقائي نشط' : 'Pipeline auto-polling active'}</span>
-                </span>
+                {hasInProgress && (
+                  <span className="flex items-center gap-1.5 font-medium text-teal-700 dark:text-teal-400">
+                    <span className="h-2 w-2 rounded-full bg-teal-500 animate-pulse" />
+                    <span>{isAr ? 'تحديث الحالة التلقائي نشط' : 'Pipeline auto-polling active'}</span>
+                  </span>
+                )}
               </div>
 
               <div className="space-y-4">

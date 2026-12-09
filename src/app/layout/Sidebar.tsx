@@ -21,7 +21,6 @@ import {
   Sliders,
 } from 'lucide-react';
 import { useAuthStore, getPortalHomePath } from '@/core/auth/auth.store';
-import { useDevStore } from '@/dev/dev-store';
 
 interface SidebarProps {
   onItemClick?: () => void;
@@ -37,10 +36,9 @@ interface NavItem {
 export const Sidebar: React.FC<SidebarProps> = ({ onItemClick }) => {
   const { t, i18n } = useTranslation('common');
   const { user } = useAuthStore();
-  const { role: devRole } = useDevStore();
-  const role = user?.role ?? devRole ?? 'patient';
+  const role = user?.role ?? 'patient';
   const isAr = i18n.language === 'ar';
-  const patientId = user?.patient_id || 'pat_001';
+  const patientId = user?.patient_id ?? '';
 
   const patientNav: NavItem[] = [
     { to: '/portal/patient', label: isAr ? 'لوحة المريض' : 'Patient Dashboard', icon: LayoutDashboard, end: true },
@@ -48,7 +46,9 @@ export const Sidebar: React.FC<SidebarProps> = ({ onItemClick }) => {
     { to: '/appointments/book', label: t('nav.bookAppointment'), icon: Calendar },
     { to: '/appointments', label: t('nav.appointments'), icon: Clock, end: true },
     { to: '/symptoms/report', label: t('nav.symptoms'), icon: Activity },
-    { to: `/patients/${patientId}`, label: isAr ? 'ملفي الطبي والاستماع' : 'My Record & Audio', icon: FileText },
+    ...(patientId
+      ? [{ to: `/patients/${patientId}`, label: isAr ? 'ملفي الطبي والاستماع' : 'My Record & Audio', icon: FileText }]
+      : []),
     { to: '/my-labs', label: t('nav.myLabs'), icon: FileCheck2 },
     { to: '/timeline', label: t('nav.timeline'), icon: ClipboardList },
     { to: '/reminders', label: t('nav.reminders'), icon: Bell },

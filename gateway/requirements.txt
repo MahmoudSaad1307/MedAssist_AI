@@ -1,10 +1,33 @@
 fastapi>=0.115.0
 uvicorn>=0.30.0
 pydantic>=2.8.0
+pydantic-settings>=2.7.0
+PyJWT>=2.10.0
+argon2-cffi>=23.1.0
+slowapi>=0.1.9
+pyotp>=2.9.0
 httpx>=0.27.0
 psycopg2-binary>=2.9.9
+psycopg[binary]>=3.2.0
+procrastinate>=3.0.0
+alembic>=1.14.0
+SQLAlchemy>=2.0.0
 python-dotenv>=1.0.1
+structlog>=24.4.0
+sentry-sdk>=2.0.0
 jsonschema>=4.23.0
 python-multipart>=0.0.9
 
+# Lab pipeline (Marwan): PDF text + optional OCR. OCR also needs the tesseract and poppler system
+# packages (installed in the Dockerfile); without them scanned files fail with a safe message.
+pdfplumber>=0.11.0
+pytesseract>=0.3.10
+pdf2image>=1.17.0
+Pillow>=10.0.0
+
 edge-tts>=7.0.0
+
+# Medical Knowledge / RAG document extraction & timezone support
+pypdf>=5.0.0,<8.0.0
+python-docx>=1.1.0,<2.0.0
+tzdata>=2024.1
