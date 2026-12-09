@@ -265,3 +265,9 @@ async def n8_education_get(content_id: str, audience: str = "patient"):
 @app.post("/api/education/generate")
 async def n9_education_generate(request: Request):
     return await forward_to_n8n("education-generate", await request.json())
+
+
+# Karim: safety check (K1), timeline (K2), review of clinical drafts (S4)
+from routes import karim as karim_routes  # noqa: E402
+
+app.include_router(karim_routes.router)
