@@ -1,10 +1,9 @@
 import { test, expect } from '@playwright/test';
 import type { Page } from '@playwright/test';
+import { signInAs } from './helpers/auth';
 
 async function setLanguage(page: Page, language: 'en' | 'ar') {
-  await page.addInitScript((selectedLanguage) => {
-    localStorage.setItem('medassist_dev_settings_v1', JSON.stringify({ role: 'doctor', language: selectedLanguage }));
-  }, language);
+  await signInAs(page, 'doctor', language);
 }
 
 test.describe('Marwan medical documents', () => {
@@ -41,13 +40,11 @@ test.describe('Marwan medical documents', () => {
     });
   }
 
-  test('patient role is redirected from a direct doctor route to a localised access-denied state', async ({ page }) => {
-    await page.addInitScript(() => {
-      localStorage.setItem('medassist_dev_settings_v1', JSON.stringify({ role: 'patient', language: 'ar' }));
-    });
+  test('patient role is redirected from a direct doctor route to the patient portal', async ({ page }) => {
+    await signInAs(page, 'patient', 'ar');
     await page.goto('/medical-records/lab-review?documentId=mdoc_demo_001');
-    await expect(page).toHaveURL(/\/$/);
-    await expect(page.getByRole('alert')).toHaveText('هذه الصفحة متاحة للأطباء ومسؤولي النظام فقط.');
+    await expect(page).toHaveURL(/\/portal\/patient$/);
+    await expect(page.getByRole('button', { name: 'التحقق من النتيجة' })).toHaveCount(0);
   });
 
 });

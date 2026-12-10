@@ -1,5 +1,6 @@
 import { test, expect, type Page } from '@playwright/test';
 import AxeBuilder from '@axe-core/playwright';
+import { signInAs } from './helpers/auth';
 
 /**
  * Opens a page and waits until it has settled: the data has loaded and every fade-in has finished. Content fades in
@@ -79,23 +80,7 @@ test.describe('Medical Records accessibility — EN/AR, light/dark', () => {
     for (const theme of ['light', 'dark'] as const) {
       for (const route of routes) {
         test(`${route.path} passes axe in ${language}/${theme}`, async ({ page }) => {
-          await page.addInitScript(({ selectedLanguage, selectedTheme }) => {
-            localStorage.setItem('medassist_dev_settings_v1', JSON.stringify({
-              role: 'doctor',
-              language: selectedLanguage,
-              theme: selectedTheme,
-            }));
-            localStorage.setItem('medassist_auth_user', JSON.stringify({
-              user_id: 'usr_doc_003',
-              email: 'dr.tarek@clinic.medassist.local',
-              full_name: 'Dr Tarek Test',
-              role: 'doctor',
-              patient_id: null,
-              doctor_id: 'doc_003',
-              preferred_language: selectedLanguage,
-            }));
-            localStorage.setItem('medassist_auth_token', 'mock_jwt_doctor_e2e');
-          }, { selectedLanguage: language, selectedTheme: theme });
+          await signInAs(page, 'doctor', language, theme);
           await page.goto(route.path);
           await expect(page.getByRole('heading', { name: language === 'en' ? route.en : route.ar }).first()).toBeVisible();
 

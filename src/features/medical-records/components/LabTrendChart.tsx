@@ -43,7 +43,9 @@ export const LabTrendChart: React.FC<LabTrendChartProps> = ({ observations, seri
   return <div className="space-y-3">
     <p className="text-sm text-[var(--text-secondary)]">{t('chart.textAlternative', { seriesName, details: textAlternative })}</p>
     {ordered.length === 1 ? <p className="text-sm text-[var(--text-secondary)]">{t('chart.singlePoint')}</p> : null}
-    <div className="overflow-x-auto">
+    {/* A scrollable chart must be reachable by keyboard (axe: scrollable-region-focusable). */}
+    {/* eslint-disable-next-line jsx-a11y/no-noninteractive-tabindex */}
+    <div className="overflow-x-auto focus-visible:outline focus-visible:outline-2 focus-visible:outline-teal-600" tabIndex={0} role="group" aria-label={t('chart.seriesLegend', { seriesName })}>
       {/* Keep the numeric time axis LTR in Arabic; surrounding labels and the data table follow document RTL. */}
       <svg style={{ direction: "ltr" }} viewBox={`0 0 ${width} ${height}`} role="img" aria-label={t('chart.visualLabel', { seriesName })} className="w-full min-w-[420px]">
         <line x1={left} y1={top} x2={left} y2={height - bottom} stroke="currentColor" opacity=".25" />

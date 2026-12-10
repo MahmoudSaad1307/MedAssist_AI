@@ -35,6 +35,8 @@ const OriginalImagePreview: React.FC<{ documentId: string; testName: string }> =
   }
   if (query.data && !file) return <p role="status" className="text-sm">{t('source.previewUnavailable')}</p>;
   if (!url) return null;
+  // The scrollable preview must be reachable by keyboard.
+  // eslint-disable-next-line jsx-a11y/no-noninteractive-tabindex
   return <div tabIndex={0} role="group" aria-label={t('source.previewRegion', { testName })} className="max-h-96 overflow-auto rounded-lg border border-[var(--border-default)] focus-ring">
     <img src={url} alt={t('source.imageAlt', { testName })} onError={() => setBroken(true)} className="h-auto w-full" />
   </div>;

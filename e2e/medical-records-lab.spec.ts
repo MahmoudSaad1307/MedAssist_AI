@@ -1,10 +1,9 @@
 import { test, expect } from '@playwright/test';
 import type { Page } from '@playwright/test';
+import { signInAs } from './helpers/auth';
 
 async function setLanguage(page: Page, language: 'en' | 'ar') {
-  await page.addInitScript((selectedLanguage) => {
-    localStorage.setItem('medassist_dev_settings_v1', JSON.stringify({ role: 'doctor', language: selectedLanguage }));
-  }, language);
+  await signInAs(page, 'doctor', language);
 }
 
 test.describe('Marwan lab review and explainer', () => {

@@ -37,12 +37,12 @@ const PatientLabsPage: React.FC = () => {
         </div>
         <div className="flex gap-2" role="group" aria-label={isAr ? 'طريقة العرض' : 'View mode'}>
           <button type="button" aria-pressed={viewMode === 'visual'} onClick={() => setViewMode('visual')}
-            className={`inline-flex items-center gap-1.5 rounded-xl px-3 py-2 text-xs font-bold ${viewMode === 'visual' ? 'bg-teal-600 text-white' : 'border border-[var(--border-default)]'}`}>
+            className={`inline-flex items-center gap-1.5 rounded-xl px-3 py-2 text-xs font-bold ${viewMode === 'visual' ? 'bg-teal-700 text-white' : 'border border-[var(--border-default)]'}`}>
             <BarChart3 className="h-3.5 w-3.5" aria-hidden="true" />
             <span>{isAr ? 'عرض بصري' : 'Visual'}</span>
           </button>
           <button type="button" aria-pressed={viewMode === 'table'} onClick={() => setViewMode('table')}
-            className={`inline-flex items-center gap-1.5 rounded-xl px-3 py-2 text-xs font-bold ${viewMode === 'table' ? 'bg-teal-600 text-white' : 'border border-[var(--border-default)]'}`}>
+            className={`inline-flex items-center gap-1.5 rounded-xl px-3 py-2 text-xs font-bold ${viewMode === 'table' ? 'bg-teal-700 text-white' : 'border border-[var(--border-default)]'}`}>
             <Table className="h-3.5 w-3.5" aria-hidden="true" />
             <span>{isAr ? 'جدول نصي' : 'Data table'}</span>
           </button>
