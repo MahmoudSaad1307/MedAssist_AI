@@ -1,83 +1,52 @@
-# Marwan's Contribution — Files & Lab Results
+# Marwan's Contribution: Files & Lab Results
 
-**Current branch:** `marwan-task3-eslint-fixes`
+Updated 2026-12-08 (Stage G). Synthetic data only.
 
-## Feature scope and current state
+## Scope
 
-The repository contains the Stage 1–5 mock-first implementation for `src/features/medical-records/`:
+Core features: file processing and organization (5) and lab report reading (6). Multimedia feature: the visual lab report explainer.
 
-1. **Documents:** bilingual list/filter, upload validation with simulated progress/cancel, processing status, document detail, retry, and safe original-file placeholder.
-2. **Lab review:** per-document extraction review, side-by-side source excerpt and extracted values, confidence/uncertainty acknowledgement, correction, verification, flag reason, stale-version conflict handling, and live status announcements.
-3. **Validated observations/trends:** only verified, eligible numeric results with a report date are selected; patient, canonical test and unit consistency is required before charting. Every chart includes a text alternative and data table.
-4. **Explanation drafts:** generated only from validated observations and mock source citations; pending/rejected explanations are not patient-visible; doctor approval is represented in the stateful mock.
+The work started as a mock-first frontend. n8n was then replaced by the Python gateway, so the processing, review, trend and explanation logic now lives in `gateway/` with a React frontend on top. The old n8n lab workflows are superseded.
 
-All data remains synthetic and mock-only. No real OCR/Tesseract, Ollama, PostgreSQL, file transport, n8n workflow, or gateway endpoint is connected. The HTTP adapter deliberately returns a safe unavailable error until Mahmoud approves C1–C12 and assigns the contract IDs/paths. The service dispatches through `executeApiCall` with an unregistered empty key so the mock path still honors Dev Panel latency and forced errors. The mock module is dynamically imported only on that path.
+## Done (code written and tested; live run still to do)
 
-## Safety invariants represented in code/tests
+- **Pipeline (F1 to F4, F8):** upload, text extraction and OCR, rule parser with LLM fallback, automatic classification as a suggestion, status and retry.
+- **Review (F5):** verify, correct, flag, with version check, uncertainty acknowledgement, plausibility check, reviewer from the token only.
+- **Trends and validated observations (F7, F9):** verified values only, mixed units refused.
+- **Explanations (F6):** draft from verified values and retrieved passages only, doctor approve, edit or reject, patient sees approved text only. Retrieval is off by default.
+- **Original beside the extraction:** authenticated file viewer with the source excerpt kept visible.
+- **Frontend:** documents, detail, review and explainer pages in English and Arabic, with text alternatives and data tables for charts.
+- **Access rules:** signed-in user required, patients limited to their own records, storage details hidden.
+- **Stage G fixes:** F2 now returns `{items, total}`, F3 returns `DOCUMENT_NOT_FOUND`, uploads are size-checked before being loaded, and the direct upload PUT only accepts the path issued to that user. The Sodium and TSH parser layouts are fixed.
 
-- Editing a verified draft changes its visible state to corrected and requires a separate verification.
-- Uncertain, low-confidence, missing-confidence or unparseable extractions require explicit acknowledgement.
-- Flagging clears the verified value; flagged/corrected/pending results are excluded from validated observations.
-- Original extracted fields, source excerpt and source page remain unchanged by review.
-- Trend selectors require a verified numeric value, canonical test key, unit and `report_date`; missing report dates are excluded.
-- Mixed patient/test/unit observations are not charted as one series.
-- Only approved explanations are patient-visible.
-- Feature-generated errors and user-facing failure messages are generic and do not include health values.
+## Not done or not verified
 
-## Proposed report-date change
+- Live end-to-end run on Postgres, Render and a scanned image (Stage A).
+- Accuracy: 8 of 9 synthetic rows correct, 0 wrong-and-confident. Sodium and TSH are fixed. The remaining miss is `7,500`, flagged on purpose as ambiguous. PNG cases not run (no OCR locally).
+- Patient audio of explanations (waits for Mahmoud's TTS).
+- Real retrieval (waits for Nourhan).
+- Accessibility: Playwright axe specs exist, last run before the merge with `main`. NVDA/VoiceOver, 200% zoom and real Arabic layout are manual and not done.
+- Nothing is approved by Mahmoud, Karim or Nourhan yet.
 
-`LabExtraction.report_date` (`YYYY-MM-DD | null`) is now included in the mock model and Zod schema. It represents the collection/report date printed on the report, not upload or review time. This is a **proposed contract change**, not an approved backend field; no endpoint or live integration uses it.
+## Dependencies on teammates
 
-## Main modules
+- **Mahmoud:** approve F1 to F9 and the new error codes; shared TTS endpoint; private `MEDASSIST_WEBHOOK_KEY` and `MEDASSIST_JWT_SECRET` on Render; Vercel proxy key; upload timeouts; whether admins may verify.
+- **Karim:** confirm the lab-explanation approval design (own table plus an `approvals` row with `entity_type=lab_explanation`), `edit` = approve, audit action names.
+- **Nourhan:** retrieval service, source object shape, Arabic and English passages for common lab tests.
 
-```text
-src/features/medical-records/
-├── models/       # snake_case types, strict Zod schemas, pure lab logic and tests
-├── mocks/        # synthetic seed documents and extractions
-├── api/          # interface, stateful mock, unavailable HTTP adapter, service, queries
-├── components/   # upload, document table/timeline, review, source, chart and draft UI
-└── pages/        # documents, document detail, lab review and explainer
+## Where to read more
 
-docs/marwan/
-├── PROPOSED_CONTRACT.md        # C1–C12; proposed only
-├── SHARED_CHANGES_REQUEST.md   # owner decisions and outstanding shared requests
-├── SHARED_CHANGES_APPLIED.md   # exact shared edits requiring teammate sign-off
-├── TASK3_MANUAL_CHECKS.md      # real browser/AT checks; all remain unchecked
-└── ACCURACY_REPORT.md          # generated synthetic fixture comparison
+- `docs/archive/marwan/PROPOSED_CONTRACT.md`: endpoints F1 to F9, codes, owner decisions.
+- `docs/archive/marwan/HANDOFF_NEXT_CHAT.md` and `IMPLEMENTATION_PLAN_NEXT.md`: status and remaining stages.
+- `docs/ACCURACY_REPORT.md`: generated by a script you can re-run.
+- `src/features/medical-records/INTEGRATION.md`: safety rules and module map.
 
-scripts/
-├── accuracy-report.ts
-├── accuracy-report-logic.ts
-├── generate-synthetic-reports.ts
-└── ocr-fixtures/               # 3 HTML reports + extracted/ground-truth JSON pairs
+## Validation
+
+Last full green run (after Stage G, 2026-12-08): pytest, `tsc` and vitest all passed, and the accuracy script was re-run.
+
+```powershell
+py -m pytest gateway/tests -q
+npx tsc -b
+npx vitest run
 ```
-
-## Team dependencies / blocked integration
-
-- **Mahmoud:** upload transport/progress and original-file access; approval of proposed contract and endpoint IDs/paths; gateway authentication/authorization; public `VITE_API_KEY` decision; audit ownership; async timeout/polling rules.
-- **Karim:** lab-explanation approval entity type and readback; server-side patient visibility; edit semantics; reviewer identity and audit events.
-- **Nourhan:** retrieval handoff, source shape/language availability, relevance cutoff and no-source policy.
-- **Person 1:** documents/observations persistence and patient context.
-
-The feature route guard is UX-only. Gateway/backend authorization remains mandatory. `VITE_API_KEY` is bundled into the browser and is not a secret or an authorization boundary.
-
-## Shared-file changes
-
-Limited changes were made to `Sidebar.tsx`, `HomePage.tsx`, `router.tsx`, the EN/AR common locale resources, `env.ts`, `src/styles/tokens.css`, `src/test/setup.ts`, `e2e/a11y.spec.ts`, `package.json`, and `.gitignore`. The exact changes and reasons are in `docs/marwan/SHARED_CHANGES_APPLIED.md`; teammate sign-off is still required. No endpoint registry, Dev Panel, mock runner, error catalog, shared Dropzone, education feature, or `api-contract.md` endpoint definition was changed for this task.
-
-## Validation record
-
-Last updated 2026-11-21. Current results are also in `docs/marwan/VERIFICATION_STATUS.md`.
-
-| Command/check | Result |
-|---|---|
-| `npx tsc -b` (TypeScript 5.7.3) | **Passed** |
-| `npx eslint .` | **Passed** |
-| `npx vitest run` | **Passed:** 22 files, 111 tests (run on the owner's Windows machine) |
-| `npx playwright test` | **Passed:** 31 tests, including axe with colour contrast for the 4 medical-records routes in EN/AR x light/dark |
-| `npx vite build` | **Run once before merging** (not re-run after the final fixes) |
-| `node --experimental-strip-types scripts/generate-synthetic-reports.ts` | Generates 3 synthetic report fixtures with ground-truth JSON |
-| `npm run report:accuracy` | Generates `docs/marwan/ACCURACY_REPORT.md` (the CBC fixture deliberately contains a wrong value/unit and a missing test) |
-
-Real screen reader, zoom/reflow, visual RTL and mobile checks are still manual: see `docs/marwan/TASK3_MANUAL_CHECKS.md`.
-Everything runs on the mock API; no endpoint is registered or live.

@@ -132,7 +132,8 @@ async def f1_upload_document(
         )
     category = gateway_category
 
-    data = await file.read()
+    # Read at most one byte over the limit, so an oversized file is refused without being loaded into memory.
+    data = await file.read(MAX_UPLOAD_BYTES + 1)
     if not data:
         raise AppError(400, "INVALID_INPUT", "Uploaded file is empty")
     if len(data) > MAX_UPLOAD_BYTES:
@@ -338,7 +339,8 @@ async def f2_list_documents(
             for r in rows:
                 if r.get("uploaded_at") and hasattr(r["uploaded_at"], "isoformat"):
                     r["uploaded_at"] = r["uploaded_at"].isoformat()
-            return {"documents": [_public_document(r) for r in rows]}
+            public_rows = [_public_document(r) for r in rows]
+            return {"items": public_rows, "total": len(public_rows)}
 
     items = list(_DOC_MEM_STORE.values())
     if patient_id:
@@ -348,7 +350,8 @@ async def f2_list_documents(
     if status:
         items = [d for d in items if d["status"] == status]
     items.sort(key=lambda d: d["uploaded_at"], reverse=True)
-    return {"documents": [_public_document(d) for d in items]}
+    public_items = [_public_document(d) for d in items]
+    return {"items": public_items, "total": len(public_items)}
 
 
 @router.get("/documents/{document_id}")
@@ -360,7 +363,7 @@ async def f3_get_document(document_id: str, request: Request):
             cur.execute("SELECT * FROM medical_documents WHERE document_id = %s", (document_id,))
             row = cur.fetchone()
             if not row or _is_foreign_patient(claims, row["patient_id"]):
-                raise AppError(404, "NOT_FOUND", f"Document '{document_id}' not found")
+                raise AppError(404, "DOCUMENT_NOT_FOUND", f"Document '{document_id}' not found")
             doc = dict(row)
             if doc.get("uploaded_at") and hasattr(doc["uploaded_at"], "isoformat"):
                 doc["uploaded_at"] = doc["uploaded_at"].isoformat()
@@ -368,7 +371,7 @@ async def f3_get_document(document_id: str, request: Request):
 
     doc = _DOC_MEM_STORE.get(document_id)
     if not doc or _is_foreign_patient(claims, doc["patient_id"]):
-        raise AppError(404, "NOT_FOUND", f"Document '{document_id}' not found")
+        raise AppError(404, "DOCUMENT_NOT_FOUND", f"Document '{document_id}' not found")
     return _public_document(doc)
 
 

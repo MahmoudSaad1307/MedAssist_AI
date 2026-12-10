@@ -31,7 +31,7 @@ import type {
  *
  * Differences handled here:
  *  - The gateway uses hyphenated values ("clinical-history", "needs-review").
- *  - The gateway list is `{ documents: [...] }` with no paging; paging happens here.
+ *  - The gateway list is `{ items, total }` with no paging; paging happens here.
  *  - The gateway record includes storage fields (object_path, storage_url, file_url).
  *    They are NEVER passed to the UI: the storage bucket is public, so the original file
  *    must be opened through the authenticated /api/files/{document_id} route instead.
@@ -166,11 +166,11 @@ export function mapGatewayExplanationDecision(body: unknown): ExplanationDecisio
   return parsed.data;
 }
 
-/** Maps the gateway list (`{ documents }`) to `{ items, total }`, newest first, with client-side paging. */
+/** Maps the gateway list (`{ items, total }`) to a page, newest first, with client-side paging. */
 export function mapGatewayDocumentList(body: unknown, filters: DocumentFilters): DocumentListResponse {
   const documents =
-    typeof body === 'object' && body !== null && Array.isArray((body as { documents?: unknown }).documents)
-      ? (body as { documents: unknown[] }).documents
+    typeof body === 'object' && body !== null && Array.isArray((body as { items?: unknown }).items)
+      ? (body as { items: unknown[] }).items
       : null;
   if (!documents) {
     throw new ApiError(502, 'INTERNAL_ERROR', 'The server returned an unexpected document list.');

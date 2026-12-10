@@ -2,7 +2,7 @@
 
 Engineering measurement on a small generated set. Not a clinical quality assessment.
 
-- Correct rows: 6 of 9
+- Correct rows: 8 of 9
 - Wrong or invented rows NOT marked uncertain (target 0): 0
 - Cases not run: standard (png): OCR_UNAVAILABLE, awkward_numbers (png): OCR_UNAVAILABLE, layouts_and_noise (png): OCR_UNAVAILABLE
 
@@ -19,7 +19,5 @@ Correct rows: 2 of 3
 
 ## layouts_and_noise (pdf)
 
-Correct rows: 1 of 3
+Correct rows: 3 of 3
 
-- missed: Sodium - no row (flagged or absent)
-- missed: TSH - no row (flagged or absent)

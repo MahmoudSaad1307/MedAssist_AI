@@ -36,10 +36,19 @@ RULES_MODEL = "rule-parser"
 RULES_PROMPT_VERSION = "lab_rules_v1"
 
 _VALUE = r"[<>]?\d+(?:[.,]\d+)?"
+# An abnormal-result marker printed between the value and the unit ("TSH 6.2 H mIU/L"). It is skipped, never
+# interpreted: the range status is always computed from the numbers. It only counts as a marker when more text
+# follows it, so "13.8 H" at the end of a line is left as it was. A lone "L" is NOT treated as a marker because
+# it is also a real unit (litre); guessing there could silently drop a unit.
+_FLAG = r"(?:\s+(?P<flag>(?:HH|LL|H|high|low|critical|\*)(?=\s|;|\(|,)))?"
+# A range printed straight after the unit with no ";", "(" or "," in front ("Sodium 140 mmol/L 135 - 145").
+_BARE_RANGE = r"[<>]=?\s*\d+(?:[.,]\d+)?|\d+(?:[.,]\d+)?\s*(?:-|\u2013|to)\s*\d+(?:[.,]\d+)?"
 _NUMERIC_LINE = re.compile(
     r"^\s*(?P<name>[^\W\d_][^;|]*?)\s*[:\-]?\s+(?P<value>" + _VALUE + r")(?=\s|;|$)"
-    r"(?:\s+(?P<unit>(?!(?:ref|range|normal)\b)[^\s;(),]+))?"
-    r"\s*(?:[;(,]\s*(?:(?:reference|ref|range|normal)\s*[:\-]?\s*)?(?P<range>[^)]*?)\s*\)?)?\s*$",
+    + _FLAG
+    + r"(?:\s+(?P<unit>(?!(?:ref|range|normal)\b)[^\s;(),]+))?"
+    r"(?:\s*[;(,]\s*(?:(?:reference|ref|range|normal)\s*[:\-]?\s*)?(?P<range>[^)]*?)\s*\)?"
+    r"|\s+(?P<bare_range>" + _BARE_RANGE + r"))?\s*$",
     re.IGNORECASE,
 )
 _QUALITATIVE_WORDS = (
@@ -133,7 +142,7 @@ def parse_lab_lines(page: PageText) -> List[Dict[str, Any]]:
         numeric = _NUMERIC_LINE.match(line)
         if numeric:
             unit = numeric.group("unit")
-            range_text = _strip_trailing_unit(numeric.group("range"), unit)
+            range_text = _strip_trailing_unit(numeric.group("range") or numeric.group("bare_range"), unit)
             # A bare "label number" (for example "page 1") is not a result: require a unit or a range.
             if not unit and not range_text:
                 continue
