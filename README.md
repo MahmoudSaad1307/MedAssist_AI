@@ -9,7 +9,7 @@
 
 MedAssist AI is a clinical web application built with **React 19**, **TypeScript (strict, zero `any`)**, **Vite**, **TanStack Query v5**, **Tailwind CSS v4**, and **Radix UI**.
 
-All backend capabilities are designed as n8n / Python clinical workflows behind a single gateway. The application is completely decoupled from backend deployments through a contract-driven **Mock & Real dual API architecture** driven strictly by `api-contract.md`
+All backend capabilities are designed as n8n / Python clinical workflows behind a single gateway. The application is completely decoupled from backend deployments through a contact-driven **Mock & Real dual API architecture** driven strictly by `api-contract.md`
 
 ---
 
