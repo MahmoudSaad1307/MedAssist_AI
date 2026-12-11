@@ -4,6 +4,16 @@
     "description": "Upload and organize patient files before extraction and clinical review.",
     "reviewResults": "Review lab results"
   },
+  "patientPicker": {
+    "label": "Patient",
+    "placeholder": "Choose a patient",
+    "help": "Choose the patient these documents belong to. Uploads and the library below are for this patient only.",
+    "loading": "Loading patients…",
+    "error": "The patient list could not be loaded.",
+    "retry": "Retry",
+    "empty": "No patients were found.",
+    "required": "Choose a patient to upload or view documents."
+  },
   "stats": {
     "title": "Document statistics",
     "total": "Total documents",

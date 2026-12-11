@@ -10,6 +10,7 @@ import { useOpenOriginalDocument } from '../api/use-open-original-document';
 import { DocumentCategoryBadge } from '../components/DocumentCategoryBadge';
 import { CategorySuggestion } from '../components/CategorySuggestion';
 import { canOpenLabReview } from '../models/document-suggestion';
+import { buildLabPageLink } from '../models/lab-links';
 import { DocumentStatusBadge } from '../components/DocumentStatusBadge';
 import { DocumentStatusTimeline } from '../components/DocumentStatusTimeline';
 
@@ -79,7 +80,7 @@ export default function DocumentDetailPage() {
 
             <div className="flex flex-wrap gap-3">
               {canOpenLabReview(document) && (
-                <Link to={`/medical-records/lab-review?documentId=${encodeURIComponent(document.document_id)}`} className="inline-flex min-h-[44px] items-center justify-center rounded-lg bg-teal-700 px-4 py-2.5 text-sm font-semibold text-white hover:bg-teal-800 focus-ring">{t('detail.reviewLink')}</Link>
+                <Link to={buildLabPageLink('lab-review', { documentId: document.document_id, patientId: document.patient_id })} className="inline-flex min-h-[44px] items-center justify-center rounded-lg bg-teal-700 px-4 py-2.5 text-sm font-semibold text-white hover:bg-teal-800 focus-ring">{t('detail.reviewLink')}</Link>
               )}
               <Button type="button" variant="outline" leftIcon={<ExternalLink className="h-4 w-4" />} onClick={() => openOriginal.mutate({ document_id: document.document_id, page_number: 1 })}>{t('detail.openOriginal')}</Button>
             </div>

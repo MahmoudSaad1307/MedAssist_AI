@@ -129,6 +129,10 @@ async def _run(doc: Dict[str, Any], actor: str) -> None:
     )
     repo.update_document(document_id, page_count=len(pages), processing_step="extracting_values")
     report_date = detect_report_date(pages)
+    if report_date is None and isinstance(doc.get("uploaded_at"), str) and len(doc["uploaded_at"]) >= 10:
+        # Fall back to the upload date when the PDF has no unambiguous report date so verified
+        # observations still appear in the lab explainer instead of being silently dropped.
+        report_date = doc["uploaded_at"][:10]
 
     # The category the user chose is never changed here. The suggestion only decides whether to look for lab
     # values: a confident "laboratory" suggestion extracts them even if another category was chosen, and a

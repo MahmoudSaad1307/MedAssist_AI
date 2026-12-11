@@ -62,6 +62,7 @@ export const Sidebar: React.FC<SidebarProps> = ({ onItemClick }) => {
     { to: '/patients/briefing', label: isAr ? 'الإيجاز اليومي' : 'Daily Briefing', icon: Stethoscope },
     { to: '/patients', label: t('nav.patients'), icon: Users, end: true },
     { to: '/doctor/review-queue', label: t('nav.reviewQueueUnified'), icon: CheckSquare },
+    { to: '/medical-records', label: isAr ? 'السجلات الطبية والملفات' : 'Medical Records & Files', icon: FileText, end: true },
     { to: '/medical-records/lab-review', label: isAr ? 'مراجعة التحاليل' : 'Lab Review', icon: FileCheck2 },
     { to: '/followups/doctor', label: isAr ? 'فرز المتابعات' : 'Follow-up Triage', icon: ClipboardList },
     { to: '/knowledge', label: t('nav.knowledge'), icon: Search },

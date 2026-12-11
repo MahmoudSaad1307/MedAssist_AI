@@ -10,6 +10,7 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@
 import { useDocuments } from '../api/medical-records.queries';
 import { useActivePatientId } from '../api/use-active-patient-id';
 import { UploadPanel } from '../components/UploadPanel';
+import { PatientPicker } from '../components/PatientPicker';
 import { DocumentTable } from '../components/DocumentTable';
 import type { MedicalDocumentCategory, MedicalDocumentStatus } from '../models/medical-records';
 
@@ -46,11 +47,14 @@ export default function MedicalDocumentsPage() {
           <h1 className="text-2xl font-bold text-[var(--text-primary)]">{t('page.title')}</h1>
           <p className="mt-1 max-w-2xl text-sm text-[var(--text-secondary)]">{t('page.description')}</p>
         </div>
-        <Link to="/medical-records/lab-review" className="inline-flex min-h-[44px] items-center justify-center gap-2 rounded-xl border border-[var(--border-default)] px-4 py-2.5 text-sm font-semibold text-[var(--text-primary)] hover:bg-[var(--surface-subtle)] focus-ring">
+        <Link to={patientId ? `/medical-records/lab-review?patient=${encodeURIComponent(patientId)}` : '/medical-records/lab-review'} className="inline-flex min-h-[44px] items-center justify-center gap-2 rounded-xl border border-[var(--border-default)] px-4 py-2.5 text-sm font-semibold text-[var(--text-primary)] hover:bg-[var(--surface-subtle)] focus-ring">
           <FileText className="h-4 w-4" aria-hidden="true" />{t('page.reviewResults')}
         </Link>
       </header>
 
+      <PatientPicker />
+
+      {!patientId ? null : (<>
       <section aria-label={t('stats.title')} className="grid gap-3 sm:grid-cols-3">
         <div className="rounded-2xl border border-[var(--border-default)] bg-[var(--surface-card)] p-4">
           <p className="text-xs text-[var(--text-secondary)]">{t('stats.total')}</p>
@@ -119,6 +123,7 @@ export default function MedicalDocumentsPage() {
           )}
         </QueryBoundary>
       </section>
+      </>)}
     </main>
   );
 }

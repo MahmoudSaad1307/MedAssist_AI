@@ -9,7 +9,7 @@ The user's chosen category stays in `category` and is never overwritten. The cla
 
 All three are NULL until the document has been processed. Report text is never stored here.
 
-Revision ID: 0007_document_category_suggestion
+Revision ID: 0007_doc_category_suggestion
 Revises: 0006_lab_evidence_immutable
 Create Date: 2026-12-06
 """
@@ -17,7 +17,7 @@ from __future__ import annotations
 
 from alembic import op
 
-revision = "0007_document_category_suggestion"
+revision = "0007_doc_category_suggestion"
 down_revision = "0006_lab_evidence_immutable"
 branch_labels = None
 depends_on = None

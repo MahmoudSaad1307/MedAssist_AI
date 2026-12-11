@@ -59,10 +59,19 @@ _QUALITATIVE_LINE = re.compile(
     re.IGNORECASE,
 )
 _LABELLED_DATE = re.compile(
-    r"(?:report(?:ed)?|collection|collected|sample|specimen)\s*(?:date)?\s*[:\-]?\s*(\d{4}-\d{2}-\d{2})",
+    r"(?:report(?:ed)?|collection|collected|sample|specimen)\s*(?:date)?\s*[:\-]?\s*"
+    r"(\d{4}[-/]\d{2}[-/]\d{2}|\d{1,2}[-/]\d{1,2}[-/]\d{4}|[A-Za-z]{3,9}\s+\d{1,2},?\s+\d{4}|\d{1,2}\s+[A-Za-z]{3,9}\s+\d{4})",
     re.IGNORECASE,
 )
-_ISO_DATE = re.compile(r"\b(\d{4}-\d{2}-\d{2})\b")
+_ANY_DATE = re.compile(
+    r"\b(\d{4}[-/]\d{2}[-/]\d{2}|\d{1,2}[-/]\d{1,2}[-/]\d{4}|[A-Za-z]{3,9}\s+\d{1,2},?\s+\d{4}|\d{1,2}\s+[A-Za-z]{3,9}\s+\d{4})\b"
+)
+_MONTHS = {
+    "jan": 1, "january": 1, "feb": 2, "february": 2, "mar": 3, "march": 3,
+    "apr": 4, "april": 4, "may": 5, "jun": 6, "june": 6,
+    "jul": 7, "july": 7, "aug": 8, "august": 8, "sep": 9, "sept": 9, "september": 9,
+    "oct": 10, "october": 10, "nov": 11, "november": 11, "dec": 12, "december": 12,
+}
 
 LLM_SCHEMA: Dict[str, Any] = {
     "type": "object",
@@ -101,23 +110,66 @@ def _is_valid_iso(value: str) -> bool:
         return False
 
 
+def _parse_report_date_token(raw: str) -> Optional[str]:
+    """Parse an unambiguous date token into YYYY-MM-DD, or None if invalid or ambiguous."""
+    token = raw.strip()
+    iso_match = re.fullmatch(r"(\d{4})[-/](\d{2})[-/](\d{2})", token)
+    if iso_match:
+        candidate = f"{iso_match.group(1)}-{iso_match.group(2)}-{iso_match.group(3)}"
+        return candidate if _is_valid_iso(candidate) else None
+    slash_match = re.fullmatch(r"(\d{1,2})[-/](\d{1,2})[-/](\d{4})", token)
+    if slash_match:
+        a, b, y = int(slash_match.group(1)), int(slash_match.group(2)), int(slash_match.group(3))
+        if a > 12 and b <= 12:
+            d, m = a, b
+        elif b > 12 and a <= 12:
+            m, d = a, b
+        elif a == b and 1 <= a <= 12:
+            m, d = a, b
+        else:
+            return None  # ambiguous DD/MM vs MM/DD
+        try:
+            return date(y, m, d).isoformat()
+        except ValueError:
+            return None
+    named_mdy = re.fullmatch(r"([A-Za-z]{3,9})\s+(\d{1,2}),?\s+(\d{4})", token)
+    if named_mdy:
+        m = _MONTHS.get(named_mdy.group(1).lower())
+        if m is None:
+            return None
+        try:
+            return date(int(named_mdy.group(3)), m, int(named_mdy.group(2))).isoformat()
+        except ValueError:
+            return None
+    named_dmy = re.fullmatch(r"(\d{1,2})\s+([A-Za-z]{3,9})\s+(\d{4})", token)
+    if named_dmy:
+        m = _MONTHS.get(named_dmy.group(2).lower())
+        if m is None:
+            return None
+        try:
+            return date(int(named_dmy.group(3)), m, int(named_dmy.group(1))).isoformat()
+        except ValueError:
+            return None
+    return None
+
+
 def detect_report_date(pages: Sequence[PageText]) -> Optional[str]:
     """Return an ISO date only when the report states it unambiguously, else None.
 
-    A labelled date ("Report date: ...") wins. Otherwise a single distinct ISO date in the first
+    A labelled date ("Report date: ...") wins. Otherwise a single distinct date in the first
     lines of page 1 is accepted. Anything ambiguous returns None, which keeps the results out of
     trend charts until a date is known.
     """
     if not pages:
         return None
     first = pages[0].text
-    labelled = {m for m in _LABELLED_DATE.findall(first) if _is_valid_iso(m)}
+    labelled = {parsed for m in _LABELLED_DATE.findall(first) if (parsed := _parse_report_date_token(m))}
     if len(labelled) == 1:
         return next(iter(labelled))
     if len(labelled) > 1:
         return None
     head = "\n".join([line for line in first.splitlines() if line.strip()][:6])
-    found = {m for m in _ISO_DATE.findall(head) if _is_valid_iso(m)}
+    found = {parsed for m in _ANY_DATE.findall(head) if (parsed := _parse_report_date_token(m))}
     return next(iter(found)) if len(found) == 1 else None
 
 
