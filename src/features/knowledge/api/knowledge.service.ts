@@ -4,6 +4,7 @@ import type {
   KnowledgeSearchResponse,
   CreateDocumentRequest,
   CreateDocumentResponse,
+  UpdateDocumentRequest,
   ListDocumentsRequest,
   ListDocumentsResponse,
   KnowledgeDocument,
@@ -48,6 +49,10 @@ class KnowledgeService implements KnowledgeApi {
 
   async getDocument(documentId: string): Promise<KnowledgeDocument> {
     return this.run('N4', (api) => api.getDocument(documentId), () => knowledgeHttpApi.getDocument(documentId));
+  }
+
+  async updateDocument(req: UpdateDocumentRequest): Promise<KnowledgeDocument> {
+    return this.run('N4', (api) => api.updateDocument(req), () => knowledgeHttpApi.updateDocument(req));
   }
 
   async deleteDocument(documentId: string): Promise<DeleteDocumentResponse> {

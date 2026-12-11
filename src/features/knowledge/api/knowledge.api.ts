@@ -3,6 +3,7 @@ import type {
   KnowledgeSearchResponse,
   CreateDocumentRequest,
   CreateDocumentResponse,
+  UpdateDocumentRequest,
   ListDocumentsRequest,
   ListDocumentsResponse,
   KnowledgeDocument,
@@ -19,6 +20,7 @@ export interface KnowledgeApi {
   createDocument(req: CreateDocumentRequest): Promise<CreateDocumentResponse>;
   listDocuments(req: ListDocumentsRequest): Promise<ListDocumentsResponse>;
   getDocument(documentId: string): Promise<KnowledgeDocument>;
+  updateDocument(req: UpdateDocumentRequest): Promise<KnowledgeDocument>;
   deleteDocument(documentId: string): Promise<DeleteDocumentResponse>;
   reingestDocument(documentId: string): Promise<ReingestDocumentResponse>;
 }

@@ -11,6 +11,7 @@ describe('Knowledge & Education HTTP contracts (N1–N10, X1)', () => {
   it('calls the exact gateway paths and HTTP methods for N1–N6, X1, and file upload', async () => {
     const get = vi.spyOn(apiClient, 'get').mockResolvedValue({});
     const post = vi.spyOn(apiClient, 'post').mockResolvedValue({});
+    const patch = vi.spyOn(apiClient, 'patch').mockResolvedValue({});
     const del = vi.spyOn(apiClient, 'delete').mockResolvedValue({});
 
     const file = new File(['hello'], 'guide.txt', { type: 'text/plain' });
@@ -65,6 +66,22 @@ describe('Knowledge & Education HTTP contracts (N1–N10, X1)', () => {
 
     await knowledgeHttpApi.getDocument('kdoc_0001');
     expect(get).toHaveBeenCalledWith('/api/knowledge/documents/kdoc_0001');
+
+    await knowledgeHttpApi.updateDocument({
+      document_id: 'kdoc_0001',
+      title: 'Updated Title',
+      organization: 'WHO',
+      year: 2016,
+      topic: 'diabetes',
+      language: 'en',
+    });
+    expect(patch).toHaveBeenCalledWith('/api/knowledge/documents/kdoc_0001', {
+      title: 'Updated Title',
+      organization: 'WHO',
+      year: 2016,
+      topic: 'diabetes',
+      language: 'en',
+    });
 
     await knowledgeHttpApi.deleteDocument('kdoc_0001');
     expect(del).toHaveBeenCalledWith('/api/knowledge/documents/kdoc_0001');

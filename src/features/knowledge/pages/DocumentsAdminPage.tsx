@@ -5,6 +5,7 @@ import { QueryBoundary } from '@/shared/ui/QueryBoundary';
 import { DocumentMetadataForm } from '../components/DocumentMetadataForm';
 import { DocumentRow } from '../components/DocumentRow';
 import { DeleteDocumentDialog } from '../components/DeleteDocumentDialog';
+import { EditDocumentDialog } from '../components/EditDocumentDialog';
 import { Button } from '@/shared/ui/Button';
 import { EmptyState } from '@/shared/ui/EmptyState';
 import {
@@ -32,6 +33,7 @@ const DocumentsAdminPage: React.FC = () => {
 
   const [showUploadForm, setShowUploadForm] = useState(false);
   const [statusFilter, setStatusFilter] = useState<DocumentPipelineStatus | 'all'>('all');
+  const [editingDoc, setEditingDoc] = useState<KnowledgeDocument | null>(null);
   const [deletingDoc, setDeletingDoc] = useState<KnowledgeDocument | null>(null);
 
   const documentsQuery = useDocuments({
@@ -188,6 +190,7 @@ const DocumentsAdminPage: React.FC = () => {
                   <DocumentRow
                     key={doc.document_id}
                     document={doc}
+                    onEdit={(target) => setEditingDoc(target)}
                     onDelete={(target) => setDeletingDoc(target)}
                   />
                 ))}
@@ -196,6 +199,12 @@ const DocumentsAdminPage: React.FC = () => {
           );
         }}
       </QueryBoundary>
+
+      <EditDocumentDialog
+        document={editingDoc}
+        isOpen={Boolean(editingDoc)}
+        onClose={() => setEditingDoc(null)}
+      />
 
       <DeleteDocumentDialog
         document={deletingDoc}

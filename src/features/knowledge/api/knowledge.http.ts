@@ -4,6 +4,7 @@ import type {
   KnowledgeSearchResponse,
   CreateDocumentRequest,
   CreateDocumentResponse,
+  UpdateDocumentRequest,
   ListDocumentsRequest,
   ListDocumentsResponse,
   KnowledgeDocument,
@@ -137,6 +138,14 @@ export class KnowledgeHttpApi implements KnowledgeApi {
 
   async getDocument(documentId: string): Promise<KnowledgeDocument> {
     return apiClient.get<KnowledgeDocument>(`/api/knowledge/documents/${encodeURIComponent(documentId)}`);
+  }
+
+  async updateDocument(req: UpdateDocumentRequest): Promise<KnowledgeDocument> {
+    const { document_id, ...payload } = req;
+    return apiClient.patch<KnowledgeDocument>(
+      `/api/knowledge/documents/${encodeURIComponent(document_id)}`,
+      payload
+    );
   }
 
   async deleteDocument(documentId: string): Promise<DeleteDocumentResponse> {

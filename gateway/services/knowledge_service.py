@@ -721,6 +721,84 @@ def get_document(body: Dict[str, Any]) -> Dict[str, Any]:
     return document_out(doc)
 
 
+def update_document(body: Dict[str, Any]) -> Dict[str, Any]:
+    _require(body, "document_id")
+    doc_id = body["document_id"]
+    updates: Dict[str, Any] = {}
+
+    if "title" in body:
+        title = (body.get("title") or "").strip() if isinstance(body.get("title"), str) else ""
+        if not title:
+            raise AppError(400, "INVALID_INPUT", "title cannot be empty", ["title is required"])
+        _max_len(title, "title", 300)
+        updates["title"] = title
+
+    if "organization" in body:
+        org = body.get("organization")
+        if org is not None:
+            if not isinstance(org, str):
+                raise AppError(400, "INVALID_INPUT", "organization must be text", ["organization must be a string"])
+            org = org.strip() or None
+            _max_len(org, "organization", 200)
+        updates["organization"] = org
+
+    if "year" in body:
+        year = body.get("year")
+        if year is not None and (isinstance(year, bool) or not isinstance(year, int) or not 1900 <= year <= 2100):
+            raise AppError(400, "INVALID_INPUT", "year has a wrong value", ["year must be a number between 1900 and 2100"])
+        updates["year"] = year
+
+    if "topic" in body:
+        topic = body.get("topic")
+        if topic is not None:
+            if not isinstance(topic, str):
+                raise AppError(400, "INVALID_INPUT", "topic must be text", ["topic must be a string"])
+            topic = topic.strip() or None
+            _max_len(topic, "topic", 120)
+        updates["topic"] = topic
+
+    if "language" in body:
+        _check_enum(body.get("language"), ("ar", "en"), "language")
+        updates["language"] = body["language"]
+
+    if not updates:
+        raise AppError(400, "INVALID_INPUT", "No document metadata fields provided to update")
+
+    if _use_postgres():
+        sets = [f"{col} = %({col})s" for col in updates]
+        with get_db_cursor() as cur:
+            cur.execute(
+                f"""
+                UPDATE knowledge_documents
+                   SET {', '.join(sets)}
+                 WHERE document_id = %(document_id)s
+                RETURNING *
+                """,
+                {"document_id": doc_id, **updates},
+            )
+            row = cur.fetchone()
+            if not row:
+                raise AppError(404, "DOCUMENT_NOT_FOUND", "Document not found")
+            updated = dict(row)
+    else:
+        with _MEM_LOCK:
+            doc = _KNOWLEDGE_MEM_STORE["documents"].get(doc_id)
+            if not doc:
+                raise AppError(404, "DOCUMENT_NOT_FOUND", "Document not found")
+            doc.update(updates)
+            doc["updated_at"] = now_cairo_iso()
+            updated = copy.deepcopy(doc)
+
+    _audit_safe(
+        actor=body.get("actor") or "system",
+        action="document_updated",
+        workflow_id="knowledge-documents-update",
+        entity_type="knowledge_document",
+        entity_id=doc_id,
+    )
+    return document_out(updated)
+
+
 def delete_document(body: Dict[str, Any]) -> Dict[str, Any]:
     _require(body, "document_id")
     doc_id = body["document_id"]

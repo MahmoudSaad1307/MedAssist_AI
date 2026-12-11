@@ -386,3 +386,46 @@ def test_knowledge_signed_upload_init_and_supabase_error_detail(monkeypatch):
     assert fail_res.status_code == 502
     assert fail_res.json()["code"] == "STORAGE_UPLOAD_FAILED"
     assert "Bucket not found" in fail_res.json()["error"]
+
+
+def test_patch_knowledge_document_updates_metadata_and_enforces_admin_rbac():
+    doc_id = _ingest_sample_doc()
+    adm_h = _auth_headers("admin")
+    doc_h = _auth_headers("doctor")
+    pat_h = _auth_headers("patient")
+
+    # RBAC: non-admin rejected
+    for hdr in (pat_h, doc_h):
+        assert client.patch(f"/api/knowledge/documents/{doc_id}", headers=hdr, json={"title": "Hacked"}).status_code == 403
+
+    # Validation checks
+    assert client.patch(f"/api/knowledge/documents/{doc_id}", headers=adm_h, json={}).status_code == 400
+    assert client.patch(f"/api/knowledge/documents/{doc_id}", headers=adm_h, json={"title": "   "}).status_code == 400
+    assert client.patch(f"/api/knowledge/documents/{doc_id}", headers=adm_h, json={"year": 1800}).status_code == 400
+    assert client.patch(f"/api/knowledge/documents/{doc_id}", headers=adm_h, json={"language": "fr"}).status_code == 400
+    assert client.patch("/api/knowledge/documents/kdoc_9999", headers=adm_h, json={"title": "Missing"}).status_code == 404
+
+    # Happy path
+    res = client.patch(
+        f"/api/knowledge/documents/{doc_id}",
+        headers=adm_h,
+        json={
+            "title": "WHO Diabetes Report (Edited)",
+            "organization": "World Health Organization",
+            "year": 2016,
+            "topic": "diabetes mellitus",
+            "language": "ar",
+        },
+    )
+    assert res.status_code == 200
+    updated = res.json()
+    assert updated["document_id"] == doc_id
+    assert updated["title"] == "WHO Diabetes Report (Edited)"
+    assert updated["organization"] == "World Health Organization"
+    assert updated["year"] == 2016
+    assert updated["topic"] == "diabetes mellitus"
+    assert updated["language"] == "ar"
+
+    fetched = client.get(f"/api/knowledge/documents/{doc_id}", headers=adm_h)
+    assert fetched.status_code == 200 and fetched.json()["title"] == "WHO Diabetes Report (Edited)"
+    assert any(a["action"] == "document_updated" and a["entity_id"] == doc_id for a in store._MEM_STORE["audit_log"])

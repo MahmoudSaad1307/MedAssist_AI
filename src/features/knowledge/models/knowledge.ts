@@ -64,6 +64,15 @@ export interface CreateDocumentResponse {
   status: 'uploaded';
 }
 
+export interface UpdateDocumentRequest {
+  document_id: string;
+  title: string;
+  organization: string;
+  year: number;
+  topic: string;
+  language: 'ar' | 'en';
+}
+
 // N3, N4
 export interface KnowledgeDocument {
   document_id: string;

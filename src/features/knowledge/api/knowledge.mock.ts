@@ -4,6 +4,7 @@ import type {
   KnowledgeSearchResponse,
   CreateDocumentRequest,
   CreateDocumentResponse,
+  UpdateDocumentRequest,
   ListDocumentsRequest,
   ListDocumentsResponse,
   KnowledgeDocument,
@@ -185,6 +186,30 @@ class KnowledgeMockApi implements KnowledgeApi {
     if (!doc) {
       throw new ApiError(404, 'DOCUMENT_NOT_FOUND', `Document ${documentId} not found.`);
     }
+    return { ...doc };
+  }
+
+  async updateDocument(req: UpdateDocumentRequest): Promise<KnowledgeDocument> {
+    const doc = this.documents.find((d) => d.document_id === req.document_id);
+    if (!doc) {
+      throw new ApiError(404, 'DOCUMENT_NOT_FOUND', `Document ${req.document_id} not found.`);
+    }
+
+    doc.title = req.title;
+    doc.organization = req.organization;
+    doc.year = req.year;
+    doc.topic = req.topic;
+    doc.language = req.language;
+
+    this.passages.forEach((passage) => {
+      if (passage.source.document_id === req.document_id) {
+        passage.source.title = req.title;
+        passage.source.organization = req.organization;
+        passage.source.year = req.year;
+        passage.source.topic = req.topic;
+      }
+    });
+
     return { ...doc };
   }
 

@@ -47,6 +47,15 @@ class DocumentCreateIn(BaseModel):
     uploaded_by: Optional[str] = None
 
 
+class DocumentUpdateIn(BaseModel):
+    model_config = ConfigDict(extra="ignore")
+    title: Optional[str] = None
+    organization: Optional[str] = None
+    year: Optional[int] = None
+    topic: Optional[str] = None
+    language: Optional[str] = None
+
+
 class KnowledgeUploadInitIn(BaseModel):
     model_config = ConfigDict(extra="ignore")
     file_name: str
@@ -174,6 +183,16 @@ async def n3_knowledge_doc_list(
 async def n4_knowledge_doc_get(request: Request, document_id: str):
     require_roles(request, "doctor", "admin")
     return await run_in_threadpool(ks.get_document, {"document_id": document_id})
+
+
+@router.patch("/knowledge/documents/{document_id}")
+async def n4_knowledge_doc_update(request: Request, document_id: str, payload: DocumentUpdateIn):
+    claims = require_roles(request, "admin")
+    body: Dict[str, Any] = payload.model_dump(exclude_unset=True)
+    body["document_id"] = document_id
+    if claims is not None:
+        body["actor"] = claims["sub"]
+    return await run_in_threadpool(ks.update_document, body)
 
 
 @router.delete("/knowledge/documents/{document_id}")
