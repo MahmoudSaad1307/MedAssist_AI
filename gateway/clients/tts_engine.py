@@ -237,12 +237,12 @@ _GEMINI_TTS_CANDIDATES_CACHE: Dict[str, List[str]] = {}
 
 GEMINI_TTS_DIRECTOR_NOTES = {
     "ar": (
-        "Say aloud in a warm, calm, reassuring human voice with natural Egyptian Arabic intonation, "
-        "natural breathing, brief pauses at commas and clear stops between sentences, while pronouncing "
-        "any English medicine names smoothly and clearly in English"
+        "Warm, calm, reassuring medical assistant with natural Egyptian Arabic intonation, "
+        "natural breathing, brief pauses at commas, clear stops between sentences, and clear "
+        "English pronunciation for English medicine names"
     ),
     "en": (
-        "Say aloud in a warm, calm, reassuring human voice, unhurried and clear, with natural breathing, "
+        "Warm, calm, reassuring medical assistant, unhurried and clear, with natural breathing, "
         "brief pauses at commas and clear stops between sentences"
     ),
 }
@@ -304,6 +304,33 @@ def _resolve_gemini_tts_candidates(api_key: str) -> List[str]:
     return ranked
 
 
+def _build_gemini_tts_payload(
+    model: str,
+    text: str,
+    voice: str,
+    director: str,
+    *,
+    include_style: bool = True,
+) -> Dict[str, Any]:
+    """Build a Gemini TTS request keeping `parts[].text` strictly verbatim (never embedding style notes)."""
+    part: Dict[str, Any] = {"text": text}
+    payload: Dict[str, Any] = {
+        "contents": [{"role": "user", "parts": [part]}],
+        "generationConfig": {
+            "responseModalities": ["AUDIO"],
+            "speechConfig": {"voiceConfig": {"prebuiltVoiceConfig": {"voiceName": voice}}},
+        },
+    }
+    if include_style and director:
+        version_match = re.search(r"gemini-(\d+(?:\.\d+)?)", model)
+        version = float(version_match.group(1)) if version_match else 0.0
+        if version >= 3.0:
+            part["speechMetadata"] = {"style": director}
+        else:
+            payload["systemInstruction"] = {"parts": [{"text": director}]}
+    return payload
+
+
 def _synthesize_gemini_tts(
     text: str,
     language: str,
@@ -330,29 +357,33 @@ def _synthesize_gemini_tts(
     import base64
     import httpx
 
-    prompt_text = f'{director}:\n\n{text}'
-
     for model in candidates[:3]:
-        cache_path, cached = _cache_lookup(f"gemini:{model}:{voice}:{speed:.2f}:{director}:{text}")
+        cache_path, cached = _cache_lookup(f"gemini:v2:{model}:{voice}:{speed:.2f}:{director}:{text}")
         if cached:
             return cached
 
-        payload = {
-            "contents": [{"role": "user", "parts": [{"text": prompt_text}]}],
-            "generationConfig": {
-                "responseModalities": ["AUDIO"],
-                "speechConfig": {"voiceConfig": {"prebuiltVoiceConfig": {"voiceName": voice}}},
-            },
-        }
-        for attempt in range(2):
+        include_style = True
+        transient_retried = False
+        while True:
             try:
+                payload = _build_gemini_tts_payload(
+                    model,
+                    text,
+                    voice,
+                    director,
+                    include_style=include_style,
+                )
                 resp = httpx.post(
                     f"{GEMINI_API_BASE}/models/{model}:generateContent",
                     headers={"x-goog-api-key": api_key, "Content-Type": "application/json"},
                     json=payload,
                     timeout=90.0,
                 )
-                if resp.status_code in (429, 500, 503) and attempt == 0:
+                if resp.status_code == 400 and include_style:
+                    include_style = False
+                    continue
+                if resp.status_code in (429, 500, 503) and not transient_retried:
+                    transient_retried = True
                     time.sleep(1.5)
                     continue
                 resp.raise_for_status()
@@ -372,6 +403,7 @@ def _synthesize_gemini_tts(
                 if pcm:
                     _cache_store(cache_path, pcm)
                     return pcm
+                break
             except Exception as exc:  # noqa: BLE001
                 log.warning("Gemini TTS failed (%s/%s): %s", model, voice, exc)
                 if errors is not None:

@@ -285,6 +285,70 @@ def test_gemini_tts_ranking_and_natural_sentence_pauses():
     assert len(sentences) == 3
 
 
+def test_gemini_tts_keeps_director_notes_out_of_spoken_transcript(monkeypatch, tmp_path):
+    import base64
+    import json
+    import httpx
+    from clients import tts_engine
+
+    monkeypatch.setattr(tts_engine, "AUDIO_CACHE_DIR", str(tmp_path))
+    monkeypatch.setenv("GEMINI_API_KEY", "test-key")
+    monkeypatch.setattr(tts_engine, "_GEMINI_TTS_CANDIDATES_CACHE", {})
+
+    # 3.x models use speechMetadata.style; 2.5 models use systemInstruction; neither alters parts[0].text
+    p3 = tts_engine._build_gemini_tts_payload("gemini-3.8-flash-tts", "مرحباً بكم", "Sulafat", "Warm tone")
+    assert p3["contents"][0]["parts"][0]["text"] == "مرحباً بكم"
+    assert p3["contents"][0]["parts"][0]["speechMetadata"] == {"style": "Warm tone"}
+    assert "systemInstruction" not in p3
+
+    p25 = tts_engine._build_gemini_tts_payload("gemini-2.5-flash-preview-tts", "مرحباً بكم", "Sulafat", "Warm tone")
+    assert p25["contents"][0]["parts"][0]["text"] == "مرحباً بكم"
+    assert "speechMetadata" not in p25["contents"][0]["parts"][0]
+    assert p25["systemInstruction"] == {"parts": [{"text": "Warm tone"}]}
+
+    # On 400 from style field, retries with plain transcript text (still never embedding director notes)
+    seen_payloads = []
+    fake_pcm = b"\x01\x00" * 100
+
+    def fake_post(url, headers=None, json=None, timeout=None):  # noqa: A002
+        seen_payloads.append(json)
+        req = httpx.Request("POST", url)
+        if len(seen_payloads) == 1:
+            return httpx.Response(400, json={"error": {"message": "Developer instruction is not enabled"}}, request=req)
+        return httpx.Response(
+            200,
+            request=req,
+            json={
+                "candidates": [
+                    {
+                        "content": {
+                            "parts": [
+                                {
+                                    "inlineData": {
+                                        "mimeType": "audio/L16;rate=22050",
+                                        "data": base64.b64encode(fake_pcm).decode("ascii"),
+                                    }
+                                }
+                            ]
+                        }
+                    }
+                ]
+            },
+        )
+
+    monkeypatch.setattr(tts_engine, "_resolve_gemini_tts_candidates", lambda _k: ["gemini-2.5-flash-preview-tts"])
+    monkeypatch.setattr(httpx, "post", fake_post)
+
+    out = tts_engine._synthesize_gemini_tts("ضغط الدم الطبيعي.", "ar", 1.0)
+    assert out == fake_pcm
+    assert len(seen_payloads) == 2
+    assert seen_payloads[0]["contents"][0]["parts"][0]["text"] == "ضغط الدم الطبيعي."
+    assert "systemInstruction" in seen_payloads[0]
+    assert seen_payloads[1]["contents"][0]["parts"][0]["text"] == "ضغط الدم الطبيعي."
+    assert "systemInstruction" not in seen_payloads[1]
+    assert not any("Egyptian Arabic" in json.dumps(p) for p in [seen_payloads[1]])
+
+
 def test_s2_cloud_llm_uses_env_and_validates_schema(monkeypatch):
     import json
     import httpx
