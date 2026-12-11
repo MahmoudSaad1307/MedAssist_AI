@@ -34,11 +34,18 @@ const featureRoutes: RouteObject[] = featureRegistry
     })
   );
 
+const hydrateFallback = (
+  <div className="flex min-h-screen items-center justify-center bg-[var(--surface-page)]">
+    <div className="h-8 w-8 animate-spin rounded-full border-2 border-teal-600 border-t-transparent" />
+  </div>
+);
+
 export const router = createBrowserRouter([
   // ── 1. Public Clinic Storefront ──
   {
     path: '/',
     element: <PublicLayout />,
+    hydrateFallbackElement: hydrateFallback,
     errorElement: <RootErrorBoundary />,
     children: [
       {
@@ -87,6 +94,7 @@ export const router = createBrowserRouter([
   // ── 2. Authentication Routes ──
   {
     element: <AuthLayout />,
+    hydrateFallbackElement: hydrateFallback,
     errorElement: <RootErrorBoundary />,
     children: [
       {
@@ -118,6 +126,7 @@ export const router = createBrowserRouter([
         <AppShell />
       </ProtectedRoute>
     ),
+    hydrateFallbackElement: hydrateFallback,
     errorElement: <RootErrorBoundary />,
     children: [
       {

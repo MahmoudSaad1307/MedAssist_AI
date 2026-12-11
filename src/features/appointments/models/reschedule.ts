@@ -16,15 +16,23 @@ function visitMinutes(appointment: Pick<Appointment, 'start'>): number {
   return Number(appointment.start.slice(11, 13)) * 60 + Number(appointment.start.slice(14, 16));
 }
 
+/** The first day a visit can move to: its own day, or today when the visit's day has passed. */
+function earliestDay(appointment: Pick<Appointment, 'start'>, today: string): string {
+  const day = visitDay(appointment);
+  return day < today ? today : day;
+}
+
 /**
- * What M1 read, kept to the visit's day and later, since a visit only moves later: "next week" from the visit's day.
+ * What M1 read, kept to the visit's day and later (and today and later), since a visit only moves later: "next week"
+ * from the visit's day.
  * 'before' when every day asked for is before the visit, or it is the visit's own day at an exact time no later than
  * the visit, so the conversation says so at once instead of taking it. "As soon as possible" and "any day" name no
  * day: they search from the visit's day (rescheduleSearch).
  */
 export function fromVisitOn(
   result: ParseIntentResponse,
-  appointment: Pick<Appointment, 'start'>
+  appointment: Pick<Appointment, 'start'>,
+  today: string
 ): ParseIntentResponse | 'before' {
   if (asSoonAsPossible(result.summary_text) || noDayGiven(result.summary_text)) return result;
   const day = visitDay(appointment);
@@ -34,20 +42,22 @@ export function fromVisitOn(
   if (date_from === day && date_to === day && minutes !== null && minutes <= visitMinutes(appointment)) {
     return 'before';
   }
-  return date_from < day ? { ...result, intent: { ...result.intent, date_from: day } } : result;
+  const earliest = earliestDay(appointment, today);
+  return date_from < earliest ? { ...result, intent: { ...result.intent, date_from: earliest } } : result;
 }
 
 /**
  * The M2 search for a new time: the days the patient asked for (M1), with the same doctor, starting no earlier than
  * the visit's own day, because a visit only moves later. "As soon as possible" and "any day" search the 7 days from
  * the visit's day (M1's own "any day" starts tomorrow, which may all be before the visit). Null when every day asked
- * for is before the visit.
+ * for is before the visit. Never before today either, when the visit's own day has passed.
  */
 export function rescheduleSearch(
   result: ParseIntentResponse,
-  appointment: Appointment
+  appointment: Appointment,
+  today: string
 ): SlotsRequest | null {
-  const day = visitDay(appointment);
+  const day = earliestDay(appointment, today);
   const asked =
     asSoonAsPossible(result.summary_text) || noDayGiven(result.summary_text)
       ? { from: day, to: addDays(day, EARLIEST_DAYS - 1) }

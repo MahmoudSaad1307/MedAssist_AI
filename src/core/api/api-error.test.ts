@@ -1,5 +1,6 @@
-import { describe, it, expect, vi } from 'vitest';
+import { describe, it, expect, vi, afterEach } from 'vitest';
 import i18n from '@/core/i18n/i18n';
+import { ApiClient } from './api-client';
 import { ApiError } from './api-error';
 import { getErrorMessage } from './error-messages';
 import { executeApiCall } from './mock-runner';
@@ -76,6 +77,8 @@ describe('ApiError and Error Messages', () => {
     ).toMatch(/Rate Limit|حد الاستخدام/);
   });
 
+  afterEach(() => vi.restoreAllMocks());
+
   it('does not silently fall back to mock data when real mode hits a network error', async () => {
     useMockSettingsStore.getState().setEndpointMode('M1', 'real');
     const executeMock = vi.fn().mockResolvedValue({ mocked: true });
@@ -83,5 +86,33 @@ describe('ApiError and Error Messages', () => {
 
     await expect(executeApiCall('M1', executeMock, executeHttp)).rejects.toThrow(/Failed to fetch/);
     expect(executeMock).not.toHaveBeenCalled();
+  });
+
+  it('preserves HTTP status on non-JSON proxy errors (413/502) and surfaces storage diagnostics', async () => {
+    const client = new ApiClient('http://localhost:8000');
+    const fetchSpy = vi.spyOn(globalThis, 'fetch');
+
+    fetchSpy.mockResolvedValueOnce(new Response('Request Entity Too Large', { status: 413 }));
+    await expect(client.post('/api/files/upload', new FormData())).rejects.toMatchObject({
+      status: 413,
+      code: 'PAYLOAD_TOO_LARGE',
+      message: 'Request Entity Too Large',
+    });
+
+    fetchSpy.mockResolvedValueOnce(new Response('<html><body>Bad Gateway</body></html>', { status: 502 }));
+    await expect(client.get('/api/health')).rejects.toMatchObject({
+      status: 502,
+      code: 'INTERNAL_ERROR',
+      message: 'HTTP 502',
+    });
+
+    await i18n.changeLanguage('en');
+    expect(
+      getErrorMessage(new ApiError(502, 'STORAGE_UPLOAD_FAILED', 'Supabase Storage upload failed (400: Bucket not found)'))
+    ).toMatch(/Cloud storage rejected.*Bucket not found/);
+    expect(
+      getErrorMessage(new ApiError(502, 'BAD_GATEWAY', 'Upstream request failed'))
+    ).toMatch(/backend gateway failed.*Upstream request failed/);
+    await i18n.changeLanguage('ar');
   });
 });

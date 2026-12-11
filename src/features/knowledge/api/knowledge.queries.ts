@@ -4,6 +4,7 @@ import { knowledgeKeys } from './knowledge.keys';
 import type {
   KnowledgeSearchRequest,
   CreateDocumentRequest,
+  UpdateDocumentRequest,
   ListDocumentsRequest,
 } from '../models/knowledge';
 
@@ -64,6 +65,18 @@ export function useCreateDocument() {
     mutationFn: (req: CreateDocumentRequest) => knowledgeApi.createDocument(req),
     onSuccess: () => {
       void queryClient.invalidateQueries({ queryKey: knowledgeKeys.documents() });
+    },
+  });
+}
+
+export function useUpdateDocument() {
+  const queryClient = useQueryClient();
+
+  return useMutation({
+    mutationFn: (req: UpdateDocumentRequest) => knowledgeApi.updateDocument(req),
+    onSuccess: (updated) => {
+      void queryClient.invalidateQueries({ queryKey: knowledgeKeys.documents() });
+      void queryClient.invalidateQueries({ queryKey: knowledgeKeys.document(updated.document_id) });
     },
   });
 }

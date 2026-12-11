@@ -10,13 +10,17 @@ import {
   chatRequest,
   doctorQuickReplies,
   earliestAnswer,
+  fromToday,
+  inThePast,
   isNotUnderstood,
   mentionsNoPreference,
   newlyUnderstood,
   nextFollowUp,
   noDayGiven,
   onlyNoPreference,
+  pastText,
   saidAnyFor,
+  saysPast,
   timeAnswer,
   unclearText,
   understoodText,
@@ -384,5 +388,44 @@ describe('the questions and quick answers', () => {
     );
     expect(isNotUnderstood(new ApiError(503, 'AI_UNAVAILABLE', 'AI is down'))).toBe(false);
     expect(isNotUnderstood(new Error('offline'))).toBe(false);
+  });
+});
+
+describe('a day that has passed is refused', () => {
+  const TODAY = '2026-12-11';
+
+  it('hears past words in English and Arabic', () => {
+    for (const text of ['book yesterday', 'last week', 'two days ago', 'Last Friday evening', 'امبارح', 'أمس بالليل', 'الأسبوع اللي فات', 'الخميس الماضي']) {
+      expect(saysPast(text), text).toBe(true);
+    }
+  });
+
+  it('lets a later day through, even when the past is mentioned', () => {
+    for (const text of ['I booked last week, move it to Sunday', 'yesterday was busy, tomorrow please', 'next week', 'the last slot of the day', 'الأسبوع الجاي', 'كنت حاجز امبارح، عايز بكرة']) {
+      expect(saysPast(text), text).toBe(false);
+    }
+  });
+
+  it('refuses days M1 read before today, and past words whatever M1 read', () => {
+    expect(inThePast(understood('Thu 10 Dec', 'evening', {}, ['2026-12-10', '2026-12-10']), '10 dec', TODAY)).toBe(true);
+    expect(inThePast(understood('Fri 11 Dec', 'evening', {}, ['2026-12-11', '2026-12-11']), 'today', TODAY)).toBe(false);
+    expect(inThePast(understood('This week', 'any', {}, ['2026-12-05', '2026-12-11']), 'this week', TODAY)).toBe(false);
+    expect(inThePast(understood('This week', 'any', {}, ['2026-12-05', '2026-12-11']), 'last week', TODAY)).toBe(true);
+    expect(inThePast(null, 'yesterday', TODAY)).toBe(true);
+    expect(inThePast(null, 'potato', TODAY)).toBe(false);
+  });
+
+  it('searches from today when the days start before it', () => {
+    const week = understood('This week', 'any', {}, ['2026-12-05', '2026-12-11']);
+    expect(fromToday(week, TODAY).intent).toMatchObject({ date_from: '2026-12-11', date_to: '2026-12-11' });
+    const later = understood('Next week', 'any', {}, ['2026-12-12', '2026-12-18']);
+    expect(fromToday(later, TODAY)).toBe(later);
+  });
+
+  it('says which day has passed, or that the day has', () => {
+    const past = understood('Thu 10 Dec', 'evening', {}, ['2026-12-10', '2026-12-10']);
+    expect(pastText(past, TODAY, 'en')).toBe('Thursday 10 December has already passed, so I can only look from today on.');
+    expect(pastText(null, TODAY, 'en')).toBe('That day has already passed, so I can only look from today on.');
+    expect(pastText(null, TODAY, 'ar')).toBe('هذا اليوم قد مضى، لذلك أبحث فقط من اليوم فصاعدًا.');
   });
 });

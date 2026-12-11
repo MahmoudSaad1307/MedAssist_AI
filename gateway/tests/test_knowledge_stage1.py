@@ -7,6 +7,7 @@ import math
 import os
 import re
 import sys
+import threading
 import time
 
 import httpx
@@ -306,3 +307,63 @@ def test_postgres_mode_does_not_silently_fallback_to_memory(monkeypatch):
     monkeypatch.setenv("DATABASE_URL", "postgresql://invalid:invalid@127.0.0.1:1/nonexistent")
     with pytest.raises(Exception):
         ks.list_documents({})
+
+
+def test_llm_429_fails_fast_and_surfaces_provider_limit_message(monkeypatch):
+    monkeypatch.setenv("LLM_API_KEY", "llm-test-key")
+    calls = {"n": 0}
+
+    def fake_chat(*_a, **_kw):
+        calls["n"] += 1
+        raise kp.ProviderHTTPError(
+            429,
+            json.dumps({"error": {"message": "Rate limit reached for model on tokens per day (TPD)"}}),
+            {"retry-after": "45"},
+        )
+
+    monkeypatch.setattr(kp, "_chat_completion", fake_chat)
+
+    with pytest.raises(AppError) as exc:
+        kp.generate_knowledge_llm(
+            workflow_id="education-generate",
+            prompt_version="explain_v1",
+            system_prompt="Write.",
+            user_prompt="Topic",
+        )
+    assert calls["n"] == 1
+    assert exc.value.status_code == 503
+    assert exc.value.code == "AI_UNAVAILABLE"
+    assert "429" in exc.value.error
+    assert "tokens per day" in exc.value.error
+
+
+def test_education_media_returns_quickly_when_audio_is_slow(monkeypatch, tmp_path):
+    from services import knowledge_media as media
+    from services import education_service as edu
+
+    monkeypatch.setattr(storage_client, "FILE_STORE_DIR", str(tmp_path))
+    store_data = edu._ensure_mem_edu()
+    store_data["education"]["edu_slow"] = {
+        "content_id": "edu_slow",
+        "topic": "diabetes",
+        "language": "en",
+        "title": "Diabetes Guide",
+        "text": "Keep blood sugar steady. Ask your doctor.",
+        "caption": "Diabetes Guide",
+        "image_alt_text": "Diabetes Guide",
+        "audio_transcript": "Keep blood sugar steady.",
+        "key_points": ["Keep blood sugar steady."],
+        "review_status": "pending",
+    }
+
+    gate = threading.Event()
+
+    def slow_audio(_cid: str):
+        gate.wait(timeout=2.0)
+        return "https://example.local/audio.wav"
+
+    monkeypatch.setattr(media, "build_audio", slow_audio)
+    res = media.generate_many(["edu_slow"], audio_wait_seconds=0.05)
+    assert res["edu_slow"]["image_url"] is not None
+    assert "audio_pending" in res["edu_slow"]["warnings"]
+    gate.set()

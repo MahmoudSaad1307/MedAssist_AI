@@ -303,3 +303,129 @@ def test_n9_extractive_fallback_when_ai_unavailable(monkeypatch):
     item = res.json()["items"][0]
     assert item["source"] == "fallback"
     assert "fallback_extractive_draft" in item["safety_flags"]
+
+
+def test_knowledge_signed_upload_init_and_supabase_error_detail(monkeypatch):
+    import httpx
+
+    adm_h = _auth_headers("admin")
+    doc_h = _auth_headers("doctor")
+
+    # Admin-only RBAC
+    assert (
+        client.post(
+            "/api/knowledge/uploads/init",
+            headers=doc_h,
+            json={"file_name": "who.pdf", "content_type": "application/pdf", "file_size_bytes": 1024},
+        ).status_code
+        == 403
+    )
+
+    # Validation checks
+    bad_ext = client.post(
+        "/api/knowledge/uploads/init",
+        headers=adm_h,
+        json={"file_name": "image.png", "content_type": "image/png", "file_size_bytes": 1024},
+    )
+    assert bad_ext.status_code == 400 and bad_ext.json()["code"] == "UNSUPPORTED_FILE_TYPE"
+
+    too_big = client.post(
+        "/api/knowledge/uploads/init",
+        headers=adm_h,
+        json={"file_name": "huge.pdf", "content_type": "application/pdf", "file_size_bytes": 30 * 1024 * 1024},
+    )
+    assert too_big.status_code == 400 and too_big.json()["code"] == "INVALID_INPUT"
+
+    # Local mode returns local backend so client falls back cleanly
+    local_res = client.post(
+        "/api/knowledge/uploads/init",
+        headers=adm_h,
+        json={"file_name": "who.pdf", "content_type": "application/octet-stream", "file_size_bytes": 6_600_000},
+    )
+    assert local_res.status_code == 201
+    assert local_res.json()["storage_backend"] == "local"
+    assert local_res.json()["headers"] == {"Content-Type": "application/pdf"}
+    assert "/api/files/raw/knowledge/uploads/" in local_res.json()["file_url"]
+
+    # Supabase mode returns direct signed PUT URL
+    monkeypatch.setenv("MEDASSIST_STORAGE_MODE", "supabase")
+    monkeypatch.setenv("SUPABASE_URL", "https://proj.supabase.co")
+    monkeypatch.setenv("SUPABASE_SERVICE_ROLE_KEY", "sb_jwt")
+    monkeypatch.setenv("SUPABASE_STORAGE_BUCKET", "medassist-files")
+    monkeypatch.setenv("SUPABASE_PUBLIC_BUCKET", "medassist-files")
+
+    real_async = httpx.AsyncClient
+
+    def ok_handler(req: httpx.Request) -> httpx.Response:
+        return httpx.Response(200, json={"url": "/object/upload/sign/medassist-files/knowledge/uploads/x.pdf?token=abc"})
+
+    monkeypatch.setattr(httpx, "AsyncClient", lambda **kw: real_async(transport=httpx.MockTransport(ok_handler), **kw))
+
+    supa_res = client.post(
+        "/api/knowledge/uploads/init",
+        headers=adm_h,
+        json={"file_name": "who_diabetes.pdf", "content_type": "application/pdf", "file_size_bytes": 6_900_000},
+    )
+    assert supa_res.status_code == 201
+    body = supa_res.json()
+    assert body["storage_backend"] == "supabase"
+    assert body["upload_url"].startswith("https://proj.supabase.co/storage/v1/object/upload/sign/")
+    assert body["method"] == "PUT"
+    assert "/api/files/raw/knowledge/uploads/" in body["file_url"]
+
+    # Supabase 400 JSON detail is surfaced instead of swallowed
+    def err_handler(req: httpx.Request) -> httpx.Response:
+        return httpx.Response(400, json={"statusCode": "404", "error": "Bucket not found", "message": "Bucket not found"})
+
+    monkeypatch.setattr(httpx, "AsyncClient", lambda **kw: real_async(transport=httpx.MockTransport(err_handler), **kw))
+    fail_res = client.post(
+        "/api/files/upload",
+        headers=adm_h,
+        files={"file": ("small.pdf", b"%PDF-1.4", "application/pdf")},
+    )
+    assert fail_res.status_code == 502
+    assert fail_res.json()["code"] == "STORAGE_UPLOAD_FAILED"
+    assert "Bucket not found" in fail_res.json()["error"]
+
+
+def test_patch_knowledge_document_updates_metadata_and_enforces_admin_rbac():
+    doc_id = _ingest_sample_doc()
+    adm_h = _auth_headers("admin")
+    doc_h = _auth_headers("doctor")
+    pat_h = _auth_headers("patient")
+
+    # RBAC: non-admin rejected
+    for hdr in (pat_h, doc_h):
+        assert client.patch(f"/api/knowledge/documents/{doc_id}", headers=hdr, json={"title": "Hacked"}).status_code == 403
+
+    # Validation checks
+    assert client.patch(f"/api/knowledge/documents/{doc_id}", headers=adm_h, json={}).status_code == 400
+    assert client.patch(f"/api/knowledge/documents/{doc_id}", headers=adm_h, json={"title": "   "}).status_code == 400
+    assert client.patch(f"/api/knowledge/documents/{doc_id}", headers=adm_h, json={"year": 1800}).status_code == 400
+    assert client.patch(f"/api/knowledge/documents/{doc_id}", headers=adm_h, json={"language": "fr"}).status_code == 400
+    assert client.patch("/api/knowledge/documents/kdoc_9999", headers=adm_h, json={"title": "Missing"}).status_code == 404
+
+    # Happy path
+    res = client.patch(
+        f"/api/knowledge/documents/{doc_id}",
+        headers=adm_h,
+        json={
+            "title": "WHO Diabetes Report (Edited)",
+            "organization": "World Health Organization",
+            "year": 2016,
+            "topic": "diabetes mellitus",
+            "language": "ar",
+        },
+    )
+    assert res.status_code == 200
+    updated = res.json()
+    assert updated["document_id"] == doc_id
+    assert updated["title"] == "WHO Diabetes Report (Edited)"
+    assert updated["organization"] == "World Health Organization"
+    assert updated["year"] == 2016
+    assert updated["topic"] == "diabetes mellitus"
+    assert updated["language"] == "ar"
+
+    fetched = client.get(f"/api/knowledge/documents/{doc_id}", headers=adm_h)
+    assert fetched.status_code == 200 and fetched.json()["title"] == "WHO Diabetes Report (Edited)"
+    assert any(a["action"] == "document_updated" and a["entity_id"] == doc_id for a in store._MEM_STORE["audit_log"])

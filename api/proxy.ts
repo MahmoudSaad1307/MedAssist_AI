@@ -99,6 +99,12 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
     const buffer = Buffer.from(await upstream.arrayBuffer());
     return res.status(upstream.status).send(buffer);
   } catch (err) {
+    if (err instanceof Error && (err.name === 'TimeoutError' || err.name === 'AbortError')) {
+      return res.status(504).json({
+        error: `Upstream gateway timed out after ${Math.round(UPSTREAM_TIMEOUT_MS / 1000)}s`,
+        code: 'TIMEOUT',
+      });
+    }
     const message = err instanceof Error ? err.message : 'Upstream gateway request failed';
     return res.status(502).json({ error: message, code: 'BAD_GATEWAY' });
   }

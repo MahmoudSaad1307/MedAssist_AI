@@ -160,13 +160,28 @@ export class ApiClient {
       }
 
       let errorBody: { error?: string; code?: string; details?: string[] } = {};
+      const rawText = await response.text().catch(() => '');
       try {
-        errorBody = await response.json();
+        const parsed = rawText ? JSON.parse(rawText) : null;
+        if (parsed && typeof parsed === 'object') {
+          errorBody = parsed as { error?: string; code?: string; details?: string[] };
+        } else {
+          throw new Error('Non-object JSON error response');
+        }
       } catch {
-        errorBody = {
-          error: response.statusText || 'Unknown Server Response',
-          code: 'INTERNAL_ERROR',
-        };
+        const trimmed = rawText.trim();
+        const plainSnippet = trimmed && !trimmed.startsWith('<') ? trimmed.slice(0, 180) : '';
+        if (response.status === 413) {
+          errorBody = {
+            error: plainSnippet || 'Upload exceeds the server proxy payload limit (HTTP 413)',
+            code: 'PAYLOAD_TOO_LARGE',
+          };
+        } else {
+          errorBody = {
+            error: plainSnippet || response.statusText || `HTTP ${response.status}`,
+            code: 'INTERNAL_ERROR',
+          };
+        }
       }
 
       throw ApiError.fromJson(errorBody, response.status);
@@ -202,6 +217,14 @@ export class ApiClient {
     return this.request<T>(path, {
       ...options,
       method: 'PUT',
+      body: JSON.stringify(body),
+    });
+  }
+
+  public patch<T>(path: string, body?: unknown, options?: RequestOptions): Promise<T> {
+    return this.request<T>(path, {
+      ...options,
+      method: 'PATCH',
       body: JSON.stringify(body),
     });
   }

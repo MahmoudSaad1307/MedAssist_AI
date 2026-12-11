@@ -2,17 +2,18 @@ import React from 'react';
 import type { KnowledgeDocument } from '../models/knowledge';
 import { DocumentStatusStepper } from './DocumentStatusStepper';
 import { Button } from '@/shared/ui/Button';
-import { RotateCw, Trash2, Building2, Calendar, FileText } from 'lucide-react';
+import { RotateCw, Trash2, Building2, Calendar, FileText, Pencil } from 'lucide-react';
 import { useReingestDocument } from '../api/knowledge.queries';
 import { useToast } from '@/shared/ui/use-toast';
 import { getErrorMessage } from '@/core/api/error-messages';
 
 interface DocumentRowProps {
   document: KnowledgeDocument;
+  onEdit: (doc: KnowledgeDocument) => void;
   onDelete: (doc: KnowledgeDocument) => void;
 }
 
-export const DocumentRow: React.FC<DocumentRowProps> = ({ document, onDelete }) => {
+export const DocumentRow: React.FC<DocumentRowProps> = ({ document, onEdit, onDelete }) => {
   const reingestMutation = useReingestDocument();
   const { toast } = useToast();
 
@@ -69,6 +70,17 @@ export const DocumentRow: React.FC<DocumentRowProps> = ({ document, onDelete }) 
 
         {/* Action Buttons */}
         <div className="flex items-center gap-2 shrink-0">
+          <Button
+            type="button"
+            variant="outline"
+            size="sm"
+            onClick={() => onEdit(document)}
+            aria-label={`Edit ${document.title}`}
+            leftIcon={<Pencil className="h-3.5 w-3.5" />}
+          >
+            Edit
+          </Button>
+
           <Button
             type="button"
             variant="outline"

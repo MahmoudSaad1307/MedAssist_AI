@@ -237,12 +237,12 @@ _GEMINI_TTS_CANDIDATES_CACHE: Dict[str, List[str]] = {}
 
 GEMINI_TTS_DIRECTOR_NOTES = {
     "ar": (
-        "Say aloud in a warm, calm, reassuring human voice with natural Egyptian Arabic intonation, "
-        "natural breathing, brief pauses at commas and clear stops between sentences, while pronouncing "
-        "any English medicine names smoothly and clearly in English"
+        "Warm, calm, reassuring medical assistant with natural Egyptian Arabic intonation, "
+        "natural breathing, brief pauses at commas, clear stops between sentences, and clear "
+        "English pronunciation for English medicine names"
     ),
     "en": (
-        "Say aloud in a warm, calm, reassuring human voice, unhurried and clear, with natural breathing, "
+        "Warm, calm, reassuring medical assistant, unhurried and clear, with natural breathing, "
         "brief pauses at commas and clear stops between sentences"
     ),
 }
@@ -304,6 +304,33 @@ def _resolve_gemini_tts_candidates(api_key: str) -> List[str]:
     return ranked
 
 
+def _build_gemini_tts_payload(
+    model: str,
+    text: str,
+    voice: str,
+    director: str,
+    *,
+    include_style: bool = True,
+) -> Dict[str, Any]:
+    """Build a Gemini TTS request keeping `parts[].text` strictly verbatim (never embedding style notes)."""
+    part: Dict[str, Any] = {"text": text}
+    payload: Dict[str, Any] = {
+        "contents": [{"role": "user", "parts": [part]}],
+        "generationConfig": {
+            "responseModalities": ["AUDIO"],
+            "speechConfig": {"voiceConfig": {"prebuiltVoiceConfig": {"voiceName": voice}}},
+        },
+    }
+    if include_style and director:
+        version_match = re.search(r"gemini-(\d+(?:\.\d+)?)", model)
+        version = float(version_match.group(1)) if version_match else 0.0
+        if version >= 3.0:
+            part["speechMetadata"] = {"style": director}
+        else:
+            payload["systemInstruction"] = {"parts": [{"text": director}]}
+    return payload
+
+
 def _synthesize_gemini_tts(
     text: str,
     language: str,
@@ -330,29 +357,46 @@ def _synthesize_gemini_tts(
     import base64
     import httpx
 
-    prompt_text = f'{director}:\n\n{text}'
-
     for model in candidates[:3]:
-        cache_path, cached = _cache_lookup(f"gemini:{model}:{voice}:{speed:.2f}:{director}:{text}")
+        cache_path, cached = _cache_lookup(f"gemini:v2:{model}:{voice}:{speed:.2f}:{director}:{text}")
         if cached:
             return cached
 
-        payload = {
-            "contents": [{"role": "user", "parts": [{"text": prompt_text}]}],
-            "generationConfig": {
-                "responseModalities": ["AUDIO"],
-                "speechConfig": {"voiceConfig": {"prebuiltVoiceConfig": {"voiceName": voice}}},
-            },
-        }
-        for attempt in range(2):
+        include_style = True
+        transient_retried = False
+        while True:
             try:
+                payload = _build_gemini_tts_payload(
+                    model,
+                    text,
+                    voice,
+                    director,
+                    include_style=include_style,
+                )
                 resp = httpx.post(
                     f"{GEMINI_API_BASE}/models/{model}:generateContent",
                     headers={"x-goog-api-key": api_key, "Content-Type": "application/json"},
                     json=payload,
                     timeout=90.0,
                 )
-                if resp.status_code in (429, 500, 503) and attempt == 0:
+                if resp.status_code == 400 and include_style:
+                    include_style = False
+                    continue
+                if resp.status_code == 429:
+                    lower_err = (resp.text or "").lower()
+                    if any(tok in lower_err for tok in ("quota", "billing", "limit exceeded", "resource_exhausted")) and transient_retried:
+                        if errors is not None:
+                            errors.append(f"Gemini TTS ({model}): rate limit or quota exceeded (HTTP 429)")
+                        return None
+                    if not transient_retried:
+                        transient_retried = True
+                        time.sleep(1.5)
+                        continue
+                    if errors is not None:
+                        errors.append(f"Gemini TTS ({model}): rate limit or quota exceeded (HTTP 429)")
+                    return None
+                if resp.status_code in (500, 503) and not transient_retried:
+                    transient_retried = True
                     time.sleep(1.5)
                     continue
                 resp.raise_for_status()
@@ -372,6 +416,7 @@ def _synthesize_gemini_tts(
                 if pcm:
                     _cache_store(cache_path, pcm)
                     return pcm
+                break
             except Exception as exc:  # noqa: BLE001
                 log.warning("Gemini TTS failed (%s/%s): %s", model, voice, exc)
                 if errors is not None:
@@ -694,25 +739,26 @@ def _wav_bytes_from_pcm(pcm_bytes: bytes) -> bytes:
     return buf.getvalue()
 
 
-def _write_wav_file(filename: str, pcm_bytes: bytes) -> str:
+def _write_wav_file(filename: str, pcm_bytes: bytes, *, persist_remote: bool = True) -> str:
     wav_bytes = _wav_bytes_from_pcm(pcm_bytes)
     filepath = os.path.join(AUDIO_STORE_DIR, filename)
     with open(filepath, "wb") as fh:
         fh.write(wav_bytes)
     # Persist to Supabase private PHI bucket when configured (survives ephemeral container restarts)
-    try:
-        from clients.storage_client import is_supabase_storage_enabled, upload_object
+    if persist_remote:
+        try:
+            from clients.storage_client import is_supabase_storage_enabled, upload_object
 
-        if is_supabase_storage_enabled():
-            coro = upload_object(f"audio/tts/{filename}", wav_bytes, "audio/wav")
-            try:
-                asyncio.get_running_loop()
-                with concurrent.futures.ThreadPoolExecutor(max_workers=1) as pool:
-                    pool.submit(lambda: asyncio.run(coro)).result(timeout=30)
-            except RuntimeError:
-                asyncio.run(coro)
-    except Exception as exc:
-        log.warning("Failed to persist TTS WAV to remote storage (%s): %s", filename, type(exc).__name__)
+            if is_supabase_storage_enabled():
+                coro = upload_object(f"audio/tts/{filename}", wav_bytes, "audio/wav")
+                try:
+                    asyncio.get_running_loop()
+                    with concurrent.futures.ThreadPoolExecutor(max_workers=1) as pool:
+                        pool.submit(lambda: asyncio.run(coro)).result(timeout=30)
+                except RuntimeError:
+                    asyncio.run(coro)
+        except Exception as exc:
+            log.warning("Failed to persist TTS WAV to remote storage (%s): %s", filename, type(exc).__name__)
     return filepath
 
 
@@ -721,13 +767,15 @@ def synthesize_speech(
     language: str = "en",
     voice: str | None = None,
     speed: float | None = 1.0,
+    *,
+    persist_remote: bool = True,
 ) -> Dict[str, Any]:
     """Contract S1: Synthesize text into an authenticated audio file and return metadata."""
     actual_speed = validate_tts_params(text, language, speed)
     pcm_bytes, num_samples = _synthesize_raw_frames(text, language, actual_speed)
 
     filename = f"tts_{uuid.uuid4().hex[:12]}.wav"
-    _write_wav_file(filename, pcm_bytes)
+    _write_wav_file(filename, pcm_bytes, persist_remote=persist_remote)
     duration_seconds = round(num_samples / SAMPLE_RATE, 2)
 
     return {

@@ -40,6 +40,9 @@ export const CONTRACT_ERROR_FALLBACKS: Record<string, string> = {
   DOCUMENT_NOT_FOUND: 'The guideline document was not found.',
   DOCUMENT_IN_USE: 'This guideline cannot be deleted because published educational materials cite it.',
   DUPLICATE_DOCUMENT: 'This exact document file has already been uploaded to the knowledge base.',
+  PAYLOAD_TOO_LARGE: 'The uploaded file exceeds the server payload size limit.',
+  STORAGE_UPLOAD_FAILED: 'Cloud storage rejected the file upload. Please try again.',
+  BAD_GATEWAY: 'The backend gateway failed to respond in time. Please try again.',
 
   // Education (N7–N10)
   CONTENT_NOT_FOUND: 'The educational article could not be found.',
@@ -57,11 +60,22 @@ export const CONTRACT_ERROR_FALLBACKS: Record<string, string> = {
   UNKNOWN_ERROR: 'An error occurred while processing your request. Please try again.',
 };
 
+const AI_DIAGNOSTIC_CODES = new Set([
+  'AI_UNAVAILABLE',
+  'AI_INVALID_OUTPUT',
+  'TTS_UNAVAILABLE',
+  'STT_UNAVAILABLE',
+  'INTERNAL_ERROR',
+]);
+
 const SERVICE_DIAGNOSTIC_CODES = new Set([
   'AI_UNAVAILABLE',
   'AI_INVALID_OUTPUT',
   'TTS_UNAVAILABLE',
   'STT_UNAVAILABLE',
+  'STORAGE_UPLOAD_FAILED',
+  'PAYLOAD_TOO_LARGE',
+  'BAD_GATEWAY',
   'TIMEOUT',
   'INTERNAL_ERROR',
 ]);
@@ -129,7 +143,7 @@ export function getErrorMessage(error: unknown): string {
     }
 
     const rawMsg = error.message?.trim() || '';
-    if (SERVICE_DIAGNOSTIC_CODES.has(error.code) && rawMsg) {
+    if (AI_DIAGNOSTIC_CODES.has(error.code) && rawMsg) {
       const specific = describeAiFailureReason(rawMsg, isAr);
       if (specific) {
         return specific;

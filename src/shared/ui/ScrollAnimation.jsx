@@ -14,16 +14,33 @@ export default function ScrollAnimation({
         if (typeof IntersectionObserver === 'undefined') {
             return;
         }
+        const el = ref.current;
+        if (!el) return;
+
+        const rect = el.getBoundingClientRect();
+        if (rect.top < window.innerHeight && rect.bottom > 0) {
+            setIsVisible(true);
+            return;
+        }
+
         const observer = new IntersectionObserver(([entry]) => {
             if (!entry) return;
             if (entry.isIntersecting) {
                 setIsVisible(true);
                 observer.disconnect();
             }
-        }, { threshold: 0.1 });
+        }, { threshold: 0, rootMargin: '50px 0px' });
 
-        if (ref.current) observer.observe(ref.current);
-        return () => observer.disconnect();
+        observer.observe(el);
+        const fallbackTimer = window.setTimeout(() => {
+            setIsVisible(true);
+            observer.disconnect();
+        }, 400);
+
+        return () => {
+            window.clearTimeout(fallbackTimer);
+            observer.disconnect();
+        };
     }, []);
 
     const variants = {
