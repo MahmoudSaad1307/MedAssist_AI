@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import json
+import logging
 import os
 from typing import Dict, Tuple
 
@@ -9,6 +10,8 @@ import httpx
 
 from core.errors import AppError
 from core.settings import load_settings
+
+log = logging.getLogger("medassist.storage")
 
 _GATEWAY_ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 FILE_STORE_DIR = os.path.join(_GATEWAY_ROOT, "file_store")
@@ -41,6 +44,29 @@ def is_supabase_storage_enabled() -> bool:
     return bool(url and key)
 
 
+def _supabase_error_detail(resp: httpx.Response) -> str:
+    """Extract a concise, secret-free error detail from a failed Supabase Storage response."""
+    detail = ""
+    try:
+        payload = resp.json()
+        if isinstance(payload, dict):
+            parts = [str(payload.get(k)).strip() for k in ("error", "message") if payload.get(k)]
+            detail = ": ".join(dict.fromkeys(p for p in parts if p))
+    except Exception:
+        detail = ""
+    if not detail:
+        raw = (resp.text or "").strip().replace("\n", " ")
+        detail = raw[:180]
+    return detail
+
+
+def _supabase_error(resp: httpx.Response, code: str, prefix: str) -> AppError:
+    detail = _supabase_error_detail(resp)
+    log.warning("%s (status=%s, detail=%s)", prefix, resp.status_code, detail or "none")
+    msg = f"{prefix} ({resp.status_code}: {detail})" if detail else f"{prefix} ({resp.status_code})"
+    return AppError(502, code, msg)
+
+
 async def upload_object(object_path: str, data: bytes, content_type: str) -> Dict[str, str]:
     """Upload bytes to Supabase (private PHI bucket vs public bucket) or local fallback.
 
@@ -63,7 +89,7 @@ async def upload_object(object_path: str, data: bytes, content_type: str) -> Dic
         async with httpx.AsyncClient(timeout=30.0) as client:
             resp = await client.post(upload_url, content=data, headers=headers)
         if resp.status_code >= 400:
-            raise AppError(502, "STORAGE_UPLOAD_FAILED", f"Supabase Storage upload failed ({resp.status_code})")
+            raise _supabase_error(resp, "STORAGE_UPLOAD_FAILED", "Supabase Storage upload failed")
         resolved_url = (
             auth_gateway_url
             if _is_phi_path(clean_path)
@@ -109,7 +135,7 @@ async def download_object(object_path: str) -> Tuple[bytes, str]:
         if resp.status_code == 404:
             raise AppError(404, "FILE_NOT_FOUND", "Stored file not found")
         if resp.status_code >= 400:
-            raise AppError(502, "STORAGE_FETCH_FAILED", f"Supabase Storage fetch failed ({resp.status_code})")
+            raise _supabase_error(resp, "STORAGE_FETCH_FAILED", "Supabase Storage fetch failed")
         return resp.content, resp.headers.get("content-type", "application/octet-stream")
 
     disk_path = os.path.abspath(os.path.join(FILE_STORE_DIR, clean_path))
@@ -140,7 +166,7 @@ async def create_signed_url(object_path: str, expires_in: int = 300) -> str:
     async with httpx.AsyncClient(timeout=15.0) as client:
         resp = await client.post(sign_url, json={"expiresIn": int(expires_in)}, headers=headers)
     if resp.status_code >= 400:
-        raise AppError(502, "STORAGE_SIGN_FAILED", f"Failed to create signed URL ({resp.status_code})")
+        raise _supabase_error(resp, "STORAGE_SIGN_FAILED", "Failed to create signed URL")
     signed_path = resp.json().get("signedURL") or ""
     if not signed_path:
         raise AppError(502, "STORAGE_SIGN_FAILED", "Supabase did not return signedURL")
@@ -172,7 +198,7 @@ async def create_signed_upload_url(object_path: str, expires_in: int = 300) -> D
     async with httpx.AsyncClient(timeout=15.0) as client:
         resp = await client.post(sign_url, json={"expiresIn": int(expires_in)}, headers=headers)
     if resp.status_code >= 400:
-        raise AppError(502, "STORAGE_SIGN_FAILED", f"Failed to create signed upload URL ({resp.status_code})")
+        raise _supabase_error(resp, "STORAGE_SIGN_FAILED", "Failed to create signed upload URL")
     data = resp.json()
     signed_url = data.get("url") or data.get("signedURL") or ""
     if not signed_url:

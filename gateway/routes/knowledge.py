@@ -14,6 +14,7 @@ from pydantic import BaseModel, ConfigDict
 from clients import storage_client
 from core.errors import AppError
 from core.security import require_roles
+from core.settings import load_settings
 from services import knowledge_service as ks
 
 router = APIRouter(prefix="/api", tags=["Medical Knowledge (N1–N6, X1)"])
@@ -46,10 +47,66 @@ class DocumentCreateIn(BaseModel):
     uploaded_by: Optional[str] = None
 
 
+class KnowledgeUploadInitIn(BaseModel):
+    model_config = ConfigDict(extra="ignore")
+    file_name: str
+    content_type: str = "application/octet-stream"
+    file_size_bytes: int
+
+
+_EXT_MIME = {
+    ".pdf": "application/pdf",
+    ".txt": "text/plain",
+    ".docx": "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+}
+
+
+def _resolve_knowledge_content_type(file_name: str, declared: str) -> str:
+    ctype = (declared or "").strip().lower()
+    if ctype and ctype != "application/octet-stream":
+        return ctype
+    return _EXT_MIME.get(ks.file_extension(file_name), "application/octet-stream")
+
+
 def _safe_filename(name: str) -> str:
     base = os.path.basename(name or "document.bin")
     cleaned = re.sub(r"[^A-Za-z0-9._-]+", "_", base).strip("._")
     return (cleaned or "document.bin")[:120]
+
+
+@router.post("/knowledge/uploads/init", status_code=201)
+async def init_knowledge_upload(request: Request, payload: KnowledgeUploadInitIn):
+    """Issue a short-lived signed PUT URL for knowledge documents (bypasses serverless proxy body limits)."""
+    require_roles(request, "admin")
+    file_name = (payload.file_name or "").strip()
+    if not file_name:
+        raise AppError(400, "INVALID_INPUT", "file_name is required")
+    ext = ks.file_extension(file_name)
+    if ext not in ks.ALLOWED_DOC_EXT:
+        raise AppError(400, "UNSUPPORTED_FILE_TYPE", "Only PDF, DOCX or TXT files are supported")
+
+    max_bytes = ks._max_upload_bytes()
+    if payload.file_size_bytes <= 0:
+        raise AppError(400, "INVALID_INPUT", "Uploaded file is empty")
+    if payload.file_size_bytes > max_bytes:
+        raise AppError(400, "INVALID_INPUT", f"File exceeds maximum {max_bytes // (1024 * 1024)} MB limit")
+
+    safe = _safe_filename(file_name)
+    object_path = f"knowledge/uploads/{uuid.uuid4().hex[:12]}_{safe}"
+    content_type = _resolve_knowledge_content_type(file_name, payload.content_type)
+    signed = await storage_client.create_signed_upload_url(object_path, expires_in=300)
+
+    gateway_base = (load_settings().gateway_base_url or "http://localhost:8000").rstrip("/")
+    return {
+        "storage_backend": signed.get("storage_backend", "local"),
+        "object_path": object_path,
+        "upload_url": signed["upload_url"],
+        "method": "PUT",
+        "headers": {"Content-Type": content_type},
+        "file_url": f"{gateway_base}/api/files/raw/{object_path}",
+        "original_filename": file_name,
+        "expires_in": int(signed.get("expires_in", "300")),
+    }
 
 
 @router.post("/files/upload", status_code=201)
