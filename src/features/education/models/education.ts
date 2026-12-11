@@ -32,6 +32,8 @@ export interface EducationContent {
   reviewed_by: string | null;
   reviewed_at: string | null;
   translations: { language: ContentLanguage; content_id: string }[];
+  audio_status?: 'ready' | 'generating' | 'failed' | 'missing';
+  media_error?: string | null;
   updated_at: string;
 }
 

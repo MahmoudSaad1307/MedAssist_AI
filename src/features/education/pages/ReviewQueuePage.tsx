@@ -70,8 +70,8 @@ const ReviewQueuePage: React.FC = () => {
             </h1>
             <p className="mt-0.5 text-xs text-[var(--text-secondary)]">
               {isAr
-                ? 'مسودات المحتوى التثقيفي المصاغة بالذكاء الاصطناعي في انتظار مراجعتك واعتمادك. معروضة من الأقدم إلى الأحدث.'
-                : 'AI-drafted education content pending your review. All items shown oldest first.'}
+                ? 'مسودات المحتوى التثقيفي المصاغة بالذكاء الاصطناعي في انتظار مراجعتك واعتمادك. معروضة من الأحدث إلى الأقدم.'
+                : 'AI-drafted education content pending your review. Shown newest first.'}
             </p>
           </div>
 

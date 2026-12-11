@@ -146,8 +146,8 @@ class EducationMockApi implements EducationApi {
       items = items.slice(0, req.limit);
     }
 
-    // Oldest first
-    items.sort((a, b) => new Date(a.created_at).getTime() - new Date(b.created_at).getTime());
+    // Newest first
+    items.sort((a, b) => new Date(b.created_at).getTime() - new Date(a.created_at).getTime());
 
     return { items, total: items.length };
   }

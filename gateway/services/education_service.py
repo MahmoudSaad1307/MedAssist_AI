@@ -255,7 +255,11 @@ def get_content(body: Dict[str, Any]) -> Dict[str, Any]:
         "updated_at": ks._iso(c["updated_at"]),
     }
     if audience == "doctor":
+        media_state = media.get_media_status(content_id)
+        audio_url = c.get("audio_url")
         result["safety_flags"] = c.get("safety_flags") or []
+        result["audio_status"] = "ready" if audio_url else media_state.get("audio_status") or "missing"
+        result["media_error"] = media_state.get("media_error")
     return result
 
 
@@ -646,7 +650,7 @@ def pending_list(body: Dict[str, Any]) -> Dict[str, Any]:
                 SELECT * FROM education_content
                  WHERE review_status = 'pending'
                    AND (%s::text IS NULL OR language = %s)
-                 ORDER BY created_at, content_id
+                 ORDER BY created_at DESC, content_id DESC
                  LIMIT %s
                 """,
                 (language, language, limit),
@@ -660,7 +664,7 @@ def pending_list(body: Dict[str, Any]) -> Dict[str, Any]:
                 for c in store["education"].values()
                 if c["review_status"] == "pending" and (language is None or c["language"] == language)
             ]
-            rows.sort(key=lambda r: (r["created_at"], r["content_id"]))
+            rows.sort(key=lambda r: (r["created_at"], r["content_id"]), reverse=True)
             rows = rows[:limit]
 
     items: List[Dict[str, Any]] = []
