@@ -50,3 +50,6 @@ __pycache__/
 .pytest_cache/
 gateway/audio_store/
 gateway/file_store/
+
+# Karim local development folder
+karim/

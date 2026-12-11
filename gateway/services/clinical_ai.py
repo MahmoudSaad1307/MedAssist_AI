@@ -15,8 +15,6 @@ import jsonschema
 from clients.ollama_client import generate_llm_completion
 from core.errors import AppError
 from core.settings import load_settings
-from database import get_db_cursor
-from repositories.store import _use_postgres
 
 _GATEWAY_ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 _PROMPTS_DIR = os.path.join(_GATEWAY_ROOT, "prompts")
@@ -265,51 +263,6 @@ async def generate_clinical_note(
         "model": model_used,
         "prompt_version": "clinical_note_v1",
     }
-
-
-def persist_ai_analysis_draft(
-    *,
-    analysis_id: str,
-    patient_id: str,
-    visit_id: Optional[str],
-    doctor_id: Optional[str],
-    kind: str,
-    language: str,
-    raw_text: str,
-    result: Dict[str, Any],
-    flagged: bool,
-    model: Optional[str] = None,
-    prompt_version: Optional[str] = None,
-) -> None:
-    """Persist structured draft in ai_analysis when Postgres schema includes it."""
-    if not _use_postgres():
-        return
-    try:
-        with get_db_cursor() as cur:
-            cur.execute(
-                """
-                INSERT INTO ai_analysis
-                (analysis_id, patient_id, visit_id, doctor_id, kind, language, raw_text, result, flagged, model, prompt_version, review_status)
-                VALUES (%s, %s, %s, %s, %s, %s, %s, %s::jsonb, %s, %s, %s, 'pending')
-                ON CONFLICT (analysis_id) DO NOTHING
-                """,
-                (
-                    analysis_id,
-                    patient_id,
-                    visit_id,
-                    doctor_id,
-                    kind,
-                    language if language in ("ar", "en") else "ar",
-                    raw_text,
-                    json.dumps(result, ensure_ascii=False),
-                    flagged,
-                    model,
-                    prompt_version,
-                ),
-            )
-    except Exception:
-        # Gracefully ignore if table is absent in partial dev databases
-        pass
 
 
 async def transcribe_audio_bytes(*, data: bytes, filename: str, content_type: str, language: str) -> Dict[str, Any]:

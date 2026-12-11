@@ -249,48 +249,24 @@ def _extraction_wire(row: Dict[str, Any], review: Optional[Dict[str, Any]]) -> D
     }
 
 
-def list_extractions(document_id: str) -> List[Dict[str, Any]]:
+def _list_extractions(cur, document_id: str) -> List[Dict[str, Any]]:
+    cur.execute(
+        f"""
+        {_EXTRACTION_JOIN_SQL}
+        WHERE r.document_id = %s
+        ORDER BY r.source_page, r.created_at, r.result_id
+        """,
+        (document_id,),
+    )
+    return [_row_to_extraction_wire(row) for row in cur.fetchall()]
+
+
+def list_extractions(document_id: str, *, cursor=None) -> List[Dict[str, Any]]:
+    if cursor is not None:
+        return _list_extractions(cursor, document_id)
     if _use_postgres():
         with get_db_cursor() as cur:
-            cur.execute(
-                """
-                SELECT r.*,
-                       v.status AS rv_status,
-                       v.verified_value_number AS verified_value_number,
-                       v.verified_unit AS verified_unit,
-                       v.verified_low AS verified_low,
-                       v.verified_high AS verified_high,
-                       v.flag_reason AS flag_reason,
-                       v.acknowledged_uncertain AS acknowledged_uncertain,
-                       v.reviewed_by AS reviewed_by,
-                       v.reviewed_at AS reviewed_at,
-                       v.version AS rv_version
-                FROM lab_extraction_results r
-                LEFT JOIN lab_result_review v ON v.result_id = r.result_id
-                WHERE r.document_id = %s
-                ORDER BY r.source_page, r.created_at, r.result_id
-                """,
-                (document_id,),
-            )
-            items = []
-            for row in cur.fetchall():
-                data = dict(row)
-                review = None
-                if data.get("rv_status") is not None:
-                    review = {
-                        "status": data["rv_status"],
-                        "verified_value_number": data.get("verified_value_number"),
-                        "verified_unit": data.get("verified_unit"),
-                        "verified_low": data.get("verified_low"),
-                        "verified_high": data.get("verified_high"),
-                        "flag_reason": data.get("flag_reason"),
-                        "acknowledged_uncertain": data.get("acknowledged_uncertain"),
-                        "reviewed_by": data.get("reviewed_by"),
-                        "reviewed_at": data.get("reviewed_at"),
-                        "version": data.get("rv_version"),
-                    }
-                items.append(_extraction_wire(data, review))
-            return items
+            return _list_extractions(cur, document_id)
     return [_extraction_wire(row, _REVIEW_MEM.get(row["result_id"])) for row in _RESULTS_MEM.get(document_id, [])]
 
 

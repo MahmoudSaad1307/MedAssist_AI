@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useRef, useState } from 'react';
 import { Sparkles, CheckCircle2, AlertTriangle, Send, Loader2 } from 'lucide-react';
 import { useAuthStore } from '@/core/auth/auth.store';
 import { usePreferencesStore } from '@/core/preferences/preferences.store';
@@ -27,6 +27,7 @@ const SymptomIntakePage: React.FC = () => {
   const [submittedMsg, setSubmittedMsg] = useState<string | null>(null);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
   const [loading, setLoading] = useState(false);
+  const confirmation = useRef<{ payload: string; id: string } | null>(null);
 
   const handleExtract = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -50,11 +51,17 @@ const SymptomIntakePage: React.FC = () => {
     setErrorMsg(null);
     try {
       const fullText = followUpAnswer ? `${text}\nإجابة المتابعة: ${followUpAnswer}` : text;
-      const res = await clinicApi.confirmSymptoms({
+      const payload = {
         patient_id: patientId,
         confirmed_text: fullText,
-        symptoms: extracted as unknown as Array<Record<string, unknown>>,
-      });
+        symptoms: extracted.map((symptom) => ({ ...symptom })),
+      };
+      const serialized = JSON.stringify(payload);
+      if (confirmation.current?.payload !== serialized) {
+        confirmation.current = { payload: serialized, id: crypto.randomUUID() };
+      }
+      const res = await clinicApi.confirmSymptoms({ ...payload, submission_id: confirmation.current.id });
+      confirmation.current = null;
       setSubmittedMsg(res.safety.label_ar);
     } catch (err) {
       setErrorMsg(getErrorMessage(err));

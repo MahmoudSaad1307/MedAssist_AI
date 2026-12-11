@@ -1,8 +1,10 @@
 from typing import Any, Dict, List, Optional
+from uuid import UUID
 from fastapi import APIRouter, Request
-from pydantic import BaseModel, ConfigDict
+from pydantic import BaseModel, ConfigDict, FiniteFloat
 from core.errors import AppError
 from core.ownership import require_patient_access
+from core.safety_engine import evaluate_intake_safety
 from core.security import require_roles
 from core.time import now_cairo_iso
 from repositories.clinic_store import ClinicRepository
@@ -25,9 +27,10 @@ class SymptomConfirmRequest(BaseModel):
     model_config = ConfigDict(extra="ignore")
 
     patient_id: str
+    submission_id: Optional[UUID] = None
     confirmed_text: str
     symptoms: List[Dict[str, Any]]
-    vitals: Optional[Dict[str, float]] = None
+    vitals: Optional[Dict[str, FiniteFloat]] = None
     visit_id: Optional[str] = None
     language: str = "ar"
 
@@ -65,6 +68,7 @@ class ReviewDecisionRequest(BaseModel):
 
     decision: str
     edited_text: Optional[str] = None
+    edited_fields: Optional[Dict[str, str]] = None
     reason: Optional[str] = None
 
 
@@ -73,53 +77,6 @@ class UpdateRuleRequest(BaseModel):
 
     threshold: float
     is_active: bool
-
-
-def _evaluate_safety_rules(text: str, vitals: Dict[str, float]) -> Dict[str, Any]:
-    rules = ClinicRepository.list_rules()
-    fired_rules = []
-    highest_priority = "routine"
-
-    def _raise(prio: str):
-        nonlocal highest_priority
-        order = {"routine": 0, "elevated": 1, "urgent": 2}
-        if order.get(prio, 0) > order.get(highest_priority, 0):
-            highest_priority = prio
-
-    for rule in rules:
-        if not rule.get("is_active"):
-            continue
-        param = rule["parameter"]
-        if param in vitals:
-            val = float(vitals[param])
-            thresh = float(rule["threshold"])
-            op = rule["operator"]
-            triggered = (
-                (op == "lt" and val < thresh)
-                or (op == "lte" and val <= thresh)
-                or (op == "gt" and val > thresh)
-                or (op == "gte" and val >= thresh)
-            )
-            if triggered:
-                fired_rules.append(rule["rule_name_ar"])
-                _raise(rule["priority"])
-
-    lower_text = text.lower()
-    urgent_keywords = ["ألم شديد بالصدر", "ضيق تنفس", "إغماء", "chest pain", "shortness of breath"]
-    elevated_keywords = ["حمى", "دوار", "خفقان", "fever", "dizzy"]
-    if any(k in lower_text for k in urgent_keywords):
-        fired_rules.append("تصنيف الأعراض: مؤشر خطورة عاجل")
-        _raise("urgent")
-    elif any(k in lower_text for k in elevated_keywords):
-        fired_rules.append("تصنيف الأعراض: مؤشر متابعة مرتفع")
-        _raise("elevated")
-
-    return {
-        "priority": highest_priority,
-        "fired_rules": fired_rules,
-        "label_ar": "تنبيه مولد بالذكاء الاصطناعي يتطلب مراجعة الطبيب" if highest_priority != "routine" else "حالة روتينية",
-        "requires_clinician_review": highest_priority != "routine",
-    }
 
 
 @router.post("/symptoms/extract")
@@ -136,61 +93,24 @@ async def extract_symptoms(request: Request, req: SymptomExtractRequest):
 @router.post("/symptoms/confirm", status_code=201)
 async def confirm_symptoms(request: Request, req: SymptomConfirmRequest):
     user = require_patient_access(request, req.patient_id)
-    safety = _evaluate_safety_rules(req.confirmed_text, req.vitals or {})
-
-    patient_name = req.patient_id
-    try:
-        patient_name = StoreRepository.get_patient(req.patient_id).get("full_name") or req.patient_id
-    except AppError:
-        pass
-
-    if safety["priority"] in ("elevated", "urgent"):
-        ClinicRepository.add_alert(
-            {
-                "source": "symptom-intake",
-                "patient_id": req.patient_id,
-                "patient_name": patient_name,
-                "doctor_id": user.get("doctor_id") if user.get("role") == "doctor" else None,
-                "priority": safety["priority"],
-                "reason_ar": f"{safety['label_ar']}: {req.confirmed_text[:100]}",
-                "reason_en": "AI-generated flag, clinician review required",
-            }
-        )
-
-    review_item = ClinicRepository.add_review_item(
+    patient_name = StoreRepository.get_patient(req.patient_id).get("full_name") or req.patient_id
+    return ClinicRepository.confirm_symptom_report(
         {
-            "entity_type": "symptom_report",
-            "entity_id": f"sym_{req.patient_id}",
             "patient_id": req.patient_id,
             "patient_name": patient_name,
             "title_ar": "تقرير أعراض المريض (بانتظار مراجعة الطبيب)",
             "preview_ar": req.confirmed_text,
             "source_label_ar": "بلاغ المريض",
-        }
-    )
-
-    clinical_ai.persist_ai_analysis_draft(
-        analysis_id=review_item["item_id"],
-        patient_id=req.patient_id,
-        visit_id=req.visit_id,
-        doctor_id=user.get("doctor_id") if user.get("role") == "doctor" else None,
-        kind="symptom_report",
-        language=req.language,
-        raw_text=req.confirmed_text,
-        result={"symptoms": req.symptoms, "safety": safety},
-        flagged=safety["priority"] in ("elevated", "urgent"),
-        prompt_version="symptoms_extract_v1",
-    )
-
-    StoreRepository.write_audit(
+        },
+        {
+            "visit_id": req.visit_id,
+            "doctor_id": user.get("doctor_id") if user.get("role") == "doctor" else None,
+            "language": req.language if req.language in ("ar", "en") else "ar",
+            "result": {"confirmed_symptoms": req.symptoms, "vitals": req.vitals or {}},
+        },
         actor=user["sub"],
-        action="symptom_report_confirmed",
-        workflow_id="symptom-intake",
-        entity_type="symptom_report",
-        entity_id=review_item["item_id"],
+        submission_id=req.submission_id,
     )
-
-    return {"status": "draft_saved", "safety": safety, "review_item_id": review_item["item_id"]}
 
 
 @router.post("/notes/generate")
@@ -221,7 +141,7 @@ async def detect_missing_info(request: Request, req: MissingInfoRequest):
 @router.post("/safety/check")
 def safety_check(request: Request, req: SafetyCheckRequest):
     require_patient_access(request, req.patient_id)
-    return _evaluate_safety_rules(req.text, req.vitals)
+    return evaluate_intake_safety(ClinicRepository.list_rules(), req.text, req.vitals)
 
 
 @router.get("/alerts")
@@ -281,15 +201,10 @@ def decide_review_item(item_id: str, request: Request, req: ReviewDecisionReques
         raise AppError(400, "INVALID_INPUT", "reason is required when rejecting")
 
     reviewer = user.get("doctor_id") or user["sub"]
-    res = ClinicRepository.decide_review_item(item_id, req.decision, reviewer, req.edited_text)
-    StoreRepository.write_audit(
-        actor=reviewer,
-        action=f"review_queue_{req.decision}",
-        workflow_id="human-approval",
-        entity_type=res["entity_type"],
-        entity_id=res["entity_id"],
+    return ClinicRepository.decide_review_item(
+        item_id, req.decision, reviewer, req.edited_text, reason=req.reason,
+        doctor_id=user.get("doctor_id"), edited_fields=req.edited_fields,
     )
-    return res
 
 
 @router.get("/patients/{patient_id}/timeline")

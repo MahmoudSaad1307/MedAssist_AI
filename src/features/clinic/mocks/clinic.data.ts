@@ -89,6 +89,7 @@ export interface ReviewQueueItem {
   preview_ar: string;
   source_label_ar: string;
   review_status: 'pending' | 'approved' | 'rejected';
+  draft_available?: boolean;
   created_at: string;
 }
 

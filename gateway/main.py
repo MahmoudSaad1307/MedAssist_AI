@@ -45,6 +45,7 @@ from routes import (
     embed,
     internal,
     internal_svc,
+    karim,
     knowledge,
     lab_explanations,
     llm,
@@ -145,6 +146,9 @@ app.include_router(clinical.router)
 app.include_router(documents.router)
 app.include_router(uploads.router)
 app.include_router(lab_explanations.router)
+
+# Karim: Safety Check (K1), Patient Timeline (K2), Clinical Draft Review (S4)
+app.include_router(karim.router)
 
 # Register Medical Knowledge (N1–N6, X1) & Patient Education (N7–N10, X2)
 app.include_router(knowledge.router)
