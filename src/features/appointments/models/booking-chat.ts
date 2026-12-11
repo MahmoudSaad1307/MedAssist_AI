@@ -315,6 +315,49 @@ export function saidAnyFor(text: string): FollowUp[] {
   );
 }
 
+// ---------- Days that have passed ----------
+
+const WEEKDAYS_EN = ['saturday', 'sunday', 'monday', 'tuesday', 'wednesday', 'thursday', 'friday'];
+const WEEKDAYS_AR = ['السبت', 'الأحد', 'الاثنين', 'الإثنين', 'التلات', 'الثلاثاء', 'الأربع', 'الأربعاء', 'الخميس', 'الجمعة'];
+
+/** A day that has passed: "yesterday", "last week", "two days ago", "امبارح", "الأسبوع اللي فات". */
+const PAST = [
+  'yesterday', 'ago', 'last week', 'last weekend', 'last month', 'last year', 'last night', 'previous week',
+  'previous day', 'past week', ...WEEKDAYS_EN.map((day) => `last ${day}`),
+  'أمس', 'بالأمس', 'امبارح', 'إمبارح', 'مبارح', 'البارحة', 'الأسبوع الماضي', 'الأسبوع اللي فات', 'الشهر الماضي',
+  'الشهر اللي فات', 'السنة الماضية', 'السنة اللي فاتت',
+  ...WEEKDAYS_AR.flatMap((day) => [`${day} الماضي`, `${day} الماضية`, `${day} اللي فات`, `${day} اللي فاتت`]),
+];
+
+/** A day still to come, so "I booked last week, move it to Sunday" asks for a later day. */
+const FUTURE = [
+  'today', 'tonight', 'tomorrow', 'next', 'coming', 'upcoming', 'later', 'after', ...WEEKDAYS_EN,
+  'اليوم', 'النهارده', 'النهاردة', 'الليلة', 'غدًا', 'غدا', 'بكرة', 'بكره', 'القادم', 'القادمة', 'الجاي', 'الجاية',
+  'بعد', ...WEEKDAYS_AR,
+];
+
+const PAST_PHRASES = phrasesOf(PAST);
+const FUTURE_PHRASES = phrasesOf(FUTURE);
+
+/** The text asks for a day that has passed ("book yesterday", "last week", "امبارح") and names no day still to come. */
+export function saysPast(text: string): boolean {
+  const { found, rest } = findPhrases(wordsOf(text), PAST_PHRASES);
+  return found && !findPhrases(rest, FUTURE_PHRASES).found;
+}
+
+/**
+ * Whether the request is for a day that has passed: the words say so, or every day M1 read is before today (the
+ * clinic's date). Refused at once in booking and rescheduling, never taken and confirmed.
+ */
+export function inThePast(result: ParseIntentResponse | null, said: string, today: string): boolean {
+  return saysPast(said) || (result !== null && result.intent.date_to < today);
+}
+
+/** What M1 read, from today on: "this week" on a Wednesday searches Wednesday to Friday. */
+export function fromToday(result: ParseIntentResponse, today: string): ParseIntentResponse {
+  return result.intent.date_from < today ? { ...result, intent: { ...result.intent, date_from: today } } : result;
+}
+
 // ---------- The request M1 reads ----------
 
 /**
@@ -478,6 +521,21 @@ export function beforeVisitText(
   return language === 'ar'
     ? `${asked} قبل موعدك الحالي (${visit})، ويمكن نقل الموعد إلى وقت لاحق فقط.`
     : `${asked} is before your current visit (${visit}), and a visit can only move to a later time.`;
+}
+
+/**
+ * A request for a day that has passed (inThePast): said instead of "Got it", and followed by the day question again.
+ * "Thursday 10 December has already passed, so I can only look from today on."
+ */
+export function pastText(result: ParseIntentResponse | null, today: string, language: ChatLanguage): string {
+  const asked =
+    result && result.intent.date_to < today
+      ? daysText(result.intent.date_from, result.intent.date_to, language)
+      : null;
+  if (language === 'ar') {
+    return `${asked ?? 'هذا اليوم'} قد مضى، لذلك أبحث فقط من اليوم فصاعدًا.`;
+  }
+  return `${asked ?? 'That day'} has already passed, so I can only look from today on.`;
 }
 
 /**
