@@ -42,6 +42,7 @@ export const CONTRACT_ERROR_FALLBACKS: Record<string, string> = {
   DUPLICATE_DOCUMENT: 'This exact document file has already been uploaded to the knowledge base.',
   PAYLOAD_TOO_LARGE: 'The uploaded file exceeds the server payload size limit.',
   STORAGE_UPLOAD_FAILED: 'Cloud storage rejected the file upload. Please try again.',
+  BAD_GATEWAY: 'The backend gateway failed to respond in time. Please try again.',
 
   // Education (N7–N10)
   CONTENT_NOT_FOUND: 'The educational article could not be found.',
@@ -74,6 +75,7 @@ const SERVICE_DIAGNOSTIC_CODES = new Set([
   'STT_UNAVAILABLE',
   'STORAGE_UPLOAD_FAILED',
   'PAYLOAD_TOO_LARGE',
+  'BAD_GATEWAY',
   'TIMEOUT',
   'INTERNAL_ERROR',
 ]);

@@ -110,6 +110,9 @@ describe('ApiError and Error Messages', () => {
     expect(
       getErrorMessage(new ApiError(502, 'STORAGE_UPLOAD_FAILED', 'Supabase Storage upload failed (400: Bucket not found)'))
     ).toMatch(/Cloud storage rejected.*Bucket not found/);
+    expect(
+      getErrorMessage(new ApiError(502, 'BAD_GATEWAY', 'Upstream request failed'))
+    ).toMatch(/backend gateway failed.*Upstream request failed/);
     await i18n.changeLanguage('ar');
   });
 });

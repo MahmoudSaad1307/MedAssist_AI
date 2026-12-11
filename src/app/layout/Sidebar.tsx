@@ -7,6 +7,7 @@ import {
   Calendar,
   Bell,
   ClipboardList,
+  ClipboardCheck,
   Search,
   BookOpen,
   FileText,
@@ -66,6 +67,7 @@ export const Sidebar: React.FC<SidebarProps> = ({ onItemClick }) => {
     { to: '/followups/doctor', label: isAr ? 'فرز المتابعات' : 'Follow-up Triage', icon: ClipboardList },
     { to: '/knowledge', label: t('nav.knowledge'), icon: Search },
     { to: '/education/generate', label: t('nav.generateContent'), icon: BookOpen },
+    { to: '/education/review', label: isAr ? 'مراجعة التثقيف الطبي' : 'Education Review', icon: ClipboardCheck },
     { to: '/profile', label: t('nav.profile'), icon: Settings },
   ];
 

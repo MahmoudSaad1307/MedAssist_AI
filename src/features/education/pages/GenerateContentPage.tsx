@@ -28,7 +28,9 @@ const GenerateContentPage: React.FC = () => {
   };
 
   const hasFallbackItems = Boolean(generatedItems?.some((item) => item.source === 'fallback'));
-  const showAiWarning = hasFallbackItems || generationWarnings.length > 0;
+  const pendingAudioWarnings = generationWarnings.filter((w) => w.endsWith('audio_pending'));
+  const otherWarnings = generationWarnings.filter((w) => !w.endsWith('audio_pending'));
+  const showAiWarning = hasFallbackItems || otherWarnings.length > 0;
 
   return (
     <div className="mx-auto max-w-xl space-y-6">
@@ -73,18 +75,36 @@ const GenerateContentPage: React.FC = () => {
                 <AlertTriangle className="h-5 w-5 flex-shrink-0 text-amber-600 dark:text-amber-400 mt-0.5" aria-hidden="true" />
                 <div className="space-y-1 text-xs text-amber-800 dark:text-amber-200">
                   <p className="font-semibold">
-                    {isAr
-                      ? 'تنبيه: تعذر استخدام الذكاء الاصطناعي — تم حفظ مسودة من المصادر مباشرة'
-                      : 'Warning: AI was unavailable — extractive fallback draft saved instead'}
+                    {hasFallbackItems
+                      ? isAr
+                        ? 'تنبيه: تعذر استخدام الذكاء الاصطناعي — تم حفظ مسودة من المصادر مباشرة'
+                        : 'Warning: AI was unavailable — extractive fallback draft saved instead'
+                      : isAr
+                      ? 'تنبيهات أثناء التوليد'
+                      : 'Generation notices'}
                   </p>
-                  {generationWarnings.length > 0 && (
+                  {otherWarnings.length > 0 && (
                     <ul className="list-disc ps-4 space-y-0.5">
-                      {generationWarnings.map((w, idx) => (
+                      {otherWarnings.map((w, idx) => (
                         <li key={idx}>{w}</li>
                       ))}
                     </ul>
                   )}
                 </div>
+              </div>
+            )}
+
+            {pendingAudioWarnings.length > 0 && (
+              <div
+                className="flex items-start gap-3 rounded-xl border border-teal-200 bg-teal-50 p-4 dark:border-teal-800/40 dark:bg-teal-900/20"
+                role="status"
+              >
+                <Sparkles className="h-5 w-5 flex-shrink-0 text-teal-600 dark:text-teal-400 mt-0.5" aria-hidden="true" />
+                <p className="text-xs text-teal-800 dark:text-teal-200">
+                  {isAr
+                    ? 'تم حفظ المسودات بنجاح. يتم الآن إنهاء توليد الصوت في الخلفية وسيظهر في قائمة المراجعة خلال لحظات.'
+                    : 'Drafts saved. Audio narration is finishing in the background and will appear in the Review Queue shortly.'}
+                </p>
               </div>
             )}
 

@@ -11,7 +11,7 @@ import logging
 import os
 import re
 import uuid
-from concurrent.futures import ThreadPoolExecutor
+from concurrent.futures import ThreadPoolExecutor, wait as wait_futures
 from typing import Any, Dict, List, Optional
 from xml.sax.saxutils import escape
 
@@ -243,6 +243,7 @@ def build_audio(content_id: str) -> Optional[str]:
             language=c["language"],
             voice=None,
             speed=1.0,
+            persist_remote=False,
         )
     except AppError as exc:
         log.warning("TTS skipped for %s (%s: %s)", content_id, exc.code, exc.error)
@@ -306,8 +307,70 @@ def generate_for(content_id: str, *, image: Optional[bool] = None, audio: Option
     }
 
 
-def generate_many(content_ids: List[str]) -> Dict[str, Dict[str, Any]]:
+_AUDIO_BG_POOL = ThreadPoolExecutor(max_workers=4, thread_name_prefix="edu_audio_bg")
+
+
+def _audio_sync_wait_seconds() -> float:
+    raw = os.getenv("EDUCATION_MEDIA_SYNC_WAIT_SECONDS", "").strip()
+    if not raw:
+        return 12.0
+    try:
+        return max(0.0, float(raw))
+    except ValueError:
+        return 12.0
+
+
+def generate_many(content_ids: List[str], *, audio_wait_seconds: Optional[float] = None) -> Dict[str, Dict[str, Any]]:
+    """Generate SVG cards immediately and wait briefly for audio before letting slow TTS finish in background."""
     if not content_ids:
         return {}
-    with ThreadPoolExecutor(max_workers=min(4, len(content_ids)), thread_name_prefix="edu_media") as pool:
-        return dict(zip(content_ids, pool.map(generate_for, content_ids)))
+
+    want_image = _env_bool("EDUCATION_GENERATE_IMAGE", True)
+    want_audio = _env_bool("EDUCATION_GENERATE_AUDIO", True)
+    wait_budget = _audio_sync_wait_seconds() if audio_wait_seconds is None else max(0.0, audio_wait_seconds)
+
+    out: Dict[str, Dict[str, Any]] = {
+        cid: {"image_url": None, "audio_url": None, "warnings": []}
+        for cid in content_ids
+    }
+
+    if want_image:
+        def _img(cid: str):
+            try:
+                return build_image(cid), None
+            except Exception:
+                log.exception("Image generation failed for %s", cid)
+                return None, "image_failed"
+
+        with ThreadPoolExecutor(max_workers=min(4, len(content_ids)), thread_name_prefix="edu_img") as pool:
+            for cid, (img_url, warn) in zip(content_ids, pool.map(_img, content_ids)):
+                out[cid]["image_url"] = img_url
+                if warn:
+                    out[cid]["warnings"].append(warn)
+
+    if want_audio:
+        def _aud(cid: str):
+            try:
+                url = build_audio(cid)
+                return url, None if url else "audio_unavailable"
+            except Exception:
+                log.exception("Audio generation failed for %s", cid)
+                return None, "audio_failed"
+
+        futures = {cid: _AUDIO_BG_POOL.submit(_aud, cid) for cid in content_ids}
+        done, not_done = wait_futures(futures.values(), timeout=wait_budget)
+        for cid, fut in futures.items():
+            if fut in done:
+                aud_url, warn = fut.result()
+                out[cid]["audio_url"] = aud_url
+                if warn:
+                    out[cid]["warnings"].append(warn)
+            elif fut in not_done:
+                out[cid]["warnings"].append("audio_pending")
+
+    for cid in content_ids:
+        row = _get_education_row(cid)
+        if row:
+            out[cid]["image_url"] = row.get("image_url") or out[cid]["image_url"]
+            out[cid]["audio_url"] = row.get("audio_url") or out[cid]["audio_url"]
+    return out

@@ -97,11 +97,47 @@ def get_llm_config() -> Dict[str, Any]:
 
 
 def _max_retries() -> int:
-    return max(0, _env_int("PROVIDER_MAX_RETRIES", 3))
+    return max(0, _env_int("PROVIDER_MAX_RETRIES", 2))
 
 
 def _retry_max_wait() -> float:
-    return max(0.0, _env_float("PROVIDER_RETRY_MAX_WAIT_SECONDS", 20.0))
+    return max(0.0, _env_float("PROVIDER_RETRY_MAX_WAIT_SECONDS", 4.0))
+
+
+def _retry_total_budget() -> float:
+    return max(0.0, _env_float("PROVIDER_RETRY_BUDGET_SECONDS", 6.0))
+
+
+def _extract_provider_message(raw_body: str) -> str:
+    """Return a concise, secret-free error message from a JSON/text provider error body."""
+    raw = (raw_body or "").strip()
+    if not raw:
+        return ""
+    try:
+        data = json.loads(raw)
+        if isinstance(data, dict):
+            err = data.get("error")
+            if isinstance(err, dict) and err.get("message"):
+                return str(err["message"]).strip()[:200]
+            for key in ("detail", "message", "error"):
+                if isinstance(data.get(key), str) and data[key].strip():
+                    return data[key].strip()[:200]
+    except Exception:
+        pass
+    return raw.replace("\n", " ")[:200]
+
+
+def _should_fail_fast_429(headers: Optional[Mapping[str, str]], raw_body: str, budget_left: float) -> bool:
+    """Return True when HTTP 429 won't recover within interactive request timeout budget."""
+    lower = (raw_body or "").lower()
+    if any(tok in lower for tok in ("insufficient_quota", "exceeded your current quota", "tokens per day", "requests per day", "daily limit", "billing")):
+        return True
+    if headers:
+        for name in ("retry-after", "x-ratelimit-reset-tokens", "x-ratelimit-reset-requests"):
+            hint = _parse_seconds(headers.get(name))
+            if hint is not None and (hint + 0.25) > budget_left:
+                return True
+    return False
 
 
 def _parse_seconds(value: Optional[str]) -> Optional[float]:
@@ -186,22 +222,36 @@ class EmbeddingProviderError(Exception):
 def _post_embeddings(url: str, payload: Dict[str, Any], headers: Dict[str, str], timeout: float) -> Dict[str, Any]:
     attempt = 0
     max_retries = _max_retries()
+    waited = 0.0
+    budget = _retry_total_budget()
     while True:
         try:
             with httpx.Client(timeout=timeout) as client:
                 resp = client.post(url, json=payload, headers=headers)
         except httpx.TransportError as exc:
-            if attempt >= max_retries:
+            if attempt >= max_retries or waited >= budget:
                 raise
             attempt += 1
-            _pause("Embeddings", attempt, exc.__class__.__name__)
+            secs = min(retry_wait_seconds(attempt), max(0.0, budget - waited))
+            waited += secs
+            log.warning("Embeddings: %s, retry %d/%d in %.1fs", exc.__class__.__name__, attempt, max_retries, secs)
+            sleep(secs)
             continue
-        if resp.status_code in RETRYABLE_STATUS and attempt < max_retries:
+        lower_headers = {k.lower(): v for k, v in resp.headers.items()}
+        if resp.status_code == 429 and _should_fail_fast_429(lower_headers, resp.text, max(0.0, budget - waited)):
+            break
+        if resp.status_code in RETRYABLE_STATUS and attempt < max_retries and waited < budget:
             attempt += 1
-            _pause("Embeddings", attempt, f"HTTP {resp.status_code}", {k.lower(): v for k, v in resp.headers.items()})
+            secs = min(retry_wait_seconds(attempt, lower_headers), max(0.0, budget - waited))
+            if secs <= 0:
+                break
+            waited += secs
+            log.warning("Embeddings: HTTP %s, retry %d/%d in %.1fs", resp.status_code, attempt, max_retries, secs)
+            sleep(secs)
             continue
         break
     if resp.status_code >= 400:
+        detail = _extract_provider_message(resp.text)
         if resp.status_code in (401, 403):
             log.error("Embedding provider rejected key (HTTP %s); check EMBEDDING_API_KEY", resp.status_code)
             raise EmbeddingProviderError(
@@ -209,11 +259,11 @@ def _post_embeddings(url: str, payload: Dict[str, Any], headers: Dict[str, str],
                 status=resp.status_code,
             )
         if resp.status_code == 429:
-            log.error("Embedding provider rate limit/quota exceeded (HTTP 429): %s", resp.text[:200])
-            raise EmbeddingProviderError(
-                "Embedding provider rate limit or quota exceeded (HTTP 429); try again shortly",
-                status=429,
-            )
+            log.error("Embedding provider rate limit/quota exceeded (HTTP 429): %s", detail or resp.text[:200])
+            msg = "Embedding provider rate limit or quota exceeded (HTTP 429); try again shortly"
+            if detail:
+                msg = f"Embedding provider rate limit or quota exceeded (HTTP 429: {detail})"
+            raise EmbeddingProviderError(msg, status=429)
         log.error("Embedding provider HTTP %s: %s", resp.status_code, resp.text[:200])
         raise EmbeddingProviderError(f"Embedding provider returned HTTP {resp.status_code}", status=resp.status_code)
     return resp.json()
@@ -372,19 +422,33 @@ def _send_llm(
 ) -> Tuple[str, str]:
     attempt = 0
     max_retries = _max_retries()
+    waited = 0.0
+    budget = _retry_total_budget()
     while True:
         try:
             return _chat_completion(messages, response_format, temperature, workflow_id)
         except ProviderHTTPError as exc:
-            if exc.status not in RETRYABLE_STATUS or attempt >= max_retries:
+            if exc.status == 429 and _should_fail_fast_429(exc.headers, exc.body, max(0.0, budget - waited)):
+                raise
+            if exc.status not in RETRYABLE_STATUS or attempt >= max_retries or waited >= budget:
                 raise
             attempt += 1
-            _pause(f"LLM {workflow_id}", attempt, f"HTTP {exc.status}", exc.headers)
+            secs = min(retry_wait_seconds(attempt, exc.headers), max(0.0, budget - waited))
+            if secs <= 0:
+                raise
+            waited += secs
+            log.warning("LLM %s: HTTP %s, retry %d/%d in %.1fs", workflow_id, exc.status, attempt, max_retries, secs)
+            sleep(secs)
         except (httpx.TimeoutException, httpx.TransportError) as exc:
-            if attempt >= max_retries:
+            if attempt >= max_retries or waited >= budget:
                 raise
             attempt += 1
-            _pause(f"LLM {workflow_id}", attempt, exc.__class__.__name__)
+            secs = min(retry_wait_seconds(attempt), max(0.0, budget - waited))
+            if secs <= 0:
+                raise
+            waited += secs
+            log.warning("LLM %s: %s, retry %d/%d in %.1fs", workflow_id, exc.__class__.__name__, attempt, max_retries, secs)
+            sleep(secs)
 
 
 def _strict_compatible(schema: Dict[str, Any]) -> bool:
@@ -504,7 +568,13 @@ def generate_knowledge_llm(
         if exc.status in (401, 403):
             raise AppError(503, "AI_UNAVAILABLE", "AI provider rejected the API key (check LLM_API_KEY)") from exc
         if exc.status == 429:
-            raise AppError(503, "AI_UNAVAILABLE", "AI provider rate limit or quota exceeded (HTTP 429), try again shortly") from exc
+            detail = _extract_provider_message(exc.body)
+            msg = (
+                f"AI provider rate limit or quota exceeded (HTTP 429: {detail})"
+                if detail
+                else "AI provider rate limit or quota exceeded (HTTP 429), try again shortly"
+            )
+            raise AppError(503, "AI_UNAVAILABLE", msg) from exc
         raise AppError(503, "AI_UNAVAILABLE", f"AI provider returned HTTP {exc.status}") from exc
     except httpx.TimeoutException as exc:
         _audit_safe(

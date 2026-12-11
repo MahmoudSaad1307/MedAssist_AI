@@ -51,10 +51,10 @@ const ReviewQueuePage: React.FC = () => {
     );
   }
 
-  function updateItemState(contentId: string, patch: Partial<ReviewItemState>) {
+  function updateItemState(item: PendingReviewItem, patch: Partial<ReviewItemState>) {
     setItemStates((prev) => ({
       ...prev,
-      [contentId]: { ...getItemState({ content_id: contentId } as PendingReviewItem), ...patch },
+      [item.content_id]: { ...(prev[item.content_id] ?? getItemState(item)), ...patch },
     }));
   }
 
@@ -93,10 +93,9 @@ const ReviewQueuePage: React.FC = () => {
         </div>
       </ScrollAnimation>
 
-      <ScrollAnimation variant="fade-up" delay={150}>
-        <QueryBoundary
-          query={query}
-          isEmpty={(data) => data.items.length === 0}
+      <QueryBoundary
+        query={query}
+        isEmpty={(data) => data.items.length === 0}
           emptyTitle={isAr ? 'قائمة المراجعة فارغة' : 'Review Queue Empty'}
           emptyDescription={
             isAr
@@ -136,18 +135,18 @@ const ReviewQueuePage: React.FC = () => {
                     : `${pendingItems.length} item${pendingItems.length !== 1 ? 's' : ''} pending review`}
                 </p>
 
-                {pendingItems.map((item, index) => {
+                {pendingItems.map((item) => {
                   const state = getItemState(item);
                   const isRtl = item.language === 'ar';
 
                   return (
-                    <ScrollAnimation key={item.content_id} variant="fade-up" delay={index * 100}>
-                      <section
-                        className="space-y-4 rounded-2xl border border-[var(--border-default)] bg-[var(--surface-card)] p-4 sm:p-6"
-                        aria-label={`Review item: ${item.title}`}
-                        lang={item.language}
-                        dir={isRtl ? 'rtl' : 'ltr'}
-                      >
+                    <section
+                      key={item.content_id}
+                      className="space-y-4 rounded-2xl border border-[var(--border-default)] bg-[var(--surface-card)] p-4 sm:p-6"
+                      aria-label={`Review item: ${item.title}`}
+                      lang={item.language}
+                      dir={isRtl ? 'rtl' : 'ltr'}
+                    >
                         {/* Item header */}
                         <div className="flex flex-wrap items-start gap-3">
                           <div className="flex-1 min-w-0">
@@ -174,11 +173,11 @@ const ReviewQueuePage: React.FC = () => {
                         <ReviewPanel
                           item={item}
                           editedText={state.editedText}
-                          onEditedTextChange={(val) => updateItemState(item.content_id, { editedText: val })}
+                          onEditedTextChange={(val) => updateItemState(item, { editedText: val })}
                           editedCaption={state.editedCaption}
-                          onEditedCaptionChange={(val) => updateItemState(item.content_id, { editedCaption: val })}
+                          onEditedCaptionChange={(val) => updateItemState(item, { editedCaption: val })}
                           editedAudioTranscript={state.editedAudioTranscript}
-                          onEditedAudioTranscriptChange={(val) => updateItemState(item.content_id, { editedAudioTranscript: val })}
+                          onEditedAudioTranscriptChange={(val) => updateItemState(item, { editedAudioTranscript: val })}
                           isEditing={state.isEditing}
                         />
 
@@ -194,22 +193,20 @@ const ReviewQueuePage: React.FC = () => {
                             }}
                             isEditing={state.isEditing}
                             onToggleEdit={() =>
-                              updateItemState(item.content_id, { isEditing: !state.isEditing })
+                              updateItemState(item, { isEditing: !state.isEditing })
                             }
                             onApproved={() =>
-                              updateItemState(item.content_id, { approved: true, isEditing: false })
+                              updateItemState(item, { approved: true, isEditing: false })
                             }
                           />
                         </div>
                       </section>
-                    </ScrollAnimation>
                   );
                 })}
               </div>
             );
           }}
         </QueryBoundary>
-      </ScrollAnimation>
     </div>
   );
 };
