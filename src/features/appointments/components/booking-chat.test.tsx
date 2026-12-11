@@ -85,6 +85,13 @@ async function answer(words: string, box = 'Your answer', send = 'Send') {
 
 const sentTexts = () => parse.mock.calls.map(([request]) => request.text);
 
+// The examples are early December 2026: the clinic's date is pinned before them, since a day that has passed is refused.
+beforeEach(() => {
+  vi.useFakeTimers({ toFake: ['Date'] });
+  vi.setSystemTime(new Date('2026-12-01T08:00:00Z'));
+});
+afterEach(() => vi.useRealTimers());
+
 describe('Step 1 goes on as a conversation when the first message leaves out the day or the time', () => {
   beforeEach(() => {
     useDevStore.getState().setLanguage('en');
@@ -143,6 +150,25 @@ describe('Step 1 goes on as a conversation when the first message leaves out the
     const request = 'I want to book with a doctor at 10 pm. Visit day: Sunday';
     await waitFor(() => expect(onSuccess).toHaveBeenCalledWith(final, request));
     expect(sentTexts()).toEqual(['I want to book with a doctor at 10 pm', request]);
+  });
+
+  it('refuses a day that has passed at once, keeps the time, and never goes on with it', async () => {
+    vi.setSystemTime(new Date('2026-12-11T08:00:00Z')); // Friday 11 December
+    const final = understood('Sun 13 Dec, evening', 'evening', 'Cardiology', ['2026-12-13', '2026-12-13']);
+    parse
+      .mockResolvedValueOnce(understood('Thu 10 Dec, evening', 'evening', 'Cardiology', ['2026-12-10', '2026-12-10']))
+      .mockResolvedValueOnce(final);
+    const onSuccess = start('10 dec in the evening');
+
+    expect(
+      await screen.findByText(
+        /^Thursday 10 December has already passed, so I can only look from today on\. Which day would you like to come\?/
+      )
+    ).toBeInTheDocument();
+    expect(onSuccess).not.toHaveBeenCalled();
+
+    await answer('Sunday');
+    await waitFor(() => expect(onSuccess).toHaveBeenCalledWith(final, 'Visit time: in the evening. Visit day: Sunday'));
   });
 
   it('asks the time of day when only a day was given, and a quick answer works too', async () => {

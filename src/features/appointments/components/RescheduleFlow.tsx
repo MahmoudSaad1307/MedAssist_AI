@@ -23,6 +23,7 @@ import { appointmentKeys } from '../api/appointments.keys';
 import { requestedMinutes } from '../models/best-slots';
 import { asSoonAsPossible } from '../models/booking-chat';
 import { bookingDoctorName } from '../models/doctor-directory';
+import { clinicToday } from '../models/clinic-dates';
 import { canMoveTo, rescheduleSearch } from '../models/reschedule';
 
 interface RescheduleFlowProps {
@@ -243,7 +244,7 @@ const RescheduleSteps: React.FC<RescheduleStepsProps> = ({
   }
 
   // 2. The best free times for what was asked, after the current visit.
-  const search = rescheduleSearch(asked.result, appointment);
+  const search = rescheduleSearch(asked.result, appointment, clinicToday());
   const earliest = asSoonAsPossible(asked.result.summary_text);
   const otherDoctorNamed =
     asked.result.intent.doctor_id !== null && asked.result.intent.doctor_id !== appointment.doctor_id;

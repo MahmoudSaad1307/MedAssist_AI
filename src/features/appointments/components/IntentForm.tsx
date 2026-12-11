@@ -12,6 +12,9 @@ import {
   FOLLOW_UPS,
   MAX_REQUEST_CHARS,
   beforeVisitText,
+  fromToday,
+  inThePast,
+  pastText,
   chatRequest,
   earliestAnswer,
   isNotUnderstood,
@@ -124,8 +127,26 @@ export const IntentForm: React.FC<IntentFormProps> = ({
         opening = FOLLOW_UPS.when.noPreference[language];
       }
 
+      const today = clinicToday();
+      if (inThePast(result, request, today)) {
+        // A day that has passed ("yesterday", "last week", 10 December on the 11th): say so and ask for another day.
+        // M1 won't read the message again; the time it asked for is kept as an answer.
+        const time = result ? timeAnswer(result, language) : null;
+        setChat({
+          firstMessage: request,
+          firstRequest: '',
+          result: null,
+          question: 'day',
+          settled,
+          answers: time ? [time] : [],
+          opening: pastText(result, today, language),
+        });
+        return;
+      }
+      if (result && !visit) result = fromToday(result, today);
+
       if (result && visit) {
-        const later = fromVisitOn(result, visit);
+        const later = fromVisitOn(result, visit, today);
         if (later === 'before') {
           // Its day is before the visit being moved: say so and ask for another day. M1 won't read the message
           // again, or it might keep that day; the time it asked for is kept as an answer.

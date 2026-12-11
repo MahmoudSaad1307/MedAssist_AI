@@ -89,6 +89,13 @@ const offered = async () =>
     button.getAttribute('aria-label')
   );
 
+// The examples are early December 2026: the clinic's date is pinned before them, since a day that has passed is refused.
+beforeEach(() => {
+  vi.useFakeTimers({ toFake: ['Date'] });
+  vi.setSystemTime(new Date('2026-12-01T08:00:00Z'));
+});
+afterEach(() => vi.useRealTimers());
+
 describe('Rescheduling: said or typed like booking, only to a later free time', () => {
   beforeEach(async () => {
     await i18n.changeLanguage('en');
@@ -183,6 +190,34 @@ describe('Rescheduling: said or typed like booking, only to a later free time', 
     answer('Sunday');
     expect(await offered()).toEqual(['Move to Sun 6 Dec at 10:00 with Dr. Tarek Mansour']);
     expect(lastRead()).toBe('Visit time: in the morning. Visit day: Sunday');
+  });
+
+  it('refuses "yesterday" and "last week" at once, whatever day the AI read', async () => {
+    parse
+      .mockResolvedValueOnce(understood('Mon 30 Nov, evening', ['2026-11-30', '2026-11-30'], 'evening'))
+      // The AI may read "last week" as a week still to come: the words are refused anyway.
+      .mockResolvedValueOnce(understood('Sat 5 Dec to Fri 11 Dec', ['2026-12-05', '2026-12-11']))
+      .mockResolvedValueOnce(understood('Sun 6 Dec, evening', ['2026-12-06', '2026-12-06'], 'evening'));
+    listSlots.mockResolvedValue({ items: [slot('2026-12-06', '18:00', '18:30')], total: 1 });
+    openReschedule();
+
+    ask('yesterday evening');
+    expect(
+      await screen.findByText(
+        /^Monday 30 November has already passed, so I can only look from today on\. Which day would you like to come\?/
+      )
+    ).toBeInTheDocument();
+
+    answer('last week');
+    expect(
+      await screen.findByText(/^That day has already passed, so I can only look from today on\./)
+    ).toBeInTheDocument();
+    expect(listSlots).not.toHaveBeenCalled();
+
+    // The evening still holds; neither past day is read again.
+    answer('Sunday');
+    expect(await offered()).toEqual(['Move to Sun 6 Dec at 18:00 with Dr. Tarek Mansour']);
+    expect(lastRead()).toBe('Visit time: in the evening. Visit day: Sunday');
   });
 
   it('refuses an earlier day given as an answer too, and asks for another day', async () => {

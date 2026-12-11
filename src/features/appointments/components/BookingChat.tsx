@@ -12,6 +12,9 @@ import {
   MAX_ANSWER_CHARS,
   answered,
   beforeVisitText,
+  fromToday,
+  inThePast,
+  pastText,
   chatRequest,
   earliestAnswer,
   isNotUnderstood,
@@ -182,8 +185,17 @@ export const BookingChat: React.FC<BookingChatProps> = ({
         if (isNotUnderstood(error)) return null; // no day and no time in the whole request yet
         throw error;
       });
+      const today = clinicToday();
+      if (inThePast(understood, words, today)) {
+        // A day that has passed: say so and ask for another day. The answer isn't kept, so M1 never reads it again.
+        setOpen('day');
+        setMisses(0);
+        say(sentences(pastText(understood, today, language), FOLLOW_UPS.day.question[language]));
+        return;
+      }
+      if (understood && !visit) understood = fromToday(understood, today);
       if (understood && visit) {
-        const later = fromVisitOn(understood, visit);
+        const later = fromVisitOn(understood, visit, today);
         if (later === 'before') {
           // Rescheduling to a day before the visit: say so and ask for another day. The answer isn't kept, so M1
           // never reads that day again.
