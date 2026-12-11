@@ -10,6 +10,7 @@ import type {
   ListPendingResponse,
   ApprovalRequest,
   ApprovalResponse,
+  RegenerateMediaResponse,
 } from '../models/education';
 import { apiClient } from '@/core/api/api-client';
 
@@ -44,6 +45,14 @@ class EducationHttpApi implements EducationApi {
 
   async approveContent(req: ApprovalRequest): Promise<ApprovalResponse> {
     return apiClient.post<ApprovalResponse>('/api/approvals', req);
+  }
+
+  async regenerateMedia(contentId: string): Promise<RegenerateMediaResponse> {
+    return apiClient.post<RegenerateMediaResponse>(
+      `/api/education/${encodeURIComponent(contentId)}/media`,
+      undefined,
+      { timeoutMs: 90000 }
+    );
   }
 }
 

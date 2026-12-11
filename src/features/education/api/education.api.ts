@@ -9,6 +9,7 @@ import type {
   ListPendingResponse,
   ApprovalRequest,
   ApprovalResponse,
+  RegenerateMediaResponse,
 } from '../models/education';
 
 export interface EducationApi {
@@ -17,5 +18,6 @@ export interface EducationApi {
   generateContent(req: GenerateContentRequest): Promise<GenerateContentResponse>;
   listPendingReview(req: ListPendingRequest): Promise<ListPendingResponse>;
   approveContent(req: ApprovalRequest): Promise<ApprovalResponse>;
+  regenerateMedia(contentId: string): Promise<RegenerateMediaResponse>;
 }
 

@@ -42,6 +42,11 @@ describe('ReviewQueuePage', () => {
           caption: 'Blood sugar monitoring during pregnancy',
           alt_text: 'Blood sugar monitoring diagram',
           audio_transcript: 'Gestational diabetes affects blood sugar during pregnancy.',
+          image: {
+            url: 'https://proj.supabase.co/storage/v1/object/public/medassist-files/knowledge/images/edu_0015.svg',
+            alt_text: 'Blood sugar monitoring diagram',
+          },
+          audio_url: 'https://proj.supabase.co/storage/v1/object/public/medassist-files/knowledge/audio/edu_0015.wav',
           safety_flags: [],
           source_passages: [
             {
@@ -72,9 +77,61 @@ describe('ReviewQueuePage', () => {
       screen.getByText('Gestational diabetes affects blood sugar during pregnancy. Ask your doctor.')
     ).toBeInTheDocument();
 
+    const img = screen.getByRole('img', { name: 'Blood sugar monitoring diagram' });
+    expect(img).toHaveAttribute(
+      'src',
+      'https://proj.supabase.co/storage/v1/object/public/medassist-files/knowledge/images/edu_0015.svg'
+    );
+    expect(screen.getByRole('region', { name: /Audio player: Understanding Gestational Diabetes/i })).toBeInTheDocument();
+
     fireEvent.click(screen.getByRole('button', { name: /edit/i }));
     expect(
       screen.getByLabelText('Edit explanation text')
     ).toHaveValue('Gestational diabetes affects blood sugar during pregnancy. Ask your doctor.');
+  });
+
+  it('shows exact media diagnostics and lets doctor retry generating missing media', async () => {
+    vi.spyOn(educationApi, 'listPendingReview').mockResolvedValue({
+      total: 1,
+      items: [
+        {
+          content_id: 'edu_0016',
+          topic: 'hypertension',
+          language: 'en',
+          title: 'Understanding Hypertension',
+          text: 'Monitor blood pressure regularly. Ask your doctor.',
+          caption: null,
+          alt_text: null,
+          audio_transcript: 'Monitor blood pressure regularly.',
+          image: null,
+          audio_url: null,
+          audio_status: 'failed',
+          media_error: 'audio_unavailable: Speech synthesis failed: Gemini TTS (429 quota exceeded)',
+          safety_flags: [],
+          source_passages: [],
+          created_at: '2026-12-11T22:00:00Z',
+        },
+      ],
+    });
+
+    const regenSpy = vi.spyOn(educationApi, 'regenerateMedia').mockResolvedValue({
+      content_id: 'edu_0016',
+      image_url: 'https://proj.supabase.co/storage/v1/object/public/medassist-files/knowledge/images/edu_0016.svg',
+      audio_url: null,
+      warnings: ['audio_unavailable: Speech synthesis failed: still rate limited'],
+    });
+
+    renderPage();
+
+    await waitFor(() => {
+      expect(screen.getByText(/Gemini TTS \(429 quota exceeded\)/)).toBeInTheDocument();
+    });
+
+    fireEvent.click(screen.getByRole('button', { name: /Generate Media/i }));
+
+    await waitFor(() => {
+      expect(regenSpy).toHaveBeenCalledWith('edu_0016');
+      expect(screen.getByText(/still rate limited/)).toBeInTheDocument();
+    });
   });
 });

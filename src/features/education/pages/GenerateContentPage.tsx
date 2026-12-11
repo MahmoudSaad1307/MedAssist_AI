@@ -109,27 +109,56 @@ const GenerateContentPage: React.FC = () => {
             )}
 
             <ul className="space-y-2" aria-label="Generated content items">
-              {generatedItems.map((item) => (
-                <li
-                  key={item.content_id}
-                  className="flex items-center justify-between gap-3 rounded-lg border border-[var(--border-default)] bg-[var(--surface-card)] px-4 py-3"
-                >
-                  <div className="text-sm">
-                    <span className="font-medium text-[var(--text-primary)] uppercase">{item.language}</span>
-                    <span className="ms-2 text-xs text-[var(--text-secondary)]">{item.content_id}</span>
-                  </div>
-                  <div className="flex items-center gap-2">
-                    {item.source === 'fallback' && (
-                      <span className="inline-flex items-center rounded-full bg-red-100 px-2 py-0.5 text-xs font-medium text-red-700 dark:bg-red-900/30 dark:text-red-300">
-                        {isAr ? 'بديل بدون AI' : 'Fallback (No AI)'}
+              {generatedItems.map((item) => {
+                const audioPendingForItem = pendingAudioWarnings.some((w) => w.startsWith(`${item.language}:`));
+                return (
+                  <li
+                    key={item.content_id}
+                    className="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-[var(--border-default)] bg-[var(--surface-card)] px-4 py-3"
+                  >
+                    <div className="text-sm">
+                      <span className="font-medium text-[var(--text-primary)] uppercase">{item.language}</span>
+                      <span className="ms-2 text-xs text-[var(--text-secondary)]">{item.content_id}</span>
+                    </div>
+                    <div className="flex flex-wrap items-center gap-2">
+                      <span
+                        className={`inline-flex items-center rounded-full px-2 py-0.5 text-xs font-medium ${
+                          item.image_url
+                            ? 'bg-emerald-100 text-emerald-700 dark:bg-emerald-900/30 dark:text-emerald-300'
+                            : 'bg-red-100 text-red-700 dark:bg-red-900/30 dark:text-red-300'
+                        }`}
+                      >
+                        {item.image_url
+                          ? isAr ? 'الصورة جاهزة' : 'Image ✓'
+                          : isAr ? 'بدون صورة' : 'No Image'}
                       </span>
-                    )}
-                    <span className="inline-flex items-center rounded-full bg-amber-100 px-2 py-0.5 text-xs font-medium text-amber-700 dark:bg-amber-900/30 dark:text-amber-300">
-                      {item.review_status}
-                    </span>
-                  </div>
-                </li>
-              ))}
+                      <span
+                        className={`inline-flex items-center rounded-full px-2 py-0.5 text-xs font-medium ${
+                          item.audio_url
+                            ? 'bg-emerald-100 text-emerald-700 dark:bg-emerald-900/30 dark:text-emerald-300'
+                            : audioPendingForItem
+                            ? 'bg-teal-100 text-teal-700 dark:bg-teal-900/30 dark:text-teal-300'
+                            : 'bg-red-100 text-red-700 dark:bg-red-900/30 dark:text-red-300'
+                        }`}
+                      >
+                        {item.audio_url
+                          ? isAr ? 'الصوت جاهز' : 'Audio ✓'
+                          : audioPendingForItem
+                          ? isAr ? 'جاري توليد الصوت…' : 'Audio generating…'
+                          : isAr ? 'الصوت غير متاح' : 'Audio unavailable'}
+                      </span>
+                      {item.source === 'fallback' && (
+                        <span className="inline-flex items-center rounded-full bg-red-100 px-2 py-0.5 text-xs font-medium text-red-700 dark:bg-red-900/30 dark:text-red-300">
+                          {isAr ? 'بديل بدون AI' : 'Fallback (No AI)'}
+                        </span>
+                      )}
+                      <span className="inline-flex items-center rounded-full bg-amber-100 px-2 py-0.5 text-xs font-medium text-amber-700 dark:bg-amber-900/30 dark:text-amber-300">
+                        {item.review_status}
+                      </span>
+                    </div>
+                  </li>
+                );
+              })}
             </ul>
 
             <div className="flex flex-wrap gap-3 pt-2">

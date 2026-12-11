@@ -10,6 +10,7 @@ import asyncio
 import logging
 import os
 import re
+import threading
 import uuid
 from concurrent.futures import ThreadPoolExecutor, wait as wait_futures
 from typing import Any, Dict, List, Optional
@@ -189,53 +190,81 @@ def _source_line(content_id: str) -> str:
     return f"Source: {row['title']}" + (f" ({', '.join(bits)})" if bits else "")
 
 
-def build_image(content_id: str) -> Optional[str]:
+_MEDIA_STATUS_LOCK = threading.Lock()
+_MEDIA_STATUS: Dict[str, Dict[str, Any]] = {}
+
+
+def _set_media_status(content_id: str, **updates: Any) -> None:
+    with _MEDIA_STATUS_LOCK:
+        entry = _MEDIA_STATUS.setdefault(content_id, {"audio_status": None, "media_error": None})
+        entry.update(updates)
+
+
+def get_media_status(content_id: str) -> Dict[str, Any]:
+    with _MEDIA_STATUS_LOCK:
+        entry = _MEDIA_STATUS.get(content_id)
+        return dict(entry) if entry else {"audio_status": None, "media_error": None}
+
+
+def _build_image_checked(content_id: str) -> Tuple[Optional[str], Optional[str]]:
     c = _get_education_row(content_id)
     if not c:
-        return None
-    points = c.get("key_points") or derive_key_points(c["text"])
-    svg = render_card(
-        title=c["title"],
-        key_points=points,
-        caption=c.get("caption") or c["title"],
-        alt_text=c.get("image_alt_text") or c.get("caption") or c["title"],
-        language=c["language"],
-        source_line=_source_line(content_id),
-    )
-    filename = f"{content_id}_{uuid.uuid4().hex[:8]}.svg"
-    uploaded = _run_async(
-        storage_client.upload_object(f"knowledge/images/{filename}", svg.encode("utf-8"), "image/svg+xml")
-    )
-    url = _media_public_url(uploaded, "images", filename)
-    caption = c.get("caption") or c["title"]
-    alt = c.get("image_alt_text") or caption
+        return None, "image_failed: content item not found"
+    try:
+        points = c.get("key_points") or derive_key_points(c["text"])
+        svg = render_card(
+            title=c["title"],
+            key_points=points,
+            caption=c.get("caption") or c["title"],
+            alt_text=c.get("image_alt_text") or c.get("caption") or c["title"],
+            language=c["language"],
+            source_line=_source_line(content_id),
+        )
+        filename = f"{content_id}_{uuid.uuid4().hex[:8]}.svg"
+        uploaded = _run_async(
+            storage_client.upload_object(f"knowledge/images/{filename}", svg.encode("utf-8"), "image/svg+xml")
+        )
+        url = _media_public_url(uploaded, "images", filename)
+        caption = c.get("caption") or c["title"]
+        alt = c.get("image_alt_text") or caption
 
-    if _use_postgres():
-        with get_db_cursor() as cur:
-            cur.execute(
-                """
-                UPDATE education_content
-                   SET image_url = %s, caption = %s, image_alt_text = %s
-                 WHERE content_id = %s
-                """,
-                (url, caption, alt, content_id),
-            )
-    else:
-        with ks._MEM_LOCK:
-            edu = ks._KNOWLEDGE_MEM_STORE["education"].get(content_id)
-            if edu is not None:
-                edu["image_url"] = url
-                edu["caption"] = caption
-                edu["image_alt_text"] = alt
+        if _use_postgres():
+            with get_db_cursor() as cur:
+                cur.execute(
+                    """
+                    UPDATE education_content
+                       SET image_url = %s, caption = %s, image_alt_text = %s
+                     WHERE content_id = %s
+                    """,
+                    (url, caption, alt, content_id),
+                )
+        else:
+            with ks._MEM_LOCK:
+                edu = ks._KNOWLEDGE_MEM_STORE["education"].get(content_id)
+                if edu is not None:
+                    edu["image_url"] = url
+                    edu["caption"] = caption
+                    edu["image_alt_text"] = alt
+        return url, None
+    except AppError as exc:
+        log.warning("Image generation failed for %s (%s: %s)", content_id, exc.code, exc.error)
+        return None, f"image_failed: {exc.error}"
+    except Exception as exc:
+        log.exception("Image generation failed for %s", content_id)
+        return None, f"image_failed: {exc.__class__.__name__}: {str(exc)[:160]}"
+
+
+def build_image(content_id: str) -> Optional[str]:
+    url, _ = _build_image_checked(content_id)
     return url
 
 
-def build_audio(content_id: str) -> Optional[str]:
+def _build_audio_checked(content_id: str) -> Tuple[Optional[str], Optional[str]]:
     c = _get_education_row(content_id)
     if not c or not c.get("audio_transcript"):
-        return None
+        return None, "audio_unavailable: missing audio_transcript"
     if not _env_bool("TTS_ENABLED", True):
-        return None
+        return None, "audio_unavailable: TTS_ENABLED is false"
 
     try:
         tts_res = tts_engine.synthesize_speech(
@@ -247,12 +276,15 @@ def build_audio(content_id: str) -> Optional[str]:
         )
     except AppError as exc:
         log.warning("TTS skipped for %s (%s: %s)", content_id, exc.code, exc.error)
-        return None
+        return None, f"audio_unavailable: {exc.error}"
+    except Exception as exc:
+        log.exception("Audio synthesis failed for %s", content_id)
+        return None, f"audio_failed: {exc.__class__.__name__}: {str(exc)[:160]}"
 
     local_name = os.path.basename(tts_res["audio_url"])
     local_path = os.path.join(tts_engine.AUDIO_STORE_DIR, local_name)
     if not os.path.exists(local_path):
-        return None
+        return None, "audio_failed: synthesized WAV file missing on disk"
     with open(local_path, "rb") as fh:
         wav_bytes = fh.read()
     try:
@@ -260,20 +292,32 @@ def build_audio(content_id: str) -> Optional[str]:
     except OSError:
         pass
 
-    filename = f"{content_id}_{uuid.uuid4().hex[:8]}.wav"
-    uploaded = _run_async(
-        storage_client.upload_object(f"knowledge/audio/{filename}", wav_bytes, "audio/wav")
-    )
-    url = _media_public_url(uploaded, "audio", filename)
+    try:
+        filename = f"{content_id}_{uuid.uuid4().hex[:8]}.wav"
+        uploaded = _run_async(
+            storage_client.upload_object(f"knowledge/audio/{filename}", wav_bytes, "audio/wav")
+        )
+        url = _media_public_url(uploaded, "audio", filename)
 
-    if _use_postgres():
-        with get_db_cursor() as cur:
-            cur.execute("UPDATE education_content SET audio_url = %s WHERE content_id = %s", (url, content_id))
-    else:
-        with ks._MEM_LOCK:
-            edu = ks._KNOWLEDGE_MEM_STORE["education"].get(content_id)
-            if edu is not None:
-                edu["audio_url"] = url
+        if _use_postgres():
+            with get_db_cursor() as cur:
+                cur.execute("UPDATE education_content SET audio_url = %s WHERE content_id = %s", (url, content_id))
+        else:
+            with ks._MEM_LOCK:
+                edu = ks._KNOWLEDGE_MEM_STORE["education"].get(content_id)
+                if edu is not None:
+                    edu["audio_url"] = url
+        return url, None
+    except AppError as exc:
+        log.warning("Audio storage upload failed for %s (%s: %s)", content_id, exc.code, exc.error)
+        return None, f"audio_failed: {exc.error}"
+    except Exception as exc:
+        log.exception("Audio upload failed for %s", content_id)
+        return None, f"audio_failed: {exc.__class__.__name__}: {str(exc)[:160]}"
+
+
+def build_audio(content_id: str) -> Optional[str]:
+    url, _ = _build_audio_checked(content_id)
     return url
 
 
@@ -285,19 +329,17 @@ def generate_for(content_id: str, *, image: Optional[bool] = None, audio: Option
     audio_url: Optional[str] = None
 
     if want_image:
-        try:
-            image_url = build_image(content_id)
-        except Exception:
-            log.exception("Image generation failed for %s", content_id)
-            warnings.append("image_failed")
+        image_url, img_warn = _build_image_checked(content_id)
+        if img_warn:
+            warnings.append(img_warn)
     if want_audio:
-        try:
-            audio_url = build_audio(content_id)
-            if not audio_url:
-                warnings.append("audio_unavailable")
-        except Exception:
-            log.exception("Audio generation failed for %s", content_id)
-            warnings.append("audio_failed")
+        _set_media_status(content_id, audio_status="generating", media_error=None)
+        audio_url, aud_warn = _build_audio_checked(content_id)
+        if aud_warn:
+            warnings.append(aud_warn)
+            _set_media_status(content_id, audio_status="failed", media_error=aud_warn)
+        else:
+            _set_media_status(content_id, audio_status="ready", media_error=None)
 
     row = _get_education_row(content_id)
     return {
@@ -335,27 +377,22 @@ def generate_many(content_ids: List[str], *, audio_wait_seconds: Optional[float]
     }
 
     if want_image:
-        def _img(cid: str):
-            try:
-                return build_image(cid), None
-            except Exception:
-                log.exception("Image generation failed for %s", cid)
-                return None, "image_failed"
-
         with ThreadPoolExecutor(max_workers=min(4, len(content_ids)), thread_name_prefix="edu_img") as pool:
-            for cid, (img_url, warn) in zip(content_ids, pool.map(_img, content_ids)):
+            for cid, (img_url, warn) in zip(content_ids, pool.map(_build_image_checked, content_ids)):
                 out[cid]["image_url"] = img_url
                 if warn:
                     out[cid]["warnings"].append(warn)
+                    _set_media_status(cid, media_error=warn)
 
     if want_audio:
         def _aud(cid: str):
-            try:
-                url = build_audio(cid)
-                return url, None if url else "audio_unavailable"
-            except Exception:
-                log.exception("Audio generation failed for %s", cid)
-                return None, "audio_failed"
+            _set_media_status(cid, audio_status="generating", media_error=None)
+            url, warn = _build_audio_checked(cid)
+            if warn:
+                _set_media_status(cid, audio_status="failed", media_error=warn)
+            else:
+                _set_media_status(cid, audio_status="ready", media_error=None)
+            return url, warn
 
         futures = {cid: _AUDIO_BG_POOL.submit(_aud, cid) for cid in content_ids}
         done, not_done = wait_futures(futures.values(), timeout=wait_budget)

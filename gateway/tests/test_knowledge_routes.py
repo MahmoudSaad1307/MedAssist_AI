@@ -240,9 +240,14 @@ def test_n9_no_sources_and_end_to_end_generation_review_edit_and_media(monkeypat
     assert client.get(f"/api/education/{en_id}?audience=patient").status_code == 403
     assert client.get(f"/api/education/{en_id}?audience=doctor", headers=doc_h).status_code == 200
 
-    # Doctor sees it in N10 pending queue
+    # Doctor sees it in N10 pending queue (with image, audio_url, and audio_status='ready')
     pend = client.get("/api/education/pending", headers=doc_h)
     assert pend.status_code == 200 and pend.json()["total"] == 2
+    pend_en = next(i for i in pend.json()["items"] if i["content_id"] == en_id)
+    assert pend_en["image"]["url"] == items[0]["image_url"]
+    assert pend_en["audio_url"] == items[0]["audio_url"]
+    assert pend_en["audio_status"] == "ready"
+    assert pend_en["media_error"] is None
 
     # Admin CANNOT approve education_content
     assert (

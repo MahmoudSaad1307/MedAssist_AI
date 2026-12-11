@@ -367,3 +367,41 @@ def test_education_media_returns_quickly_when_audio_is_slow(monkeypatch, tmp_pat
     assert res["edu_slow"]["image_url"] is not None
     assert "audio_pending" in res["edu_slow"]["warnings"]
     gate.set()
+
+
+def test_education_media_exposes_exact_tts_error_in_warnings_and_pending_queue(monkeypatch, tmp_path):
+    from clients import tts_engine
+    from services import education_service as edu
+    from services import knowledge_media as media
+
+    monkeypatch.setattr(storage_client, "FILE_STORE_DIR", str(tmp_path))
+    store_data = edu._ensure_mem_edu()
+    store_data["education"]["edu_err"] = {
+        "content_id": "edu_err",
+        "topic": "diabetes",
+        "language": "en",
+        "title": "Diabetes Guide",
+        "text": "Keep blood sugar steady. Ask your doctor.",
+        "caption": "Diabetes Guide",
+        "image_alt_text": "Diabetes Guide",
+        "audio_url": None,
+        "audio_transcript": "Keep blood sugar steady.",
+        "key_points": ["Keep blood sugar steady."],
+        "safety_flags": [],
+        "review_status": "pending",
+        "created_at": "2026-12-12T00:00:00+02:00",
+    }
+
+    def fail_tts(*_a, **_kw):
+        raise AppError(503, "TTS_UNAVAILABLE", "Speech synthesis failed: Gemini TTS (429 quota exceeded)")
+
+    monkeypatch.setattr(tts_engine, "synthesize_speech", fail_tts)
+    res = media.generate_for("edu_err", image=True, audio=True)
+    assert res["image_url"] is not None
+    assert res["audio_url"] is None
+    assert any("429 quota exceeded" in w for w in res["warnings"])
+
+    pending = edu.pending_list({})
+    row = next(i for i in pending["items"] if i["content_id"] == "edu_err")
+    assert row["audio_status"] == "failed"
+    assert "429 quota exceeded" in (row["media_error"] or "")

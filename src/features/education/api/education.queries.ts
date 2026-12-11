@@ -31,6 +31,12 @@ export function usePendingReviews(req: ListPendingRequest) {
     queryKey: educationKeys.pendingList(req),
     queryFn: () => educationApi.listPendingReview(req),
     staleTime: 1000 * 30,
+    refetchInterval: (query) => {
+      const data = query.state.data;
+      if (!data) return false;
+      const hasGeneratingAudio = data.items.some((item) => item.audio_status === 'generating');
+      return hasGeneratingAudio ? 3000 : false;
+    },
   });
 }
 
@@ -59,6 +65,18 @@ export function useApproveContent() {
       void queryClient.invalidateQueries({
         queryKey: educationKeys.detail(variables.entity_id, 'doctor'),
       });
+    },
+  });
+}
+
+export function useRegenerateMedia() {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: (contentId: string) => educationApi.regenerateMedia(contentId),
+    onSuccess: (_, contentId) => {
+      void queryClient.invalidateQueries({ queryKey: educationKeys.pending() });
+      void queryClient.invalidateQueries({ queryKey: educationKeys.lists() });
+      void queryClient.invalidateQueries({ queryKey: educationKeys.detail(contentId, 'doctor') });
     },
   });
 }

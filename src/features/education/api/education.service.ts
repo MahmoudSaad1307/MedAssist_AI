@@ -10,6 +10,7 @@ import type {
   ListPendingResponse,
   ApprovalRequest,
   ApprovalResponse,
+  RegenerateMediaResponse,
 } from '../models/education';
 import { educationHttpApi } from './education.http';
 import { executeApiCall } from '@/core/api/mock-runner';
@@ -43,6 +44,10 @@ class EducationService implements EducationApi {
 
   async approveContent(req: ApprovalRequest): Promise<ApprovalResponse> {
     return this.run('S4', (api) => api.approveContent(req), () => educationHttpApi.approveContent(req));
+  }
+
+  async regenerateMedia(contentId: string): Promise<RegenerateMediaResponse> {
+    return this.run('N8', (api) => api.regenerateMedia(contentId), () => educationHttpApi.regenerateMedia(contentId));
   }
 }
 

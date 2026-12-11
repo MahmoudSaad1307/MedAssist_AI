@@ -13,6 +13,7 @@ import type {
   EducationContentSummary,
   PendingReviewItem,
   GeneratedContentItem,
+  RegenerateMediaResponse,
 } from '../models/education';
 import {
   MOCK_EDUCATION_CONTENT,
@@ -201,6 +202,21 @@ class EducationMockApi implements EducationApi {
       review_status: finalStatus,
       reviewed_by: req.reviewer_id,
       reviewed_at: reviewedAt,
+    };
+  }
+
+  async regenerateMedia(contentId: string): Promise<RegenerateMediaResponse> {
+    await delay(300);
+    const pending = this.pendingItems.find((p) => p.content_id === contentId);
+    const existing = this.items.find((c) => c.content_id === contentId);
+    if (!pending && !existing) {
+      throw new ApiError(404, 'CONTENT_NOT_FOUND', `Content ${contentId} not found.`);
+    }
+    return {
+      content_id: contentId,
+      image_url: pending?.image?.url ?? existing?.image?.url ?? null,
+      audio_url: pending?.audio_url ?? existing?.audio?.url ?? null,
+      warnings: [],
     };
   }
 }

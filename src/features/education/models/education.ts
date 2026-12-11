@@ -66,8 +66,17 @@ export interface GeneratedContentItem {
   content_id: string;
   language: ContentLanguage;
   review_status: ReviewStatus;
+  image_url?: string | null;
+  audio_url?: string | null;
   source?: 'ai' | 'fallback';
   safety_flags?: string[];
+}
+
+export interface RegenerateMediaResponse {
+  content_id: string;
+  image_url: string | null;
+  audio_url: string | null;
+  warnings: string[];
 }
 
 /** N9 response */
@@ -102,6 +111,8 @@ export interface PendingReviewItem {
   audio_transcript: string;
   image?: { url: string; alt_text: string } | null;
   audio_url?: string | null;
+  audio_status?: 'ready' | 'generating' | 'failed' | 'missing';
+  media_error?: string | null;
   safety_flags?: EducationSafetyFlag[];
   source_passages: PendingSourcePassage[];
   created_at: string;

@@ -665,6 +665,13 @@ def pending_list(body: Dict[str, Any]) -> Dict[str, Any]:
 
     items: List[Dict[str, Any]] = []
     for c in rows:
+        media_state = media.get_media_status(c["content_id"])
+        audio_url = c.get("audio_url")
+        audio_status = (
+            "ready"
+            if audio_url
+            else media_state.get("audio_status") or "missing"
+        )
         items.append(
             {
                 "content_id": c["content_id"],
@@ -676,7 +683,9 @@ def pending_list(body: Dict[str, Any]) -> Dict[str, Any]:
                 "alt_text": c.get("image_alt_text"),
                 "audio_transcript": c["audio_transcript"],
                 "image": _image_out(c),
-                "audio_url": c.get("audio_url"),
+                "audio_url": audio_url,
+                "audio_status": audio_status,
+                "media_error": media_state.get("media_error"),
                 "safety_flags": c.get("safety_flags") or [],
                 "source_passages": [
                     {"chunk_id": s["chunk_id"], "text": s["passage_text"], "source": ks.source_out(s)}
