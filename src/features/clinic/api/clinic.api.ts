@@ -9,6 +9,20 @@ import type {
   TimelineEvent,
 } from '../mocks/clinic.data';
 
+type TimelineFilter = 'all' | 'visit' | 'lab' | 'medication';
+
+interface TimelinePage {
+  items: Array<{
+    event_id: string;
+    event_type: string;
+    event_at: string;
+    title: string;
+    detail: string | null;
+    status: string | null;
+  }>;
+  total: number;
+}
+
 export const clinicApi = {
   getSpecialties: async () =>
     (await apiClient.get<{ specialties: Specialty[] }>('/api/specialties')).specialties,
@@ -45,16 +59,45 @@ export const clinicApi = {
   getReviewQueue: async (status?: string) =>
     (await apiClient.get<{ items: ReviewQueueItem[] }>('/api/review-queue', { params: { status } })).items,
 
-  decideReviewItem: (itemId: string, decision: 'approve' | 'edit' | 'reject', edited_text?: string, reason?: string) =>
-    apiClient.post<ReviewQueueItem>(`/api/review-queue/${itemId}/decision`, { decision, edited_text, reason }),
+  decideReviewItem: (
+    itemId: string,
+    decision: 'approve' | 'edit' | 'reject',
+    edited_text?: string,
+    reason?: string,
+    edited_fields?: Record<string, string>
+  ) => apiClient.post<ReviewQueueItem>(`/api/review-queue/${itemId}/decision`, { decision, edited_text, reason, edited_fields }),
 
-  getPatientTimeline: async (patientId: string, eventType?: string) =>
-    (
-      await apiClient.get<{ patient_id: string; events: TimelineEvent[] }>(
-        `/api/patients/${patientId}/timeline`,
-        { params: { event_type: eventType } }
-      )
-    ).events,
+  getPatientTimeline: async (patientId: string, eventType: TimelineFilter = 'all') => {
+    const events: TimelineEvent[] = [];
+    let total: number;
+
+    do {
+      const page = await apiClient.post<TimelinePage>('/api/timeline', {
+        patient_id: patientId,
+        audience: 'patient',
+        types: eventType === 'all' ? undefined : [eventType],
+        order: 'desc',
+        limit: 500,
+        offset: events.length,
+      });
+      total = page.total;
+      if (page.items.length === 0) break;
+
+      for (const item of page.items) {
+        const type = item.event_type;
+        events.push({
+          event_id: item.event_id,
+          type: type === 'lab' || type === 'medication' || type === 'alert' ? type : 'visit',
+          title_ar: item.title,
+          summary_ar: item.detail ?? '',
+          status: item.status ?? '',
+          timestamp: item.event_at,
+        });
+      }
+    } while (events.length < total);
+
+    return events;
+  },
 
   extractSymptoms: (patient_id: string, text: string, language = 'ar') =>
     apiClient.post<{
@@ -66,6 +109,7 @@ export const clinicApi = {
 
   confirmSymptoms: (payload: {
     patient_id: string;
+    submission_id?: string;
     confirmed_text: string;
     symptoms: Array<Record<string, unknown>>;
     vitals?: Record<string, number>;

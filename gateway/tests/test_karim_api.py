@@ -10,6 +10,7 @@ seed data is needed. Point it at a LOCAL, disposable database only: rows are ins
 import os
 import sys
 import uuid
+from concurrent.futures import ThreadPoolExecutor
 
 import pytest
 
@@ -25,6 +26,8 @@ if DB_URL:
 
     import database
     from core.auth_utils import create_access_token
+    from repositories.clinic_store import ClinicRepository
+    from services.medical_records.explanations import observation_fingerprint
 
 
 @pytest.fixture()
@@ -110,8 +113,9 @@ def new_lab_explanation(w):
         "storage_url, file_url) VALUES (%s, %s, 'test.pdf', 'laboratory', 'application/pdf', 'test/test.pdf', "
         "'https://example.local/test.pdf', 'https://example.local/test.pdf')", (doc_id, w["patient"]))
     run("INSERT INTO lab_explanation_drafts (explanation_id, document_id, patient_id, language, text, sources, "
-        "observation_fingerprint, created_by) VALUES (%s, %s, %s, 'en', 'Original summary', %s, 'fp_test', 'test')",
-        (eid, doc_id, w["patient"], Json([{"observation_id": "obs_test", "test_name": "HbA1c"}])))
+        "observation_fingerprint, created_by) VALUES (%s, %s, %s, 'en', 'Original summary', %s, %s, 'test')",
+        (eid, doc_id, w["patient"], Json([{"observation_id": "obs_test", "test_name": "HbA1c"}]),
+         observation_fingerprint([])))
     return eid
 
 
@@ -119,7 +123,151 @@ def timeline(client, headers, **body):
     return client.post("/api/timeline", json={"limit": 500, **body}, headers=headers)
 
 
+def enqueue_draft(world, entity_type, entity_id):
+    return ClinicRepository.add_review_item({
+        "entity_type": entity_type, "entity_id": entity_id, "patient_id": world["patient"],
+        "title_ar": "Draft for review", "preview_ar": "Original draft",
+    })["item_id"]
+
+
+def decide_queue(client, world, item_id, decision="approve", **body):
+    return client.post(f"/api/review-queue/{item_id}/decision", headers=as_doctor(world),
+                       json={"decision": decision, **body})
+
+
+@pytest.mark.parametrize("legacy", [False, True])
+def test_queue_approves_submitted_symptom_draft(client, world, legacy):
+    symptoms = [{"symptom": "Headache"}]
+    submitted = client.post("/api/symptoms/confirm", headers=as_patient(world), json={
+        "patient_id": world["patient"], "confirmed_text": "Headache", "symptoms": symptoms,
+    })
+    assert submitted.status_code == 201, submitted.text
+    item_id = submitted.json()["review_item_id"]
+    assert run("SELECT entity_id FROM review_queue WHERE item_id = %s", (item_id,)) == (item_id,)
+    if legacy:
+        run("UPDATE review_queue SET entity_id = %s WHERE item_id = %s", (f"sym_{world['patient']}", item_id))
+        run("UPDATE ai_analysis SET result = (result - 'confirmed_symptoms') || %s WHERE analysis_id = %s",
+            (Json({"symptoms": symptoms}), item_id))
+
+    pending = client.get("/api/review-queue?status=pending", headers=as_doctor(world))
+    assert next(item for item in pending.json()["items"] if item["item_id"] == item_id)["draft_available"] is True
+    assert timeline(client, as_patient(world), types=["symptom_report"]).json()["items"] == []
+    approved = decide_queue(client, world, item_id)
+    assert approved.status_code == 200, approved.text
+    assert approved.json()["review_status"] == "approved"
+    status, reviewer, result = run("SELECT review_status, reviewed_by, result FROM ai_analysis WHERE analysis_id = %s",
+                                   (item_id,))
+    assert (status, reviewer) == ("approved", world["doctor"])
+    assert result["symptoms" if legacy else "confirmed_symptoms"] == symptoms
+    assert "safety" in result
+    assert timeline(client, as_patient(world), types=["symptom_report"]).json()["items"][0]["entity_id"] == item_id
+    assert decide_queue(client, world, item_id).status_code == 409
+    assert run("SELECT count(*) FROM approvals WHERE entity_id = %s", (item_id,)) == (1,)
+
+
+@pytest.mark.parametrize("kind", ["symptom_report", "clinical_note", "lab_explanation"])
+def test_queue_reports_when_the_draft_is_missing(client, world, kind):
+    item_id = enqueue_draft(world, kind, _id("missing"))
+    response = client.get("/api/review-queue?status=pending", headers=as_doctor(world))
+    assert response.status_code == 200, response.text
+    item = next(item for item in response.json()["items"] if item["item_id"] == item_id)
+    assert item["draft_available"] is False
+    assert decide_queue(client, world, item_id).status_code == 404
+
+
+def test_queue_clinical_note_approval_updates_visit(client, world):
+    draft = new_clinical_note(world)
+    item_id = enqueue_draft(world, "clinical_note", draft)
+    response = decide_queue(client, world, item_id)
+    assert response.status_code == 200, response.text
+    assert run("SELECT review_status FROM ai_analysis WHERE analysis_id = %s", (draft,)) == ("approved",)
+    assert run("SELECT chief_complaint FROM visits WHERE visit_id = %s", (world["visit"],)) == ("Cough",)
+
+
+def test_queue_edits_clinical_note_fields_and_keeps_rest_of_note(client, world):
+    draft = new_clinical_note(world)
+    item_id = enqueue_draft(world, "clinical_note", draft)
+    response = decide_queue(client, world, item_id, "edit", edited_fields={"plan": "Schedule follow-up"})
+    assert response.status_code == 200, response.text
+    assert "Schedule follow-up" in response.json()["preview_ar"]
+    note, = run("SELECT clinical_notes FROM visits WHERE visit_id = %s", (world["visit"],))
+    assert note["plan"] == "Schedule follow-up"
+    assert note["complaint"] == "Cough"
+
+
+def test_queue_refuses_stale_lab_explanation_and_can_reject_it(client, world):
+    draft = new_lab_explanation(world)
+    item_id = enqueue_draft(world, "lab_explanation", draft)
+    run("UPDATE lab_explanation_drafts SET observation_fingerprint = 'stale' WHERE explanation_id = %s", (draft,))
+    response = decide_queue(client, world, item_id)
+    assert response.status_code == 409, response.text
+    assert response.json()["code"] == "EXPLANATION_STALE"
+    assert run("SELECT review_status FROM review_queue WHERE item_id = %s", (item_id,)) == ("pending",)
+    assert run("SELECT count(*) FROM approvals WHERE entity_id = %s", (draft,)) == (0,)
+
+    rejected = decide_queue(client, world, item_id, "reject", reason="Source results changed")
+    assert rejected.status_code == 200, rejected.text
+    assert run("SELECT review_status, review_reason FROM lab_explanation_drafts WHERE explanation_id = %s", (draft,)) == (
+        "rejected", "Source results changed",
+    )
+
+
+def test_queue_edits_and_approves_current_lab_explanation(client, world):
+    draft = new_lab_explanation(world)
+    item_id = enqueue_draft(world, "lab_explanation", draft)
+    response = decide_queue(client, world, item_id, "edit", edited_text="Reviewed explanation")
+    assert response.status_code == 200, response.text
+    assert response.json()["review_status"] == "approved"
+    assert run("SELECT review_status, text FROM lab_explanation_drafts WHERE explanation_id = %s", (draft,)) == (
+        "approved", "Reviewed explanation",
+    )
+
+
 # ---------------- K1: safety check ----------------
+def test_confirmation_runs_k1_once_for_retries_and_manual_rechecks(client, world):
+    body = {
+        "patient_id": world["patient"], "submission_id": str(uuid.uuid4()),
+        "confirmed_text": "I have chest pain", "symptoms": [{"symptom": "chest pain"}],
+    }
+    headers = as_patient(world)
+    with ThreadPoolExecutor(max_workers=2) as pool:
+        requests = [pool.submit(client.post, "/api/symptoms/confirm", json=body, headers=headers) for _ in range(2)]
+        first, retry = [request.result() for request in requests]
+    assert first.status_code == retry.status_code == 201, (first.text, retry.text)
+    assert first.json() == retry.json()
+    assert first.json()["safety"]["priority"] == "urgent"
+    source_id = first.json()["review_item_id"]
+    alert_id, = run(
+        "SELECT alert_id FROM alerts WHERE source_type = 'symptom_report' AND source_id = %s AND rule_id = 'rule_urgent_words_en'",
+        (source_id,),
+    )
+    doctor = as_doctor(world)
+    dashboard = client.get("/api/alerts", headers=doctor).json()["alerts"]
+    assert [a["alert_id"] for a in dashboard if a["patient_id"] == world["patient"]] == [alert_id]
+    checked = client.post("/api/safety-check", headers=doctor, json={"source_type": "symptom_report", "source_id": source_id})
+    assert checked.status_code == 200, checked.text
+    assert [a["alert_id"] for a in checked.json()["alerts"]] == [alert_id]
+    assert run("SELECT count(*) FROM alerts WHERE patient_id = %s", (world["patient"],)) == (1,)
+    assert run("SELECT count(*) FROM review_queue WHERE patient_id = %s", (world["patient"],)) == (1,)
+    assert run("SELECT count(*) FROM audit_log WHERE entity_id = %s AND action = 'alert_created'", (alert_id,)) == (1,)
+
+
+@pytest.mark.parametrize(("text", "vitals", "priority"), [
+    ("Headache", {}, "routine"),
+    ("I have a fever", {}, "elevated"),
+    ("ألم شديد بالصدر", {}, "urgent"),
+    ("Feeling well", {"bp_systolic": 192}, "urgent"),
+])
+def test_confirmation_preserves_symptom_and_vital_checks(client, world, text, vitals, priority):
+    response = client.post("/api/symptoms/confirm", headers=as_patient(world), json={
+        "patient_id": world["patient"], "confirmed_text": text, "symptoms": [], "vitals": vitals,
+    })
+    assert response.status_code == 201, response.text
+    assert response.json()["safety"]["priority"] == priority
+    expected_count = 0 if priority == "routine" else 1
+    assert run("SELECT count(*) FROM alerts WHERE patient_id = %s", (world["patient"],)) == (expected_count,)
+
+
 def test_k1_needs_a_signed_in_user(client):
     r = client.post("/api/safety-check", json={"source_type": "observation", "source_id": "x"})
     assert r.status_code == 401

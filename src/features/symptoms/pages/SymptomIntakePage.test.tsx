@@ -1,5 +1,6 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
-import { render, screen, fireEvent } from '@testing-library/react';
+import { act, render, screen, fireEvent } from '@testing-library/react';
+import { clinicApi } from '@/features/clinic/api/clinic.api';
 import SymptomIntakePage from './SymptomIntakePage';
 import { FakeSpeechRecognition, lastRecognition } from '@/test/fake-speech-recognition';
 
@@ -44,4 +45,34 @@ describe('Symptom intake voice input', () => {
     expect(screen.queryByRole('button', { name: 'تحدّث بدلًا من الكتابة' })).not.toBeInTheDocument();
     expect(screen.getByLabelText('وصف الأعراض')).toHaveValue('');
   });
+});
+
+it('retries an unchanged confirmation with the same submission ID', async () => {
+  vi.mocked(clinicApi.extractSymptoms).mockResolvedValueOnce({
+    patient_id: 'test-patient',
+    symptoms: [{ symptom: 'صداع', duration: '', severity: '', pattern: '' }],
+    missing_information: [],
+    follow_up_questions: [],
+  });
+  const confirm = vi.mocked(clinicApi.confirmSymptoms)
+    .mockRejectedValueOnce(new Error('Connection lost'))
+    .mockResolvedValueOnce({
+      status: 'draft_saved', review_item_id: 'review-item',
+      safety: { priority: 'routine', label_ar: 'حالة روتينية', fired_rules: [] },
+    });
+
+  render(<SymptomIntakePage />);
+  fireEvent.change(screen.getByLabelText('وصف الأعراض'), { target: { value: 'صداع' } });
+  await act(async () => {
+    fireEvent.click(screen.getByRole('button', { name: 'تنظيم الأعراض ومراجعتها' }));
+  });
+  const submit = () => fireEvent.click(screen.getByRole('button', { name: 'تأكيد وإرسال للطبيب' }));
+  await act(async () => { submit(); });
+  expect(screen.getByRole('alert')).toHaveTextContent('Connection lost');
+  await act(async () => { submit(); });
+  expect(screen.getByRole('heading', { name: 'تم إرسال تقرير الأعراض للمراجعة' })).toBeVisible();
+  expect(confirm).toHaveBeenCalledTimes(2);
+  const [first, retry] = confirm.mock.calls.map(([payload]) => payload);
+  expect(first?.submission_id).toMatch(/^[0-9a-f-]{36}$/);
+  expect(retry).toEqual(first);
 });

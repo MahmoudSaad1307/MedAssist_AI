@@ -4,6 +4,7 @@ Runs inside the gateway the same way the other repositories do: psycopg2 + get_d
 every error. Needs PostgreSQL migrated by the gateway's Alembic chain up to 0006_karim_safety_review
 (public and sandbox). The timeline skips any table that is not there yet.
 """
+import json
 import uuid
 from contextlib import contextmanager
 from datetime import datetime, time, timedelta
@@ -14,10 +15,13 @@ import psycopg2.errors
 from psycopg2.extras import Json
 
 from core.errors import AppError
-from core.safety_engine import match_rules
+from core.safety_engine import INTAKE_TEXT_RULES, PRIORITY_ORDER, THRESHOLD_OPERATORS, match_rules, rule_fires
 from core.time import CAIRO_TZ
 from database import get_db_cursor
 from repositories.store import _use_postgres
+from services.medical_records import repository as lab_repo
+from services.medical_records.explanations import MAX_TEXT_LENGTH, observation_fingerprint
+from services.medical_records.lab_logic import select_validated_observations
 
 
 def new_id(prefix: str) -> str:
@@ -57,8 +61,6 @@ def write_audit(cur, actor, action, workflow_id, entity_type=None, entity_id=Non
 # --------------------------------------------------------------------------------------
 # Rules
 # --------------------------------------------------------------------------------------
-OP_SYMBOLS = {"gt": ">", "gte": ">=", "lt": "<", "lte": "<="}
-
 # Built in: a lab value the lab workflow already marked 'critical'
 BUILTIN_RULES = [{
     "rule_id": "builtin_critical_flag", "rule_type": "flag", "config": {"flag": "critical"},
@@ -73,7 +75,7 @@ def load_rules(cur) -> List[Dict[str, Any]]:
     for r in cur.fetchall():
         rules.append({
             "rule_id": r["rule_id"], "rule_type": "threshold",
-            "config": {"code": r["parameter"], "op": OP_SYMBOLS[r["operator"]], "value": r["threshold"]},
+            "config": {"code": r["parameter"], "op": THRESHOLD_OPERATORS[r["operator"]], "value": r["threshold"]},
             "priority": r["priority"], "name_ar": r["rule_name_ar"], "name_en": r["rule_name_en"],
         })
     cur.execute("SELECT rule_id, rule_type, name_ar, name_en, config, priority "
@@ -99,52 +101,93 @@ INSERT_ALERT = (
 )
 
 
+def _symptom_rules(rules, answers, vitals):
+    matches = []
+    matched_thresholds = set()
+    for rule in rules:
+        if rule["rule_type"] != "threshold":
+            if rule_fires(rule, None, answers):
+                matches.append(rule)
+            continue
+        config = rule["config"]
+        code = config["code"]
+        threshold = (code, config["op"], config["value"], rule["priority"])
+        if threshold in matched_thresholds:
+            continue
+        if rule_fires(rule, {"code": code, "value": vitals.get(code)}, None):
+            matches.append(rule)
+            matched_thresholds.add(threshold)
+
+    # Use an intake keyword rule only when the configured keyword rules didn't already
+    # flag symptoms at that severity or higher.
+    fallback = match_rules(INTAKE_TEXT_RULES, answers=answers)
+    keyword_priority = max(
+        (PRIORITY_ORDER[rule["priority"]] for rule in matches if rule["rule_type"] == "keyword"),
+        default=0,
+    )
+    if fallback and PRIORITY_ORDER[fallback[0]["priority"]] > keyword_priority:
+        matches.append(fallback[0])
+    return matches
+
+
+def run_safety_check(cur, source_type: str, source_id: str, patient_id: Optional[str] = None,
+                     answers: Optional[List[Dict[str, Any]]] = None, actor: str = "system") -> Dict[str, Any]:
+    observation = None
+    vitals = {}
+
+    if source_type == "observation":
+        cur.execute("SELECT patient_id, test_name, value_num, flag FROM observations WHERE observation_id = %s",
+                    (source_id,))
+        row = cur.fetchone()
+        if row is None:
+            raise AppError(404, "SOURCE_NOT_FOUND", "Source not found")
+        patient_id = row["patient_id"]
+        observation = {"code": row["test_name"], "value": row["value_num"], "flag": row["flag"]}
+
+    elif source_type == "symptom_report":
+        cur.execute("SELECT patient_id, raw_text, result FROM ai_analysis "
+                    "WHERE analysis_id = %s AND kind = 'symptom_report'", (source_id,))
+        row = cur.fetchone()
+        if row is None:
+            raise AppError(404, "SOURCE_NOT_FOUND", "Source not found")
+        patient_id = row["patient_id"]
+        result = row["result"] or {}
+        text = row["raw_text"] or ""
+        confirmed = result.get("confirmed_symptoms", result.get("symptoms"))
+        if confirmed:
+            text += " " + json.dumps(confirmed, ensure_ascii=False)
+        answers = [{"question_id": "symptom_text", "choice": None, "text": text}]
+        vitals = result.get("vitals") or {}
+
+    else:  # follow-up answers come from the caller that owns the follow-up record
+        cur.execute("SELECT 1 FROM patients WHERE patient_id = %s", (patient_id,))
+        if cur.fetchone() is None:
+            raise AppError(404, "PATIENT_NOT_FOUND", "Unknown patient_id")
+
+    rules = load_rules(cur)
+    if source_type == "symptom_report":
+        matched = _symptom_rules(rules, answers, vitals)
+    else:
+        matched = match_rules(rules, observation, answers)
+    for rule in matched:
+        cur.execute(INSERT_ALERT, (new_id("alt"), source_type, patient_id, patient_id, patient_id, rule["priority"],
+                                   rule["name_ar"], rule["name_en"], source_type, source_id, rule["rule_id"]))
+        created = cur.fetchone()
+        if created is not None:
+            write_audit(cur, actor, "alert_created", "safety-flag-detection", "alert", created["alert_id"], patient_id)
+
+    cur.execute("SELECT alert_id, priority, reason_ar, reason_en, detected_by, status FROM alerts "
+                "WHERE source_type = %s AND source_id = %s AND status IN ('open', 'acknowledged') "
+                "ORDER BY created_at, alert_id", (source_type, source_id))
+    alerts = [dict(a) for a in cur.fetchall()]
+    return {"source_type": source_type, "source_id": source_id, "patient_id": patient_id,
+            "flagged": bool(alerts), "alerts": alerts}
+
+
 def safety_check(source_type: str, source_id: str, patient_id: Optional[str],
                  answers: Optional[List[Dict[str, Any]]], actor: str = "system") -> Dict[str, Any]:
     with _db() as cur:
-        observation = None
-        if source_type == "observation":
-            cur.execute("SELECT patient_id, test_name, value_num, flag FROM observations WHERE observation_id = %s",
-                        (source_id,))
-            row = cur.fetchone()
-            if row is None:
-                raise AppError(404, "SOURCE_NOT_FOUND", "Source not found")
-            patient_id = row["patient_id"]
-            observation = {"code": row["test_name"], "value": row["value_num"], "flag": row["flag"]}
-
-        elif source_type == "symptom_report":
-            cur.execute("SELECT patient_id, raw_text, result FROM ai_analysis "
-                        "WHERE analysis_id = %s AND kind = 'symptom_report'", (source_id,))
-            row = cur.fetchone()
-            if row is None:
-                raise AppError(404, "SOURCE_NOT_FOUND", "Source not found")
-            patient_id = row["patient_id"]
-            text = row["raw_text"] or ""
-            confirmed = (row["result"] or {}).get("confirmed_symptoms")
-            if confirmed:
-                import json
-                text += " " + json.dumps(confirmed, ensure_ascii=False)
-            answers = [{"question_id": "symptom_text", "choice": None, "text": text}]
-
-        else:  # followup: the caller owns the follow-up tables and sends the answers
-            cur.execute("SELECT 1 FROM patients WHERE patient_id = %s", (patient_id,))
-            if cur.fetchone() is None:
-                raise AppError(404, "PATIENT_NOT_FOUND", "Unknown patient_id")
-
-        for rule in match_rules(load_rules(cur), observation, answers):
-            cur.execute(INSERT_ALERT, (new_id("alt"), source_type, patient_id, patient_id, patient_id, rule["priority"],
-                                       rule["name_ar"], rule["name_en"], source_type, source_id, rule["rule_id"]))
-            created = cur.fetchone()
-            if created is not None:  # a new alert (an existing open one is returned below instead)
-                write_audit(cur, actor, "alert_created", "safety-flag-detection", "alert", created["alert_id"], patient_id)
-
-        cur.execute("SELECT alert_id, priority, reason_ar, reason_en, detected_by, status FROM alerts "
-                    "WHERE source_type = %s AND source_id = %s AND status IN ('open', 'acknowledged') "
-                    "ORDER BY created_at, alert_id", (source_type, source_id))
-        alerts = [dict(a) for a in cur.fetchall()]
-
-    return {"source_type": source_type, "source_id": source_id, "patient_id": patient_id,
-            "flagged": len(alerts) > 0, "alerts": alerts}
+        return run_safety_check(cur, source_type, source_id, patient_id, answers, actor)
 
 
 # --------------------------------------------------------------------------------------
@@ -303,6 +346,8 @@ def clean_review(body: Dict[str, Any], reviewer_id: Optional[str]) -> Dict[str, 
         elif entity_type == "lab_explanation" and (
                 set(edited_fields) != {"summary"} or not _is_text(edited_fields.get("summary"))):
             errors.append('for lab_explanation, edited_fields may only contain a non-empty "summary"')
+        elif entity_type == "symptom_report" and set(edited_fields) - {"confirmed_symptoms", "reviewed_summary"}:
+            errors.append("Only confirmed symptoms and the reviewed summary can be edited")
     elif edited_fields is not None:
         errors.append("edited_fields must be null unless decision is edit")
 
@@ -329,11 +374,11 @@ def _require_doctor(cur, reviewer_id: str) -> None:
         raise AppError(403, "FORBIDDEN", "Only a doctor can review clinical drafts")
 
 
-def _review_analysis(cur, d: Dict[str, Any], status: str) -> str:
+def _review_analysis(cur, d: Dict[str, Any], status: str, patient_id: Optional[str]) -> str:
     cur.execute("SELECT analysis_id, patient_id, visit_id, kind, result, review_status FROM ai_analysis "
                 "WHERE analysis_id = %s AND kind = %s FOR UPDATE", (d["entity_id"], d["entity_type"]))
     a = cur.fetchone()
-    if a is None:
+    if a is None or (patient_id is not None and a["patient_id"] != patient_id):
         raise AppError(404, "ENTITY_NOT_FOUND", "Entity not found")
     if a["review_status"] != "pending":
         raise AppError(409, "ALREADY_REVIEWED", "Already reviewed")
@@ -354,8 +399,12 @@ def _review_analysis(cur, d: Dict[str, Any], status: str) -> str:
                 raise AppError(403, "FORBIDDEN", "Only the visit's doctor can approve this clinical note")
             cur.execute("UPDATE visits SET chief_complaint = %s, clinical_notes = %s WHERE visit_id = %s",
                         (result["complaint"], Json(result), a["visit_id"]))
-        elif not isinstance(result.get("confirmed_symptoms"), list) or set(result) - {"confirmed_symptoms"}:
-            raise _bad('a symptom report may only contain a "confirmed_symptoms" list')
+        elif (
+            not isinstance(result.get("confirmed_symptoms", result.get("symptoms")), list)
+            or set(result) - {"confirmed_symptoms", "symptoms", "safety", "reviewed_summary", "vitals"}
+            or ("reviewed_summary" in result and not _is_text(result["reviewed_summary"]))
+        ):
+            raise _bad('a symptom report needs a "confirmed_symptoms" list')
 
     _insert_approval(cur, d, status)
     cur.execute("UPDATE ai_analysis SET result = %s, review_status = %s, reviewed_by = %s, reviewed_at = now(), "
@@ -365,18 +414,26 @@ def _review_analysis(cur, d: Dict[str, Any], status: str) -> str:
     return a["patient_id"]
 
 
-def _review_lab_explanation(cur, d: Dict[str, Any], status: str) -> str:
-    cur.execute("SELECT patient_id, review_status, sources FROM lab_explanation_drafts "
+def _review_lab_explanation(cur, d: Dict[str, Any], status: str, patient_id: Optional[str]) -> str:
+    cur.execute("SELECT patient_id, document_id, review_status, sources, observation_fingerprint FROM lab_explanation_drafts "
                 "WHERE explanation_id = %s FOR UPDATE", (d["entity_id"],))
     row = cur.fetchone()
-    if row is None:
+    if row is None or (patient_id is not None and row["patient_id"] != patient_id):
         raise AppError(404, "ENTITY_NOT_FOUND", "Entity not found")
     if row["review_status"] != "pending":
         raise AppError(409, "ALREADY_REVIEWED", "Already reviewed")
     _require_doctor(cur, d["reviewer_id"])
-    if status == "approved" and REQUIRE_CITATIONS and not row["sources"]:
-        raise _bad("explanation has no citations")
+    if status == "approved":
+        if REQUIRE_CITATIONS and not row["sources"]:
+            raise _bad("explanation has no citations")
+        observations = select_validated_observations(
+            lab_repo.list_extractions(row["document_id"], cursor=cur)
+        )
+        if observation_fingerprint(observations) != row["observation_fingerprint"]:
+            raise AppError(409, "EXPLANATION_STALE", "The verified results changed after this draft was written. Generate a new draft.")
     new_text = d["edited_fields"]["summary"].strip() if d["edited_fields"] else None
+    if new_text and len(new_text) > MAX_TEXT_LENGTH:
+        raise _bad("edited explanation must not be too long")
     _insert_approval(cur, d, status)
     cur.execute("UPDATE lab_explanation_drafts SET text = COALESCE(%s, text), review_status = %s, "
                 "reviewed_by = %s, reviewed_at = now(), review_reason = %s WHERE explanation_id = %s",
@@ -392,22 +449,31 @@ def _insert_approval(cur, d: Dict[str, Any], status: str) -> None:
          Json(d["edited_fields"]) if d["edited_fields"] is not None else None))
 
 
-def review(d: Dict[str, Any]) -> Dict[str, Any]:
-    status = "rejected" if d["decision"] == "reject" else "approved"
+@contextmanager
+def review_transaction():
     try:
         with _db() as cur:
-            if d["entity_type"] == "lab_explanation":
-                patient_id = _review_lab_explanation(cur, d, status)
-            else:
-                patient_id = _review_analysis(cur, d, status)
-            write_audit(cur, d["reviewer_id"], f"review_{d['decision']}", "human-approval",
-                        d["entity_type"], d["entity_id"], patient_id)
-            cur.execute("SELECT now() AS reviewed_at")
-            reviewed_at = cur.fetchone()["reviewed_at"]
+            yield cur
     except psycopg2.errors.IntegrityError as e:
         if e.pgcode == "23505":  # a second approval row for the same draft (unique index)
             raise AppError(409, "ALREADY_REVIEWED", "Already reviewed")
         raise AppError(400, "INVALID_INPUT", "Missing or invalid input")
 
+
+def apply_review(cur, d: Dict[str, Any], *, patient_id: Optional[str] = None) -> Dict[str, Any]:
+    status = "rejected" if d["decision"] == "reject" else "approved"
+    if d["entity_type"] == "lab_explanation":
+        patient_id = _review_lab_explanation(cur, d, status, patient_id)
+    else:
+        patient_id = _review_analysis(cur, d, status, patient_id)
+    write_audit(cur, d["reviewer_id"], f"review_{d['decision']}", "human-approval",
+                d["entity_type"], d["entity_id"], patient_id)
+    cur.execute("SELECT now() AS reviewed_at")
+    reviewed_at = cur.fetchone()["reviewed_at"]
     return {"entity_type": d["entity_type"], "entity_id": d["entity_id"], "review_status": status,
             "reviewed_by": d["reviewer_id"], "reviewed_at": iso_egypt(reviewed_at)}
+
+
+def review(d: Dict[str, Any]) -> Dict[str, Any]:
+    with review_transaction() as cur:
+        return apply_review(cur, d)

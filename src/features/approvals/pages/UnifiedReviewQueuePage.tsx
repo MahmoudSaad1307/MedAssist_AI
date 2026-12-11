@@ -5,6 +5,14 @@ import { getErrorMessage } from '@/core/api/error-messages';
 import { clinicApi } from '@/features/clinic/api/clinic.api';
 import type { ReviewQueueItem } from '@/features/clinic/mocks/clinic.data';
 
+const NOTE_FIELDS = [
+  { key: 'complaint', en: 'Complaint', ar: 'الشكوى' },
+  { key: 'history', en: 'History', ar: 'التاريخ المرضي' },
+  { key: 'vitals', en: 'Vitals', ar: 'العلامات الحيوية' },
+  { key: 'assessment', en: 'Assessment', ar: 'التقييم' },
+  { key: 'plan', en: 'Plan', ar: 'الخطة' },
+] as const;
+
 const UnifiedReviewQueuePage: React.FC = () => {
   const { language } = usePreferencesStore();
   const isAr = language === 'ar';
@@ -14,6 +22,7 @@ const UnifiedReviewQueuePage: React.FC = () => {
   const [filter, setFilter] = useState<'pending' | 'all'>('pending');
   const [editingId, setEditingId] = useState<string | null>(null);
   const [editText, setEditText] = useState('');
+  const [noteEdits, setNoteEdits] = useState<Partial<Record<typeof NOTE_FIELDS[number]['key'], string>>>({});
   const [rejectReason, setRejectReason] = useState<Record<string, string>>({});
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
 
@@ -27,7 +36,11 @@ const UnifiedReviewQueuePage: React.FC = () => {
       .finally(() => setLoading(false));
   }, [filter]);
 
-  const handleDecision = async (itemId: string, decision: 'approve' | 'edit' | 'reject') => {
+  const handleDecision = async (
+    itemId: string,
+    decision: 'approve' | 'edit' | 'reject',
+    edits?: { text?: string; fields?: Record<string, string> }
+  ) => {
     if (decision === 'reject' && !(rejectReason[itemId] ?? '').trim()) return;
     setBusyId(itemId);
     setErrorMsg(null);
@@ -35,8 +48,9 @@ const UnifiedReviewQueuePage: React.FC = () => {
       const updated = await clinicApi.decideReviewItem(
         itemId,
         decision,
-        decision === 'edit' ? editText : undefined,
-        decision === 'reject' ? rejectReason[itemId] : undefined
+        edits?.text,
+        decision === 'reject' ? rejectReason[itemId] : undefined,
+        edits?.fields
       );
       setItems((prev) =>
         filter === 'pending' ? prev.filter((i) => i.item_id !== itemId) : prev.map((i) => (i.item_id === itemId ? updated : i))
@@ -138,25 +152,57 @@ const UnifiedReviewQueuePage: React.FC = () => {
                 </span>
               </div>
 
-              {editingId === item.item_id ? (
+              {editingId === item.item_id && item.entity_type !== 'clinical_note' ? (
                 <textarea
                   rows={3}
+                  aria-label={isAr ? 'نص المسودة المعدّل' : 'Edited draft text'}
                   value={editText}
                   onChange={(e) => setEditText(e.target.value)}
                   className="w-full rounded-xl border border-teal-500 bg-[var(--surface-page)] p-3 text-sm"
                 />
               ) : (
-                <p className="rounded-xl bg-[var(--surface-subtle)] p-4 text-sm text-[var(--text-primary)] leading-relaxed">
+                <p className="whitespace-pre-line rounded-xl bg-[var(--surface-subtle)] p-4 text-sm text-[var(--text-primary)] leading-relaxed">
                   {item.preview_ar}
                 </p>
               )}
+              {editingId === item.item_id && item.entity_type === 'clinical_note' && (
+                <fieldset className="space-y-2">
+                  <legend className="text-sm">{isAr ? 'املأ الحقول التي تريد تعديلها' : 'Fill in the fields you want to change'}</legend>
+                  {NOTE_FIELDS.map(({ key, ar, en }) => (
+                    <label key={key} className="block text-sm">
+                      {isAr ? ar : en}
+                      <textarea
+                        rows={2}
+                        value={noteEdits[key] ?? ''}
+                        onChange={(event) => {
+                          const value = event.target.value;
+                          setNoteEdits((prev) => ({ ...prev, [key]: value }));
+                        }}
+                        className="block w-full rounded-xl border border-[var(--border-default)] bg-[var(--surface-page)] p-2"
+                      />
+                    </label>
+                  ))}
+                </fieldset>
+              )}
 
-              {item.review_status === 'pending' && (
+              {item.review_status === 'pending' && item.draft_available === false && (
+                <p className="text-sm text-[var(--text-muted)]">
+                  {isAr ? 'المسودة غير متاحة للمراجعة.' : 'The draft is unavailable for review.'}
+                </p>
+              )}
+
+              {item.review_status === 'pending' && item.draft_available !== false && (
                 <div className="flex flex-wrap items-center gap-2.5 pt-2">
                   {editingId === item.item_id ? (
                     <button
                       type="button"
-                      onClick={() => handleDecision(item.item_id, 'edit')}
+                      disabled={busyId === item.item_id}
+                      onClick={() => {
+                        const edits = item.entity_type === 'clinical_note'
+                          ? { fields: Object.fromEntries(Object.entries(noteEdits).filter(([, text]) => text.trim())) }
+                          : { text: editText };
+                        void handleDecision(item.item_id, 'edit', edits);
+                      }}
                       className="inline-flex h-9 items-center gap-1.5 rounded-xl bg-teal-600 px-4 text-xs font-bold text-white"
                     >
                       <Check className="h-3.5 w-3.5" />
@@ -178,6 +224,7 @@ const UnifiedReviewQueuePage: React.FC = () => {
                         onClick={() => {
                           setEditingId(item.item_id);
                           setEditText(item.preview_ar);
+                          setNoteEdits({});
                         }}
                         className="inline-flex h-9 items-center gap-1.5 rounded-xl border border-[var(--border-default)] px-3.5 text-xs font-semibold hover:bg-[var(--surface-subtle)]"
                       >

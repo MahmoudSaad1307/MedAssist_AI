@@ -9,6 +9,39 @@ OPS = {
     "==": operator.eq,
 }
 
+PRIORITY_ORDER = {"routine": 0, "elevated": 1, "urgent": 2}
+THRESHOLD_OPERATORS = {"gte": ">=", "gt": ">", "lte": "<=", "lt": "<"}
+
+# Preserve the intake screen's existing keyword coverage alongside configured K1 rules.
+INTAKE_TEXT_RULES = [
+    {
+        "rule_id": "rule_intake_urgent_words",
+        "rule_type": "keyword",
+        "config": {"keywords": ["ألم شديد بالصدر", "ضيق تنفس", "إغماء", "chest pain", "shortness of breath"]},
+        "priority": "urgent",
+        "name_ar": "تصنيف الأعراض: مؤشر خطورة عاجل",
+        "name_en": "Urgent symptom words in patient text",
+    },
+    {
+        "rule_id": "rule_intake_elevated_words",
+        "rule_type": "keyword",
+        "config": {"keywords": ["حمى", "دوار", "خفقان", "fever", "dizzy"]},
+        "priority": "elevated",
+        "name_ar": "تصنيف الأعراض: مؤشر متابعة مرتفع",
+        "name_en": "Elevated symptom words in patient text",
+    },
+]
+
+
+def symptom_safety_summary(priority: str, fired_rules: list[str]) -> dict:
+    requires_review = priority != "routine"
+    return {
+        "priority": priority,
+        "fired_rules": fired_rules,
+        "label_ar": "تنبيه يتطلب مراجعة الطبيب" if requires_review else "حالة روتينية",
+        "requires_clinician_review": requires_review,
+    }
+
 # Arabic: remove diacritics and the stretching character, unify letter variants
 _AR_MARKS = re.compile("[\u0610-\u061A\u064B-\u065F\u0670\u06D6-\u06ED\u0640]")
 _AR_MAP = str.maketrans({
@@ -65,3 +98,19 @@ def match_rules(rules: list[dict], observation: dict | None = None,
                 answers: list[dict] | None = None) -> list[dict]:
     """Return the rules that fire. Pure function: no database, easy to test."""
     return [r for r in rules if rule_fires(r, observation, answers)]
+
+
+def evaluate_intake_safety(rules: list[dict], text: str, vitals: dict[str, float]) -> dict:
+    """Evaluate the existing intake preview and the in-memory intake flow."""
+    numeric_rules = [
+        {"name_ar": rule["rule_name_ar"], "priority": rule["priority"], "rule_type": "threshold",
+         "config": {"code": rule["parameter"], "op": THRESHOLD_OPERATORS.get(rule["operator"]),
+                    "value": rule["threshold"]}}
+        for rule in rules if rule.get("is_active") and rule["parameter"] in vitals
+    ]
+    fired = [rule for rule in numeric_rules if rule_fires(rule, {
+        "code": rule["config"]["code"], "value": vitals[rule["config"]["code"]],
+    }, None)]
+    fired.extend(match_rules(INTAKE_TEXT_RULES, answers=[{"text": text}])[:1])
+    priority = max((rule["priority"] for rule in fired), key=PRIORITY_ORDER.get, default="routine")
+    return symptom_safety_summary(priority, [rule["name_ar"] for rule in fired])

@@ -1,12 +1,15 @@
 import copy
 import uuid
 from typing import Any, Dict, List, Optional
+from psycopg2.extras import Json
 from core.auth_utils import hash_password
 from core.errors import AppError
+from core.safety_engine import PRIORITY_ORDER, evaluate_intake_safety, symptom_safety_summary
 from core.settings import load_settings
 from core.time import now_cairo_iso
 from database import get_db_cursor
-from repositories.store import _use_postgres
+from repositories import karim_store
+from repositories.store import StoreRepository, _use_postgres
 
 
 def _INITIAL_CLINIC_STATE() -> Dict[str, Any]:
@@ -429,6 +432,7 @@ def _INITIAL_CLINIC_STATE() -> Dict[str, Any]:
                 "created_at": "2026-11-16T09:00:00+02:00",
             },
         ],
+        "symptom_confirmations": {},
         "refresh_tokens": {},
         "password_reset_tokens": {},
     }
@@ -979,13 +983,28 @@ class ClinicRepository:
     def list_review_queue(status: Optional[str] = None) -> List[Dict[str, Any]]:
         if _use_postgres():
             with get_db_cursor() as cur:
-                if status:
-                    cur.execute(
-                        "SELECT * FROM review_queue WHERE review_status = %s ORDER BY created_at DESC",
-                        (status,),
-                    )
-                else:
-                    cur.execute("SELECT * FROM review_queue ORDER BY created_at DESC")
+                cur.execute(
+                    """
+                    SELECT q.*, CASE
+                        WHEN q.entity_type IN ('symptom_report', 'clinical_note') THEN EXISTS (
+                            SELECT 1 FROM ai_analysis a
+                            WHERE a.analysis_id = CASE
+                                WHEN q.entity_type = 'symptom_report' AND q.entity_id = 'sym_' || q.patient_id
+                                THEN q.item_id ELSE q.entity_id END
+                              AND a.kind = q.entity_type AND a.patient_id = q.patient_id
+                        )
+                        WHEN q.entity_type = 'lab_explanation' THEN EXISTS (
+                            SELECT 1 FROM lab_explanation_drafts e
+                            WHERE e.explanation_id = q.entity_id AND e.patient_id = q.patient_id
+                        )
+                        ELSE true
+                    END AS draft_available
+                    FROM review_queue q
+                    WHERE (%s::text IS NULL OR q.review_status = %s)
+                    ORDER BY q.created_at DESC
+                    """,
+                    (status or None, status),
+                )
                 return [_row_to_review_item(row) for row in cur.fetchall()]
         items = _CLINIC_STORE["review_queue"]
         if status:
@@ -993,77 +1012,183 @@ class ClinicRepository:
         return copy.deepcopy(items)
 
     @staticmethod
-    def decide_review_item(item_id: str, decision: str, reviewer_id: str, edited_text: Optional[str] = None) -> Dict[str, Any]:
+    def decide_review_item(
+        item_id: str, decision: str, reviewer_id: str, edited_text: Optional[str] = None,
+        *, reason: Optional[str] = None, doctor_id: Optional[str] = None,
+        edited_fields: Optional[Dict[str, Any]] = None,
+    ) -> Dict[str, Any]:
         new_status = "approved" if decision in ("approve", "edit") else "rejected"
         reviewed_at = now_cairo_iso()
+        action = f"review_queue_{decision}"
         if _use_postgres():
-            with get_db_cursor() as cur:
+            with karim_store.review_transaction() as cur:
+                cur.execute("SELECT * FROM review_queue WHERE item_id = %s FOR UPDATE", (item_id,))
+                item = cur.fetchone()
+                if item is None:
+                    raise AppError(404, "NOT_FOUND", f"Review item '{item_id}' not found")
+                if item["review_status"] != "pending":
+                    raise AppError(409, "ALREADY_REVIEWED", "Item already reviewed")
+
+                entity_type, entity_id = item["entity_type"], item["entity_id"]
+                if edited_fields is not None and (entity_type != "clinical_note" or edited_text is not None or decision != "edit"):
+                    raise AppError(400, "INVALID_INPUT", "Structured edits are only supported for clinical notes")
+                preview = edited_text
+                if entity_type in karim_store.REVIEW_TYPES:
+                    if not doctor_id:
+                        raise AppError(403, "FORBIDDEN", "A doctor profile is required to review clinical drafts")
+                    if entity_type == "symptom_report" and entity_id == f"sym_{item['patient_id']}":
+                        # Older intake drafts were keyed by the queue item ID.
+                        entity_id = item_id
+                    if decision == "edit" and entity_type != "clinical_note":
+                        text = (edited_text or "").strip()
+                        if not text:
+                            raise AppError(400, "INVALID_INPUT", "Edited text is required")
+                        field = "reviewed_summary" if entity_type == "symptom_report" else "summary"
+                        edited_fields = {field: text}
+                    review = karim_store.clean_review({
+                        "entity_type": entity_type, "entity_id": entity_id, "decision": decision,
+                        "edited_fields": edited_fields, "reason": reason,
+                    }, doctor_id)
+                    karim_store.apply_review(cur, review, patient_id=item["patient_id"])
+                    preview = None
+                    if decision == "edit":
+                        preview = (edited_text or "").strip()
+                        if entity_type == "clinical_note":
+                            cur.execute("SELECT result FROM ai_analysis WHERE analysis_id = %s", (entity_id,))
+                            note = cur.fetchone()["result"]
+                            preview = "\n".join(note[field] for field in karim_store.NOTE_FIELDS)
+                else:
+                    karim_store.write_audit(cur, reviewer_id, action, "human-approval", entity_type, entity_id)
+
                 cur.execute(
                     """
                     UPDATE review_queue
                     SET review_status = %s,
                         reviewed_by = %s,
-                        reviewed_at = %s,
+                        reviewed_at = now(),
                         preview_ar = COALESCE(%s, preview_ar)
-                    WHERE item_id = %s AND review_status = 'pending'
+                    WHERE item_id = %s
                     RETURNING *
                     """,
-                    (new_status, reviewer_id, reviewed_at, edited_text, item_id),
+                    (new_status, reviewer_id, preview, item_id),
                 )
-                row = cur.fetchone()
-                if row:
-                    return _row_to_review_item(row)
-                cur.execute("SELECT review_status FROM review_queue WHERE item_id = %s", (item_id,))
-                existing = cur.fetchone()
-                if not existing:
-                    raise AppError(404, "NOT_FOUND", f"Review item '{item_id}' not found")
-                raise AppError(409, "ALREADY_REVIEWED", "Item already reviewed")
+                return _row_to_review_item(cur.fetchone())
         for item in _CLINIC_STORE["review_queue"]:
             if item["item_id"] == item_id:
                 if item["review_status"] != "pending":
                     raise AppError(409, "ALREADY_REVIEWED", "Item already reviewed")
                 if edited_text:
                     item["preview_ar"] = edited_text
+                elif decision == "edit" and item["entity_type"] == "clinical_note" and edited_fields:
+                    item["preview_ar"] = "\n".join(str(value) for value in edited_fields.values())
                 item["review_status"] = new_status
                 item["reviewed_by"] = reviewer_id
                 item["reviewed_at"] = reviewed_at
+                StoreRepository.write_audit(
+                    reviewer_id, action, "human-approval", item["entity_type"], item["entity_id"]
+                )
                 return copy.deepcopy(item)
         raise AppError(404, "NOT_FOUND", f"Review item '{item_id}' not found")
 
     @staticmethod
+    def _insert_review_item(cur, item_id: str, item: Dict[str, Any]) -> Dict[str, Any]:
+        cur.execute(
+            """
+            INSERT INTO review_queue
+            (item_id, entity_type, entity_id, patient_id, patient_name, title_ar, preview_ar, source_label_ar)
+            VALUES (%s, %s, %s, %s, %s, %s, %s, %s)
+            RETURNING *
+            """,
+            (
+                item_id, item["entity_type"], item["entity_id"], item["patient_id"],
+                item.get("patient_name") or item["patient_id"], item["title_ar"], item["preview_ar"],
+                item.get("source_label_ar", "النظام السريري"),
+            ),
+        )
+        return _row_to_review_item(cur.fetchone())
+
+    @staticmethod
+    def _add_memory_review_item(item_id: str, item: Dict[str, Any]) -> Dict[str, Any]:
+        rec = {"item_id": item_id, "review_status": "pending", "created_at": now_cairo_iso(), **item}
+        _CLINIC_STORE["review_queue"].insert(0, rec)
+        return copy.deepcopy(rec)
+
+    @staticmethod
     def add_review_item(item: Dict[str, Any]) -> Dict[str, Any]:
         item_id = f"revq_{uuid.uuid4().hex[:6]}"
-        created_at = now_cairo_iso()
+        if _use_postgres():
+            with get_db_cursor() as cur:
+                return ClinicRepository._insert_review_item(cur, item_id, item)
+        return ClinicRepository._add_memory_review_item(item_id, item)
+
+    @staticmethod
+    def confirm_symptom_report(
+        item: Dict[str, Any], draft: Dict[str, Any], *, actor: str, submission_id: Optional[uuid.UUID],
+    ) -> Dict[str, Any]:
+        patient_id = item["patient_id"]
+        # Scope a retry key to the patient. Distinct submissions still receive distinct report IDs.
+        report_key = (
+            uuid.uuid5(uuid.NAMESPACE_URL, f"medassist:symptom-report:{patient_id}:{submission_id}")
+            if submission_id else uuid.uuid4()
+        )
+        item_id = f"revq_{report_key.hex}"
+        item = {**item, "entity_type": "symptom_report", "entity_id": item_id}
+
         if _use_postgres():
             with get_db_cursor() as cur:
                 cur.execute(
                     """
-                    INSERT INTO review_queue
-                    (item_id, entity_type, entity_id, patient_id, patient_name, title_ar, preview_ar, source_label_ar, review_status, created_at)
-                    VALUES (%s, %s, %s, %s, %s, %s, %s, %s, 'pending', %s)
-                    RETURNING *
+                    INSERT INTO ai_analysis
+                    (analysis_id, patient_id, visit_id, doctor_id, kind, language, raw_text, result, prompt_version)
+                    VALUES (%s, %s, %s, %s, 'symptom_report', %s, %s, %s, 'symptoms_extract_v1')
+                    ON CONFLICT (analysis_id) DO NOTHING
+                    RETURNING analysis_id
                     """,
-                    (
-                        item_id,
-                        item["entity_type"],
-                        item["entity_id"],
-                        item["patient_id"],
-                        item.get("patient_name") or item["patient_id"],
-                        item["title_ar"],
-                        item["preview_ar"],
-                        item.get("source_label_ar", "النظام السريري"),
-                        created_at,
-                    ),
+                    (item_id, patient_id, draft["visit_id"], draft["doctor_id"], draft["language"],
+                     item["preview_ar"], Json(draft["result"])),
                 )
-                return _row_to_review_item(cur.fetchone())
-        rec = {
-            "item_id": item_id,
-            "review_status": "pending",
-            "created_at": created_at,
-            **item,
-        }
-        _CLINIC_STORE["review_queue"].insert(0, rec)
-        return copy.deepcopy(rec)
+                if cur.fetchone() is None:
+                    cur.execute(
+                        "SELECT result->'safety' AS safety FROM ai_analysis WHERE analysis_id = %s AND patient_id = %s",
+                        (item_id, patient_id),
+                    )
+                    saved = cur.fetchone()
+                    if saved is None or saved["safety"] is None:
+                        raise AppError(409, "CONFLICT", "The symptom report could not be replayed")
+                    return {"status": "draft_saved", "safety": saved["safety"], "review_item_id": item_id}
+
+                check = karim_store.run_safety_check(cur, "symptom_report", item_id, actor=actor)
+                alerts = check["alerts"]
+                priority = max((alert["priority"] for alert in alerts), key=PRIORITY_ORDER.get, default="routine")
+                safety = symptom_safety_summary(priority, [alert["reason_ar"] for alert in alerts])
+                cur.execute(
+                    "UPDATE ai_analysis SET result = result || %s, flagged = %s WHERE analysis_id = %s",
+                    (Json({"safety": safety}), check["flagged"], item_id),
+                )
+                ClinicRepository._insert_review_item(cur, item_id, item)
+                karim_store.write_audit(
+                    cur, actor, "symptom_report_confirmed", "symptom-intake", "symptom_report", item_id, patient_id,
+                )
+                return {"status": "draft_saved", "safety": safety, "review_item_id": item_id}
+
+        confirmations = _CLINIC_STORE["symptom_confirmations"]
+        if item_id in confirmations:
+            return copy.deepcopy(confirmations[item_id])
+        safety = evaluate_intake_safety(ClinicRepository.list_rules(), item["preview_ar"], draft["result"]["vitals"])
+        if safety["requires_clinician_review"]:
+            ClinicRepository.add_alert({
+                "source": "symptom-intake", "patient_id": patient_id, "patient_name": item["patient_name"],
+                "doctor_id": draft["doctor_id"], "priority": safety["priority"],
+                "reason_ar": f"{safety['label_ar']}: {item['preview_ar'][:100]}",
+                "reason_en": "Clinician review required",
+            })
+        ClinicRepository._add_memory_review_item(item_id, item)
+        StoreRepository.write_audit(actor, "symptom_report_confirmed", "symptom-intake", "symptom_report", item_id)
+
+        response = {"status": "draft_saved", "safety": safety, "review_item_id": item_id}
+        if submission_id:
+            confirmations[item_id] = copy.deepcopy(response)
+        return response
 
     @staticmethod
     def list_observations(patient_id: str) -> List[Dict[str, Any]]:
