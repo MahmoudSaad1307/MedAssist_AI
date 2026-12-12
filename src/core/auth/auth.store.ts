@@ -13,6 +13,7 @@ interface AuthState {
   user: AuthUser | null;
   isAuthenticated: boolean;
   isInitialized: boolean;
+  isInitializing: boolean;
   initializeAuth: () => Promise<void>;
   login: (email: string, password: string) => Promise<AuthUser>;
   register: (payload: RegisterPayload) => Promise<AuthUser>;
@@ -30,21 +31,58 @@ interface AuthState {
   clearSignedOut: () => void;
 }
 
+let initPromise: Promise<void> | null = null;
+
 export const useAuthStore = create<AuthState>((set, get) => ({
   user: null,
   isAuthenticated: false,
   isInitialized: false,
+  isInitializing: false,
   justSignedOut: false,
 
   initializeAuth: async () => {
-    try {
-      const res = await apiClient.get<{ user: AuthUser }>('/api/auth/me', {
-        skipAuthRefresh: true,
-      });
-      set({ user: res.user, isAuthenticated: true, isInitialized: true });
-    } catch {
-      set({ user: null, isAuthenticated: false, isInitialized: true });
-    }
+    if (initPromise) return initPromise;
+    set({ isInitializing: true });
+    initPromise = (async () => {
+      try {
+        try {
+          const res = await apiClient.get<{ user: AuthUser }>('/api/auth/me', {
+            skipAuthRefresh: true,
+            timeoutMs: 30000,
+          });
+          set({
+            user: res.user,
+            isAuthenticated: true,
+            isInitialized: true,
+            isInitializing: false,
+          });
+          return;
+        } catch {
+          // Access cookie may have expired while refresh cookie (7d) is still valid.
+          const refreshed = await apiClient.post<AuthResponse>(
+            '/api/auth/refresh',
+            {},
+            { skipAuthRefresh: true, timeoutMs: 30000 }
+          );
+          set({
+            user: refreshed.user,
+            isAuthenticated: true,
+            isInitialized: true,
+            isInitializing: false,
+          });
+        }
+      } catch {
+        set({
+          user: null,
+          isAuthenticated: false,
+          isInitialized: true,
+          isInitializing: false,
+        });
+      } finally {
+        initPromise = null;
+      }
+    })();
+    return initPromise;
   },
 
   login: async (email, password) => {
@@ -53,6 +91,7 @@ export const useAuthStore = create<AuthState>((set, get) => ({
       user: res.user,
       isAuthenticated: true,
       isInitialized: true,
+      isInitializing: false,
       justSignedOut: false,
     });
     return res.user;
@@ -64,6 +103,7 @@ export const useAuthStore = create<AuthState>((set, get) => ({
       user: res.user,
       isAuthenticated: true,
       isInitialized: true,
+      isInitializing: false,
       justSignedOut: false,
     });
     return res.user;
@@ -83,6 +123,7 @@ export const useAuthStore = create<AuthState>((set, get) => ({
       user: null,
       isAuthenticated: false,
       isInitialized: true,
+      isInitializing: false,
       justSignedOut: true,
     });
     try {
@@ -101,6 +142,7 @@ registerUnauthorizedHandler(() => {
     user: null,
     isAuthenticated: false,
     isInitialized: true,
+    isInitializing: false,
   });
 });
 

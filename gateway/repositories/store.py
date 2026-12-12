@@ -627,12 +627,12 @@ class StoreRepository:
                         raise AppError(404, "PATIENT_NOT_FOUND", f"Patient '{patient_id}' not found")
                     res = dict(pat)
                     cur.execute(
-                        "SELECT condition, TO_CHAR(diagnosed_on, 'YYYY-MM-DD') AS diagnosed_on, status, notes FROM medical_history WHERE patient_id = %s",
+                        "SELECT id, condition, TO_CHAR(diagnosed_on, 'YYYY-MM-DD') AS diagnosed_on, status, notes FROM medical_history WHERE patient_id = %s ORDER BY id DESC",
                         (patient_id,),
                     )
                     res["medical_history"] = [dict(r) for r in cur.fetchall()]
                     cur.execute(
-                        "SELECT name, dose, frequency, TO_CHAR(since, 'YYYY-MM-DD') AS since, instructions FROM medications WHERE patient_id = %s",
+                        "SELECT id, name, dose, frequency, TO_CHAR(since, 'YYYY-MM-DD') AS since, instructions FROM medications WHERE patient_id = %s ORDER BY id DESC",
                         (patient_id,),
                     )
                     res["medications"] = [dict(r) for r in cur.fetchall()]
@@ -659,14 +659,28 @@ class StoreRepository:
             raise AppError(404, "PATIENT_NOT_FOUND", f"Patient '{patient_id}' not found")
 
         result = copy.deepcopy(pat)
-        result["medical_history"] = copy.deepcopy(_MEM_STORE["medical_history"].get(patient_id, []))
-        result["medications"] = copy.deepcopy(_MEM_STORE["medications"].get(patient_id, []))
+        hist_list = copy.deepcopy(_MEM_STORE["medical_history"].get(patient_id, []))
+        for idx, item in enumerate(hist_list, start=1):
+            item.setdefault("id", idx)
+        med_list = copy.deepcopy(_MEM_STORE["medications"].get(patient_id, []))
+        for idx, item in enumerate(med_list, start=1):
+            item.setdefault("id", idx)
+        result["medical_history"] = hist_list
+        result["medications"] = med_list
         result["visits"] = copy.deepcopy(_MEM_STORE["visits"].get(patient_id, []))
         return result
 
     @staticmethod
+    def _ensure_mem_ids(items: List[Dict[str, Any]]) -> int:
+        next_id = 1
+        for idx, item in enumerate(items, start=1):
+            item.setdefault("id", idx)
+            next_id = max(next_id, int(item["id"]) + 1)
+        return next_id
+
+    @staticmethod
     def add_medical_history(patient_id: str, data: Dict[str, Any]) -> Dict[str, Any]:
-        record = {
+        record: Dict[str, Any] = {
             "condition": data["condition"],
             "diagnosed_on": data.get("diagnosed_on") or None,
             "status": data.get("status") or "active",
@@ -682,9 +696,11 @@ class StoreRepository:
                         """
                         INSERT INTO medical_history (patient_id, condition, diagnosed_on, status, notes)
                         VALUES (%s, %s, %s, %s, %s)
+                        RETURNING id
                         """,
                         (patient_id, record["condition"], record["diagnosed_on"], record["status"], record["notes"]),
                     )
+                    record["id"] = cur.fetchone()["id"]
                 return record
             except AppError:
                 raise
@@ -693,12 +709,80 @@ class StoreRepository:
 
         if patient_id not in _MEM_STORE["patients"]:
             raise AppError(404, "PATIENT_NOT_FOUND", f"Patient '{patient_id}' not found")
-        _MEM_STORE["medical_history"].setdefault(patient_id, []).append(copy.deepcopy(record))
+        items = _MEM_STORE["medical_history"].setdefault(patient_id, [])
+        record["id"] = StoreRepository._ensure_mem_ids(items)
+        items.insert(0, copy.deepcopy(record))
         return record
 
     @staticmethod
+    def update_medical_history(patient_id: str, history_id: int, data: Dict[str, Any]) -> Dict[str, Any]:
+        record: Dict[str, Any] = {
+            "id": history_id,
+            "condition": data["condition"],
+            "diagnosed_on": data.get("diagnosed_on") or None,
+            "status": data.get("status") or "active",
+            "notes": data.get("notes") or None,
+        }
+        if _use_postgres():
+            try:
+                with get_db_cursor() as cur:
+                    cur.execute(
+                        """
+                        UPDATE medical_history
+                           SET condition = %s, diagnosed_on = %s, status = %s, notes = %s
+                         WHERE id = %s AND patient_id = %s
+                        RETURNING id, condition, TO_CHAR(diagnosed_on, 'YYYY-MM-DD') AS diagnosed_on, status, notes
+                        """,
+                        (record["condition"], record["diagnosed_on"], record["status"], record["notes"], history_id, patient_id),
+                    )
+                    row = cur.fetchone()
+                    if not row:
+                        raise AppError(404, "ENTITY_NOT_FOUND", f"Medical history entry '{history_id}' not found")
+                    return dict(row)
+            except AppError:
+                raise
+            except Exception as exc:
+                raise AppError(503, "INTERNAL_ERROR", "Database service unavailable") from exc
+
+        if patient_id not in _MEM_STORE["patients"]:
+            raise AppError(404, "PATIENT_NOT_FOUND", f"Patient '{patient_id}' not found")
+        items = _MEM_STORE["medical_history"].setdefault(patient_id, [])
+        StoreRepository._ensure_mem_ids(items)
+        for idx, item in enumerate(items):
+            if item.get("id") == history_id:
+                items[idx] = copy.deepcopy(record)
+                return record
+        raise AppError(404, "ENTITY_NOT_FOUND", f"Medical history entry '{history_id}' not found")
+
+    @staticmethod
+    def delete_medical_history(patient_id: str, history_id: int) -> None:
+        if _use_postgres():
+            try:
+                with get_db_cursor() as cur:
+                    cur.execute(
+                        "DELETE FROM medical_history WHERE id = %s AND patient_id = %s",
+                        (history_id, patient_id),
+                    )
+                    if cur.rowcount == 0:
+                        raise AppError(404, "ENTITY_NOT_FOUND", f"Medical history entry '{history_id}' not found")
+                return
+            except AppError:
+                raise
+            except Exception as exc:
+                raise AppError(503, "INTERNAL_ERROR", "Database service unavailable") from exc
+
+        if patient_id not in _MEM_STORE["patients"]:
+            raise AppError(404, "PATIENT_NOT_FOUND", f"Patient '{patient_id}' not found")
+        items = _MEM_STORE["medical_history"].setdefault(patient_id, [])
+        StoreRepository._ensure_mem_ids(items)
+        before = len(items)
+        _MEM_STORE["medical_history"][patient_id] = [i for i in items if i.get("id") != history_id]
+        if len(_MEM_STORE["medical_history"][patient_id]) == before:
+            raise AppError(404, "ENTITY_NOT_FOUND", f"Medical history entry '{history_id}' not found")
+
+    @staticmethod
     def add_medication(patient_id: str, data: Dict[str, Any]) -> Dict[str, Any]:
-        record = {
+        record: Dict[str, Any] = {
             "name": data["name"],
             "dose": data["dose"],
             "frequency": data["frequency"],
@@ -715,6 +799,7 @@ class StoreRepository:
                         """
                         INSERT INTO medications (patient_id, name, dose, frequency, since, instructions)
                         VALUES (%s, %s, %s, %s, %s, %s)
+                        RETURNING id
                         """,
                         (
                             patient_id,
@@ -725,6 +810,7 @@ class StoreRepository:
                             record["instructions"],
                         ),
                     )
+                    record["id"] = cur.fetchone()["id"]
                 return record
             except AppError:
                 raise
@@ -733,8 +819,85 @@ class StoreRepository:
 
         if patient_id not in _MEM_STORE["patients"]:
             raise AppError(404, "PATIENT_NOT_FOUND", f"Patient '{patient_id}' not found")
-        _MEM_STORE["medications"].setdefault(patient_id, []).append(copy.deepcopy(record))
+        items = _MEM_STORE["medications"].setdefault(patient_id, [])
+        record["id"] = StoreRepository._ensure_mem_ids(items)
+        items.insert(0, copy.deepcopy(record))
         return record
+
+    @staticmethod
+    def update_medication(patient_id: str, medication_id: int, data: Dict[str, Any]) -> Dict[str, Any]:
+        record: Dict[str, Any] = {
+            "id": medication_id,
+            "name": data["name"],
+            "dose": data["dose"],
+            "frequency": data["frequency"],
+            "since": data.get("since") or None,
+            "instructions": data.get("instructions") or None,
+        }
+        if _use_postgres():
+            try:
+                with get_db_cursor() as cur:
+                    cur.execute(
+                        """
+                        UPDATE medications
+                           SET name = %s, dose = %s, frequency = %s, since = %s, instructions = %s
+                         WHERE id = %s AND patient_id = %s
+                        RETURNING id, name, dose, frequency, TO_CHAR(since, 'YYYY-MM-DD') AS since, instructions
+                        """,
+                        (
+                            record["name"],
+                            record["dose"],
+                            record["frequency"],
+                            record["since"],
+                            record["instructions"],
+                            medication_id,
+                            patient_id,
+                        ),
+                    )
+                    row = cur.fetchone()
+                    if not row:
+                        raise AppError(404, "ENTITY_NOT_FOUND", f"Medication '{medication_id}' not found")
+                    return dict(row)
+            except AppError:
+                raise
+            except Exception as exc:
+                raise AppError(503, "INTERNAL_ERROR", "Database service unavailable") from exc
+
+        if patient_id not in _MEM_STORE["patients"]:
+            raise AppError(404, "PATIENT_NOT_FOUND", f"Patient '{patient_id}' not found")
+        items = _MEM_STORE["medications"].setdefault(patient_id, [])
+        StoreRepository._ensure_mem_ids(items)
+        for idx, item in enumerate(items):
+            if item.get("id") == medication_id:
+                items[idx] = copy.deepcopy(record)
+                return record
+        raise AppError(404, "ENTITY_NOT_FOUND", f"Medication '{medication_id}' not found")
+
+    @staticmethod
+    def delete_medication(patient_id: str, medication_id: int) -> None:
+        if _use_postgres():
+            try:
+                with get_db_cursor() as cur:
+                    cur.execute(
+                        "DELETE FROM medications WHERE id = %s AND patient_id = %s",
+                        (medication_id, patient_id),
+                    )
+                    if cur.rowcount == 0:
+                        raise AppError(404, "ENTITY_NOT_FOUND", f"Medication '{medication_id}' not found")
+                return
+            except AppError:
+                raise
+            except Exception as exc:
+                raise AppError(503, "INTERNAL_ERROR", "Database service unavailable") from exc
+
+        if patient_id not in _MEM_STORE["patients"]:
+            raise AppError(404, "PATIENT_NOT_FOUND", f"Patient '{patient_id}' not found")
+        items = _MEM_STORE["medications"].setdefault(patient_id, [])
+        StoreRepository._ensure_mem_ids(items)
+        before = len(items)
+        _MEM_STORE["medications"][patient_id] = [i for i in items if i.get("id") != medication_id]
+        if len(_MEM_STORE["medications"][patient_id]) == before:
+            raise AppError(404, "ENTITY_NOT_FOUND", f"Medication '{medication_id}' not found")
 
     @staticmethod
     def add_visit(patient_id: str, doctor_id: str, data: Dict[str, Any]) -> Dict[str, Any]:
@@ -786,6 +949,68 @@ class StoreRepository:
             raise AppError(404, "DOCTOR_NOT_FOUND", f"Doctor '{doctor_id}' not found")
         _MEM_STORE["visits"].setdefault(patient_id, []).insert(0, copy.deepcopy(record))
         return record
+
+    @staticmethod
+    def update_visit(patient_id: str, visit_id: str, data: Dict[str, Any]) -> Dict[str, Any]:
+        reason = data["reason"]
+        summary_text = data.get("summary_text") or None
+        if _use_postgres():
+            try:
+                with get_db_cursor() as cur:
+                    cur.execute(
+                        """
+                        UPDATE visits
+                           SET reason = %s, summary_text = %s
+                         WHERE visit_id = %s AND patient_id = %s
+                        RETURNING visit_id, doctor_id, visited_at, reason, summary_text, approval_status
+                        """,
+                        (reason, summary_text, visit_id, patient_id),
+                    )
+                    row = cur.fetchone()
+                    if not row:
+                        raise AppError(404, "ENTITY_NOT_FOUND", f"Visit '{visit_id}' not found")
+                    out = dict(row)
+                    if hasattr(out.get("visited_at"), "isoformat"):
+                        out["visited_at"] = out["visited_at"].isoformat()
+                    return out
+            except AppError:
+                raise
+            except Exception as exc:
+                raise AppError(503, "INTERNAL_ERROR", "Database service unavailable") from exc
+
+        if patient_id not in _MEM_STORE["patients"]:
+            raise AppError(404, "PATIENT_NOT_FOUND", f"Patient '{patient_id}' not found")
+        for item in _MEM_STORE["visits"].setdefault(patient_id, []):
+            if item.get("visit_id") == visit_id:
+                item["reason"] = reason
+                item["summary_text"] = summary_text
+                return copy.deepcopy(item)
+        raise AppError(404, "ENTITY_NOT_FOUND", f"Visit '{visit_id}' not found")
+
+    @staticmethod
+    def delete_visit(patient_id: str, visit_id: str) -> None:
+        if _use_postgres():
+            try:
+                with get_db_cursor() as cur:
+                    cur.execute(
+                        "DELETE FROM visits WHERE visit_id = %s AND patient_id = %s",
+                        (visit_id, patient_id),
+                    )
+                    if cur.rowcount == 0:
+                        raise AppError(404, "ENTITY_NOT_FOUND", f"Visit '{visit_id}' not found")
+                return
+            except AppError:
+                raise
+            except Exception as exc:
+                raise AppError(503, "INTERNAL_ERROR", "Database service unavailable") from exc
+
+        if patient_id not in _MEM_STORE["patients"]:
+            raise AppError(404, "PATIENT_NOT_FOUND", f"Patient '{patient_id}' not found")
+        visits = _MEM_STORE["visits"].setdefault(patient_id, [])
+        before = len(visits)
+        _MEM_STORE["visits"][patient_id] = [v for v in visits if v.get("visit_id") != visit_id]
+        if len(_MEM_STORE["visits"][patient_id]) == before:
+            raise AppError(404, "ENTITY_NOT_FOUND", f"Visit '{visit_id}' not found")
 
     @staticmethod
     def get_clinical_context(patient_id: str) -> Dict[str, List[Dict[str, Any]]]:

@@ -178,6 +178,43 @@ describe('Patients & Briefing Mock API (P1–P5, S4)', () => {
     expect(detail.medical_history[0]?.condition).toBe('Hypertension');
     expect(detail.medications[0]?.name).toBe('Lisinopril');
     expect(detail.visits[0]?.reason).toBe('BP follow-up');
+
+    const hid = detail.medical_history[0]!.id!;
+    const mid = detail.medications[0]!.id!;
+    const vid = detail.visits[0]!.visit_id;
+
+    await patientsMockApi.updateMedicalHistory({
+      patient_id: created.patient_id,
+      history_id: hid,
+      condition: 'Hypertension Stage 1',
+      status: 'active',
+    });
+    await patientsMockApi.updateMedication({
+      patient_id: created.patient_id,
+      medication_id: mid,
+      name: 'Lisinopril',
+      dose: '20 mg',
+      frequency: 'Once daily',
+    });
+    await patientsMockApi.updateVisit({
+      patient_id: created.patient_id,
+      visit_id: vid,
+      reason: 'Updated BP check',
+    });
+
+    const updated = await patientsMockApi.getPatient({ patient_id: created.patient_id });
+    expect(updated.medical_history[0]?.condition).toBe('Hypertension Stage 1');
+    expect(updated.medications[0]?.dose).toBe('20 mg');
+    expect(updated.visits[0]?.reason).toBe('Updated BP check');
+
+    await patientsMockApi.deleteMedicalHistory({ patient_id: created.patient_id, history_id: hid });
+    await patientsMockApi.deleteMedication({ patient_id: created.patient_id, medication_id: mid });
+    await patientsMockApi.deleteVisit({ patient_id: created.patient_id, visit_id: vid });
+
+    const afterDelete = await patientsMockApi.getPatient({ patient_id: created.patient_id });
+    expect(afterDelete.medical_history).toHaveLength(0);
+    expect(afterDelete.medications).toHaveLength(0);
+    expect(afterDelete.visits).toHaveLength(0);
   });
 });
 

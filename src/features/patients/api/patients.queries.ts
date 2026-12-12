@@ -11,6 +11,12 @@ import type {
   AddHistoryRequest,
   AddMedicationRequest,
   AddVisitRequest,
+  UpdateHistoryRequest,
+  UpdateMedicationRequest,
+  UpdateVisitRequest,
+  DeleteHistoryRequest,
+  DeleteMedicationRequest,
+  DeleteVisitRequest,
   GetBriefingRequest,
 } from '../models/patient';
 
@@ -52,6 +58,26 @@ export function useAddMedicalHistory() {
   });
 }
 
+export function useUpdateMedicalHistory() {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: (req: UpdateHistoryRequest) => patientsApi.updateMedicalHistory(req),
+    onSuccess: () => {
+      void queryClient.invalidateQueries({ queryKey: patientsKeys.details() });
+    },
+  });
+}
+
+export function useDeleteMedicalHistory() {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: (req: DeleteHistoryRequest) => patientsApi.deleteMedicalHistory(req),
+    onSuccess: () => {
+      void queryClient.invalidateQueries({ queryKey: patientsKeys.details() });
+    },
+  });
+}
+
 export function useAddMedication() {
   const queryClient = useQueryClient();
   return useMutation({
@@ -63,10 +89,54 @@ export function useAddMedication() {
   });
 }
 
+export function useUpdateMedication() {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: (req: UpdateMedicationRequest) => patientsApi.updateMedication(req),
+    onSuccess: () => {
+      void queryClient.invalidateQueries({ queryKey: patientsKeys.details() });
+      void queryClient.invalidateQueries({ queryKey: patientsKeys.briefings() });
+    },
+  });
+}
+
+export function useDeleteMedication() {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: (req: DeleteMedicationRequest) => patientsApi.deleteMedication(req),
+    onSuccess: () => {
+      void queryClient.invalidateQueries({ queryKey: patientsKeys.details() });
+      void queryClient.invalidateQueries({ queryKey: patientsKeys.briefings() });
+    },
+  });
+}
+
 export function useAddVisit() {
   const queryClient = useQueryClient();
   return useMutation({
     mutationFn: (req: AddVisitRequest) => patientsApi.addVisit(req),
+    onSuccess: () => {
+      void queryClient.invalidateQueries({ queryKey: patientsKeys.details() });
+      void queryClient.invalidateQueries({ queryKey: patientsKeys.briefings() });
+    },
+  });
+}
+
+export function useUpdateVisit() {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: (req: UpdateVisitRequest) => patientsApi.updateVisit(req),
+    onSuccess: () => {
+      void queryClient.invalidateQueries({ queryKey: patientsKeys.details() });
+      void queryClient.invalidateQueries({ queryKey: patientsKeys.briefings() });
+    },
+  });
+}
+
+export function useDeleteVisit() {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: (req: DeleteVisitRequest) => patientsApi.deleteVisit(req),
     onSuccess: () => {
       void queryClient.invalidateQueries({ queryKey: patientsKeys.details() });
       void queryClient.invalidateQueries({ queryKey: patientsKeys.briefings() });

@@ -3,6 +3,7 @@ export type RecordLanguage = 'ar' | 'en';
 export type SummaryApprovalStatus = 'draft' | 'approved' | 'rejected';
 
 export interface MedicalHistoryItem {
+  id?: number;
   condition: string;
   diagnosed_on: string | null;
   status: 'active' | 'managed' | 'resolved';
@@ -10,6 +11,7 @@ export interface MedicalHistoryItem {
 }
 
 export interface MedicationItem {
+  id?: number;
   name: string;
   dose: string;
   frequency: string;
@@ -177,6 +179,33 @@ export interface AddVisitRequest {
   reason: string;
   summary_text?: string | null;
   doctor_id?: string | null;
+}
+
+export interface UpdateHistoryRequest extends AddHistoryRequest {
+  history_id: number;
+}
+
+export interface UpdateMedicationRequest extends AddMedicationRequest {
+  medication_id: number;
+}
+
+export interface UpdateVisitRequest extends AddVisitRequest {
+  visit_id: string;
+}
+
+export interface DeleteHistoryRequest {
+  patient_id: string;
+  history_id: number;
+}
+
+export interface DeleteMedicationRequest {
+  patient_id: string;
+  medication_id: number;
+}
+
+export interface DeleteVisitRequest {
+  patient_id: string;
+  visit_id: string;
 }
 
 export interface GetBriefingRequest {

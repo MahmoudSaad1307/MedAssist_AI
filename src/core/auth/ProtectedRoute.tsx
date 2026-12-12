@@ -9,8 +9,20 @@ interface ProtectedRouteProps {
 }
 
 export const ProtectedRoute: React.FC<ProtectedRouteProps> = ({ children, allowedRoles }) => {
-  const { isAuthenticated, user, justSignedOut } = useAuthStore();
+  const { isAuthenticated, isInitialized, isInitializing, user, justSignedOut } = useAuthStore();
   const location = useLocation();
+
+  if (isInitializing && !isInitialized) {
+    return (
+      <div
+        role="status"
+        aria-label="Loading session"
+        className="flex min-h-screen items-center justify-center bg-[var(--surface-page)]"
+      >
+        <div className="h-8 w-8 animate-spin rounded-full border-2 border-teal-600 border-t-transparent" />
+      </div>
+    );
+  }
 
   if (!isAuthenticated || !user) {
     // Just signed out: no "come back here", or the next person to sign in would land on this page.

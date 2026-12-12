@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import { useForm } from 'react-hook-form';
 import { zodResolver } from '@hookform/resolvers/zod';
 import { Activity, Pill, CalendarClock, X } from 'lucide-react';
@@ -14,6 +14,9 @@ import type {
   AddHistoryRequest,
   AddMedicationRequest,
   AddVisitRequest,
+  MedicalHistoryItem,
+  MedicationItem,
+  VisitItem,
   RecordLanguage,
 } from '../models/patient';
 
@@ -23,6 +26,9 @@ interface AddClinicalEntryModalProps {
   kind: ClinicalEntryKind | null;
   patientId: string;
   language: RecordLanguage;
+  initialHistory?: MedicalHistoryItem | null;
+  initialMedication?: MedicationItem | null;
+  initialVisit?: VisitItem | null;
   isDoctorMissingId?: boolean;
   doctors?: Array<{ doctor_id: string; full_name: string; full_name_en: string }>;
   isSubmitting: boolean;
@@ -33,16 +39,34 @@ interface AddClinicalEntryModalProps {
   onAddVisit: (req: AddVisitRequest) => Promise<unknown>;
 }
 
-const TITLES: Record<ClinicalEntryKind, { ar: string; en: string }> = {
-  history: { ar: 'إضافة حالة طبية للسجل', en: 'Add Medical Condition' },
-  medication: { ar: 'إضافة دواء موصوف', en: 'Add Active Medication' },
-  visit: { ar: 'تسجيل زيارة عيادة', en: 'Record Clinic Visit' },
+const TITLES: Record<ClinicalEntryKind, { addAr: string; addEn: string; editAr: string; editEn: string }> = {
+  history: {
+    addAr: 'إضافة حالة طبية للسجل',
+    addEn: 'Add Medical Condition',
+    editAr: 'تعديل الحالة الطبية',
+    editEn: 'Edit Medical Condition',
+  },
+  medication: {
+    addAr: 'إضافة دواء موصوف',
+    addEn: 'Add Active Medication',
+    editAr: 'تعديل الدواء الموصوف',
+    editEn: 'Edit Active Medication',
+  },
+  visit: {
+    addAr: 'تسجيل زيارة عيادة',
+    addEn: 'Record Clinic Visit',
+    editAr: 'تعديل ملاحظات الزيارة',
+    editEn: 'Edit Clinic Visit',
+  },
 };
 
 export const AddClinicalEntryModal: React.FC<AddClinicalEntryModalProps> = ({
   kind,
   patientId,
   language,
+  initialHistory,
+  initialMedication,
+  initialVisit,
   isDoctorMissingId = false,
   doctors = [],
   isSubmitting,
@@ -55,6 +79,7 @@ export const AddClinicalEntryModal: React.FC<AddClinicalEntryModalProps> = ({
   const isAr = language === 'ar';
   const [selectedDoctorId, setSelectedDoctorId] = useState('');
   const effectiveDoctorId = selectedDoctorId || doctors[0]?.doctor_id || '';
+  const isEditing = Boolean(initialHistory || initialMedication || initialVisit);
 
   const historyForm = useForm<AddHistoryFormValues>({
     resolver: zodResolver(addHistorySchema),
@@ -69,9 +94,40 @@ export const AddClinicalEntryModal: React.FC<AddClinicalEntryModalProps> = ({
     defaultValues: { reason: '', summary_text: '' },
   });
 
+  useEffect(() => {
+    if (kind === 'history') {
+      historyForm.reset({
+        condition: initialHistory?.condition ?? '',
+        diagnosed_on: initialHistory?.diagnosed_on ?? '',
+        status: initialHistory?.status ?? 'active',
+        notes: initialHistory?.notes ?? '',
+      });
+    } else if (kind === 'medication') {
+      medForm.reset({
+        name: initialMedication?.name ?? '',
+        dose: initialMedication?.dose ?? '',
+        frequency: initialMedication?.frequency ?? '',
+        since: initialMedication?.since ?? '',
+        instructions: initialMedication?.instructions ?? '',
+      });
+    } else if (kind === 'visit') {
+      visitForm.reset({
+        reason: initialVisit?.reason ?? '',
+        summary_text: initialVisit?.summary_text ?? '',
+      });
+    }
+  }, [kind, initialHistory, initialMedication, initialVisit, historyForm, medForm, visitForm]);
+
   if (!kind) return null;
 
   const Icon = kind === 'history' ? Activity : kind === 'medication' ? Pill : CalendarClock;
+  const title = isEditing
+    ? isAr
+      ? TITLES[kind].editAr
+      : TITLES[kind].editEn
+    : isAr
+    ? TITLES[kind].addAr
+    : TITLES[kind].addEn;
 
   const submitHistory = async (values: AddHistoryFormValues) => {
     try {
@@ -133,7 +189,7 @@ export const AddClinicalEntryModal: React.FC<AddClinicalEntryModalProps> = ({
           <div className="flex items-center gap-2">
             <Icon className="h-5 w-5 text-teal-600 dark:text-teal-400" aria-hidden="true" />
             <h2 id="clinical-entry-title" className="text-base font-bold text-[var(--text-primary)]">
-              {isAr ? TITLES[kind].ar : TITLES[kind].en}
+              {title}
             </h2>
           </div>
           <button
@@ -215,7 +271,7 @@ export const AddClinicalEntryModal: React.FC<AddClinicalEntryModalProps> = ({
               </button>
               <button
                 type="submit"
-                disabled={isSubmitting || (isDoctorMissingId && !effectiveDoctorId)}
+                disabled={isSubmitting || (!isEditing && isDoctorMissingId && !effectiveDoctorId)}
                 className="min-h-[40px] rounded-xl bg-teal-600 px-5 py-2 text-xs font-semibold text-white hover:bg-teal-500 disabled:opacity-50"
               >
                 {isSubmitting ? (isAr ? 'جاري الحفظ...' : 'Saving...') : isAr ? 'حفظ الحالة' : 'Save Condition'}
@@ -305,7 +361,7 @@ export const AddClinicalEntryModal: React.FC<AddClinicalEntryModalProps> = ({
               </button>
               <button
                 type="submit"
-                disabled={isSubmitting || (isDoctorMissingId && !effectiveDoctorId)}
+                disabled={isSubmitting || (!isEditing && isDoctorMissingId && !effectiveDoctorId)}
                 className="min-h-[40px] rounded-xl bg-teal-600 px-5 py-2 text-xs font-semibold text-white hover:bg-teal-500 disabled:opacity-50"
               >
                 {isSubmitting ? (isAr ? 'جاري الحفظ...' : 'Saving...') : isAr ? 'حفظ الدواء' : 'Save Medication'}
@@ -316,7 +372,7 @@ export const AddClinicalEntryModal: React.FC<AddClinicalEntryModalProps> = ({
 
         {kind === 'visit' && (
           <form onSubmit={visitForm.handleSubmit(submitVisit)} className="space-y-4" noValidate>
-            {isDoctorMissingId && doctors.length > 0 && (
+            {isDoctorMissingId && !isEditing && doctors.length > 0 && (
               <div>
                 <label htmlFor="visit-doc" className="block text-xs font-semibold text-[var(--text-primary)] mb-1">
                   {isAr ? 'الطبيب المعالج *' : 'Attending Doctor *'}
@@ -375,7 +431,7 @@ export const AddClinicalEntryModal: React.FC<AddClinicalEntryModalProps> = ({
               </button>
               <button
                 type="submit"
-                disabled={isSubmitting || (isDoctorMissingId && !effectiveDoctorId)}
+                disabled={isSubmitting || (!isEditing && isDoctorMissingId && !effectiveDoctorId)}
                 className="min-h-[40px] rounded-xl bg-teal-600 px-5 py-2 text-xs font-semibold text-white hover:bg-teal-500 disabled:opacity-50"
               >
                 {isSubmitting ? (isAr ? 'جاري الحفظ...' : 'Saving...') : isAr ? 'حفظ الزيارة' : 'Save Visit'}

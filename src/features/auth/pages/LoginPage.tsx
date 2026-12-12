@@ -1,5 +1,5 @@
 import React, { useEffect, useState } from 'react';
-import { Link, useNavigate, useSearchParams } from 'react-router-dom';
+import { Link, Navigate, useNavigate, useSearchParams } from 'react-router-dom';
 import { LogIn, Mail, Lock, AlertCircle, Eye, EyeOff, Loader2 } from 'lucide-react';
 import { useAuthStore, getPortalHomePath } from '@/core/auth/auth.store';
 import { getErrorMessage } from '@/core/api/error-messages';
@@ -10,6 +10,8 @@ const LoginPage: React.FC = () => {
   const isAr = language === 'ar';
   const login = useAuthStore((state) => state.login);
   const clearSignedOut = useAuthStore((state) => state.clearSignedOut);
+  const isAuthenticated = useAuthStore((state) => state.isAuthenticated);
+  const user = useAuthStore((state) => state.user);
   const navigate = useNavigate();
   const [searchParams] = useSearchParams();
   const redirect = searchParams.get('redirect');
@@ -24,6 +26,10 @@ const LoginPage: React.FC = () => {
   const [showPassword, setShowPassword] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [loading, setLoading] = useState(false);
+
+  if (isAuthenticated && user) {
+    return <Navigate to={redirect || getPortalHomePath(user.role)} replace />;
+  }
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();

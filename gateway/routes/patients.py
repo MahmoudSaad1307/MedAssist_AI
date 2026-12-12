@@ -292,26 +292,40 @@ def generate_readaloud(patient_id: str, request: Request, req: ReadAloudRequest)
     }
 
 
+def _validated_history_payload(req: AddHistoryRequest) -> Dict[str, Any]:
+    condition = _require_non_empty(req.condition, "condition")
+    diagnosed_on = _validate_optional_date(req.diagnosed_on, "diagnosed_on")
+    if req.status not in ("active", "managed", "resolved"):
+        raise AppError(400, "INVALID_INPUT", "status must be 'active', 'managed', or 'resolved'")
+    return {
+        "condition": condition,
+        "diagnosed_on": diagnosed_on,
+        "status": req.status,
+        "notes": req.notes.strip() if req.notes and req.notes.strip() else None,
+    }
+
+
+def _validated_medication_payload(req: AddMedicationRequest) -> Dict[str, Any]:
+    name = _require_non_empty(req.name, "name")
+    dose = _require_non_empty(req.dose, "dose")
+    frequency = _require_non_empty(req.frequency, "frequency")
+    since = _validate_optional_date(req.since, "since")
+    return {
+        "name": name,
+        "dose": dose,
+        "frequency": frequency,
+        "since": since,
+        "instructions": req.instructions.strip() if req.instructions and req.instructions.strip() else None,
+    }
+
+
 @router.post("/{patient_id}/history", status_code=201)
 def add_patient_history(
     patient_id: str,
     req: AddHistoryRequest,
     user: dict = Depends(roles("doctor", "admin")),
 ):
-    condition = _require_non_empty(req.condition, "condition")
-    diagnosed_on = _validate_optional_date(req.diagnosed_on, "diagnosed_on")
-    if req.status not in ("active", "managed", "resolved"):
-        raise AppError(400, "INVALID_INPUT", "status must be 'active', 'managed', or 'resolved'")
-
-    created = StoreRepository.add_medical_history(
-        patient_id,
-        {
-            "condition": condition,
-            "diagnosed_on": diagnosed_on,
-            "status": req.status,
-            "notes": req.notes.strip() if req.notes and req.notes.strip() else None,
-        },
-    )
+    created = StoreRepository.add_medical_history(patient_id, _validated_history_payload(req))
     StoreRepository.write_audit(
         actor=user.get("doctor_id") or user["sub"],
         action="medical_history_added",
@@ -322,27 +336,48 @@ def add_patient_history(
     return created
 
 
+@router.put("/{patient_id}/history/{history_id}")
+def update_patient_history(
+    patient_id: str,
+    history_id: int,
+    req: AddHistoryRequest,
+    user: dict = Depends(roles("doctor", "admin")),
+):
+    updated = StoreRepository.update_medical_history(patient_id, history_id, _validated_history_payload(req))
+    StoreRepository.write_audit(
+        actor=user.get("doctor_id") or user["sub"],
+        action="medical_history_updated",
+        workflow_id="patient-record-update",
+        entity_type="patient",
+        entity_id=patient_id,
+    )
+    return updated
+
+
+@router.delete("/{patient_id}/history/{history_id}")
+def delete_patient_history(
+    patient_id: str,
+    history_id: int,
+    user: dict = Depends(roles("doctor", "admin")),
+):
+    StoreRepository.delete_medical_history(patient_id, history_id)
+    StoreRepository.write_audit(
+        actor=user.get("doctor_id") or user["sub"],
+        action="medical_history_deleted",
+        workflow_id="patient-record-update",
+        entity_type="patient",
+        entity_id=patient_id,
+    )
+    return {"deleted": True, "id": history_id}
+
+
 @router.post("/{patient_id}/medications", status_code=201)
 def add_patient_medication(
     patient_id: str,
     req: AddMedicationRequest,
     user: dict = Depends(roles("doctor", "admin")),
 ):
-    name = _require_non_empty(req.name, "name")
-    dose = _require_non_empty(req.dose, "dose")
-    frequency = _require_non_empty(req.frequency, "frequency")
-    since = _validate_optional_date(req.since, "since")
-
-    created = StoreRepository.add_medication(
-        patient_id,
-        {
-            "name": name,
-            "dose": dose,
-            "frequency": frequency,
-            "since": since,
-            "instructions": req.instructions.strip() if req.instructions and req.instructions.strip() else None,
-        },
-    )
+    created = StoreRepository.add_medication(patient_id, _validated_medication_payload(req))
     StoreRepository.write_audit(
         actor=user.get("doctor_id") or user["sub"],
         action="medication_added",
@@ -351,6 +386,41 @@ def add_patient_medication(
         entity_id=patient_id,
     )
     return created
+
+
+@router.put("/{patient_id}/medications/{medication_id}")
+def update_patient_medication(
+    patient_id: str,
+    medication_id: int,
+    req: AddMedicationRequest,
+    user: dict = Depends(roles("doctor", "admin")),
+):
+    updated = StoreRepository.update_medication(patient_id, medication_id, _validated_medication_payload(req))
+    StoreRepository.write_audit(
+        actor=user.get("doctor_id") or user["sub"],
+        action="medication_updated",
+        workflow_id="patient-record-update",
+        entity_type="patient",
+        entity_id=patient_id,
+    )
+    return updated
+
+
+@router.delete("/{patient_id}/medications/{medication_id}")
+def delete_patient_medication(
+    patient_id: str,
+    medication_id: int,
+    user: dict = Depends(roles("doctor", "admin")),
+):
+    StoreRepository.delete_medication(patient_id, medication_id)
+    StoreRepository.write_audit(
+        actor=user.get("doctor_id") or user["sub"],
+        action="medication_deleted",
+        workflow_id="patient-record-update",
+        entity_type="patient",
+        entity_id=patient_id,
+    )
+    return {"deleted": True, "id": medication_id}
 
 
 @router.post("/{patient_id}/visits", status_code=201)
@@ -380,3 +450,46 @@ def add_patient_visit(
         entity_id=created["visit_id"],
     )
     return created
+
+
+@router.put("/{patient_id}/visits/{visit_id}")
+def update_patient_visit(
+    patient_id: str,
+    visit_id: str,
+    req: AddVisitRequest,
+    user: dict = Depends(roles("doctor", "admin")),
+):
+    reason = _require_non_empty(req.reason, "reason")
+    updated = StoreRepository.update_visit(
+        patient_id,
+        visit_id,
+        {
+            "reason": reason,
+            "summary_text": req.summary_text.strip() if req.summary_text and req.summary_text.strip() else None,
+        },
+    )
+    StoreRepository.write_audit(
+        actor=user.get("doctor_id") or user["sub"],
+        action="visit_updated",
+        workflow_id="patient-record-update",
+        entity_type="visit",
+        entity_id=visit_id,
+    )
+    return updated
+
+
+@router.delete("/{patient_id}/visits/{visit_id}")
+def delete_patient_visit(
+    patient_id: str,
+    visit_id: str,
+    user: dict = Depends(roles("doctor", "admin")),
+):
+    StoreRepository.delete_visit(patient_id, visit_id)
+    StoreRepository.write_audit(
+        actor=user.get("doctor_id") or user["sub"],
+        action="visit_deleted",
+        workflow_id="patient-record-update",
+        entity_type="visit",
+        entity_id=visit_id,
+    )
+    return {"deleted": True, "visit_id": visit_id}

@@ -713,6 +713,46 @@ def test_p2_doctor_adds_history_medication_visit_feeding_summary():
     assert bad.status_code == 400
     assert bad.json()["code"] == "INVALID_INPUT"
 
+    # Update & delete history, medication, and visit
+    hid = h_res.json()["id"]
+    mid = m_res.json()["id"]
+    vid = v_res.json()["visit_id"]
+
+    uh = client.put(
+        f"/api/patients/{pid}/history/{hid}",
+        headers=AUTH_HEADERS,
+        json={"condition": "Type 2 Diabetes (Controlled)", "status": "managed"},
+    )
+    assert uh.status_code == 200
+    assert uh.json()["status"] == "managed"
+
+    um = client.put(
+        f"/api/patients/{pid}/medications/{mid}",
+        headers=AUTH_HEADERS,
+        json={"name": "Metformin HCl", "dose": "850 mg", "frequency": "once daily"},
+    )
+    assert um.status_code == 200
+    assert um.json()["dose"] == "850 mg"
+
+    uv = client.put(
+        f"/api/patients/{pid}/visits/{vid}",
+        headers=AUTH_HEADERS,
+        json={"reason": "Updated checkup", "summary_text": "All stable"},
+    )
+    assert uv.status_code == 200
+    assert uv.json()["reason"] == "Updated checkup"
+
+    assert client.delete(f"/api/patients/{pid}/history/{hid}", headers=AUTH_HEADERS).status_code == 200
+    assert client.delete(f"/api/patients/{pid}/medications/{mid}", headers=AUTH_HEADERS).status_code == 200
+    assert client.delete(f"/api/patients/{pid}/visits/{vid}", headers=AUTH_HEADERS).status_code == 200
+
+    # Deleted items return 404 on repeat delete and are gone from patient chart
+    assert client.delete(f"/api/patients/{pid}/history/{hid}", headers=AUTH_HEADERS).status_code == 404
+    after = client.get(f"/api/patients/{pid}", headers=AUTH_HEADERS).json()
+    assert after["medical_history"] == []
+    assert after["medications"] == []
+    assert after["visits"] == []
+
 
 
 

@@ -1,4 +1,4 @@
-import React, { useEffect } from 'react';
+import React, { useEffect, useState } from 'react';
 import { QueryClientProvider } from '@tanstack/react-query';
 import { queryClient } from './query-client';
 import { useAuthStore } from '@/core/auth/auth.store';
@@ -13,6 +13,15 @@ interface ProvidersProps {
 export const Providers: React.FC<ProvidersProps> = ({ children }) => {
   const theme = usePreferencesStore((state) => state.theme);
   const language = usePreferencesStore((state) => state.language);
+
+  // Mark session hydration active synchronously on boot so ProtectedRoute waits instead of redirecting to /login on F5
+  useState(() => {
+    const state = useAuthStore.getState();
+    if (!state.isInitialized && !state.isInitializing) {
+      useAuthStore.setState({ isInitializing: true });
+    }
+    return true;
+  });
 
   // Hydrate server-verified auth session from HttpOnly cookie on boot
   useEffect(() => {

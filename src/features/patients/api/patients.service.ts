@@ -17,6 +17,12 @@ import type {
   AddHistoryRequest,
   AddMedicationRequest,
   AddVisitRequest,
+  UpdateHistoryRequest,
+  UpdateMedicationRequest,
+  UpdateVisitRequest,
+  DeleteHistoryRequest,
+  DeleteMedicationRequest,
+  DeleteVisitRequest,
   MedicalHistoryItem,
   MedicationItem,
   VisitItem,
@@ -51,12 +57,36 @@ export const patientsApi: PatientsApi = {
     return run('P2', (api) => api.addMedicalHistory(request), () => patientsHttpApi.addMedicalHistory(request));
   },
 
+  updateMedicalHistory(request: UpdateHistoryRequest): Promise<MedicalHistoryItem> {
+    return run('P2', (api) => api.updateMedicalHistory(request), () => patientsHttpApi.updateMedicalHistory(request));
+  },
+
+  deleteMedicalHistory(request: DeleteHistoryRequest): Promise<void> {
+    return run('P2', (api) => api.deleteMedicalHistory(request), () => patientsHttpApi.deleteMedicalHistory(request));
+  },
+
   addMedication(request: AddMedicationRequest): Promise<MedicationItem> {
     return run('P2', (api) => api.addMedication(request), () => patientsHttpApi.addMedication(request));
   },
 
+  updateMedication(request: UpdateMedicationRequest): Promise<MedicationItem> {
+    return run('P2', (api) => api.updateMedication(request), () => patientsHttpApi.updateMedication(request));
+  },
+
+  deleteMedication(request: DeleteMedicationRequest): Promise<void> {
+    return run('P2', (api) => api.deleteMedication(request), () => patientsHttpApi.deleteMedication(request));
+  },
+
   addVisit(request: AddVisitRequest): Promise<VisitItem> {
     return run('P2', (api) => api.addVisit(request), () => patientsHttpApi.addVisit(request));
+  },
+
+  updateVisit(request: UpdateVisitRequest): Promise<VisitItem> {
+    return run('P2', (api) => api.updateVisit(request), () => patientsHttpApi.updateVisit(request));
+  },
+
+  deleteVisit(request: DeleteVisitRequest): Promise<void> {
+    return run('P2', (api) => api.deleteVisit(request), () => patientsHttpApi.deleteVisit(request));
   },
 
   summarizePatient(request: SummarizePatientRequest): Promise<PatientSummary> {

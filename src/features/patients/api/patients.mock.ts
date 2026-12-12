@@ -15,6 +15,12 @@ import type {
   AddHistoryRequest,
   AddMedicationRequest,
   AddVisitRequest,
+  UpdateHistoryRequest,
+  UpdateMedicationRequest,
+  UpdateVisitRequest,
+  DeleteHistoryRequest,
+  DeleteMedicationRequest,
+  DeleteVisitRequest,
   MedicalHistoryItem,
   MedicationItem,
   VisitItem,
@@ -148,6 +154,8 @@ export const patientsMockApi: PatientsApi = {
 
     return {
       ...found,
+      medical_history: found.medical_history.map((h, i) => ({ ...h, id: h.id ?? i + 1 })),
+      medications: found.medications.map((m, i) => ({ ...m, id: m.id ?? i + 1 })),
       latest_summary: latestSummary ? { ...latestSummary } : null,
     };
   },
@@ -160,7 +168,9 @@ export const patientsMockApi: PatientsApi = {
     if (!req.condition || !req.condition.trim()) {
       throw new ApiError(400, 'INVALID_INPUT', 'condition is required');
     }
+    const nextId = Math.max(0, ...found.medical_history.map((h, i) => h.id ?? i + 1)) + 1;
     const item: MedicalHistoryItem = {
+      id: nextId,
       condition: req.condition.trim(),
       diagnosed_on: req.diagnosed_on || null,
       status: req.status ?? 'active',
@@ -168,6 +178,41 @@ export const patientsMockApi: PatientsApi = {
     };
     found.medical_history = [item, ...found.medical_history];
     return item;
+  },
+
+  async updateMedicalHistory(req: UpdateHistoryRequest): Promise<MedicalHistoryItem> {
+    const found = patientsStore.find((p) => p.patient_id === req.patient_id);
+    if (!found) {
+      throw new ApiError(404, 'PATIENT_NOT_FOUND', 'Patient not found');
+    }
+    const withIds: MedicalHistoryItem[] = found.medical_history.map((h, i) => ({ ...h, id: h.id ?? i + 1 }));
+    const idx = withIds.findIndex((h) => h.id === req.history_id);
+    if (idx < 0) {
+      throw new ApiError(404, 'ENTITY_NOT_FOUND', 'Medical history entry not found');
+    }
+    const updated: MedicalHistoryItem = {
+      id: req.history_id,
+      condition: req.condition.trim(),
+      diagnosed_on: req.diagnosed_on || null,
+      status: req.status ?? 'active',
+      notes: req.notes?.trim() || null,
+    };
+    withIds[idx] = updated;
+    found.medical_history = withIds;
+    return updated;
+  },
+
+  async deleteMedicalHistory(req: DeleteHistoryRequest): Promise<void> {
+    const found = patientsStore.find((p) => p.patient_id === req.patient_id);
+    if (!found) {
+      throw new ApiError(404, 'PATIENT_NOT_FOUND', 'Patient not found');
+    }
+    const withIds: MedicalHistoryItem[] = found.medical_history.map((h, i) => ({ ...h, id: h.id ?? i + 1 }));
+    const next = withIds.filter((h) => h.id !== req.history_id);
+    if (next.length === withIds.length) {
+      throw new ApiError(404, 'ENTITY_NOT_FOUND', 'Medical history entry not found');
+    }
+    found.medical_history = next;
   },
 
   async addMedication(req: AddMedicationRequest): Promise<MedicationItem> {
@@ -178,7 +223,9 @@ export const patientsMockApi: PatientsApi = {
     if (!req.name?.trim() || !req.dose?.trim() || !req.frequency?.trim()) {
       throw new ApiError(400, 'INVALID_INPUT', 'name, dose, and frequency are required');
     }
+    const nextId = Math.max(0, ...found.medications.map((m, i) => m.id ?? i + 1)) + 1;
     const item: MedicationItem = {
+      id: nextId,
       name: req.name.trim(),
       dose: req.dose.trim(),
       frequency: req.frequency.trim(),
@@ -187,6 +234,42 @@ export const patientsMockApi: PatientsApi = {
     };
     found.medications = [item, ...found.medications];
     return item;
+  },
+
+  async updateMedication(req: UpdateMedicationRequest): Promise<MedicationItem> {
+    const found = patientsStore.find((p) => p.patient_id === req.patient_id);
+    if (!found) {
+      throw new ApiError(404, 'PATIENT_NOT_FOUND', 'Patient not found');
+    }
+    const withIds: MedicationItem[] = found.medications.map((m, i) => ({ ...m, id: m.id ?? i + 1 }));
+    const idx = withIds.findIndex((m) => m.id === req.medication_id);
+    if (idx < 0) {
+      throw new ApiError(404, 'ENTITY_NOT_FOUND', 'Medication entry not found');
+    }
+    const updated: MedicationItem = {
+      id: req.medication_id,
+      name: req.name.trim(),
+      dose: req.dose.trim(),
+      frequency: req.frequency.trim(),
+      since: req.since || null,
+      instructions: req.instructions?.trim() || null,
+    };
+    withIds[idx] = updated;
+    found.medications = withIds;
+    return updated;
+  },
+
+  async deleteMedication(req: DeleteMedicationRequest): Promise<void> {
+    const found = patientsStore.find((p) => p.patient_id === req.patient_id);
+    if (!found) {
+      throw new ApiError(404, 'PATIENT_NOT_FOUND', 'Patient not found');
+    }
+    const withIds: MedicationItem[] = found.medications.map((m, i) => ({ ...m, id: m.id ?? i + 1 }));
+    const next = withIds.filter((m) => m.id !== req.medication_id);
+    if (next.length === withIds.length) {
+      throw new ApiError(404, 'ENTITY_NOT_FOUND', 'Medication entry not found');
+    }
+    found.medications = next;
   },
 
   async addVisit(req: AddVisitRequest): Promise<VisitItem> {
@@ -207,6 +290,36 @@ export const patientsMockApi: PatientsApi = {
     };
     found.visits = [item, ...found.visits];
     return item;
+  },
+
+  async updateVisit(req: UpdateVisitRequest): Promise<VisitItem> {
+    const found = patientsStore.find((p) => p.patient_id === req.patient_id);
+    if (!found) {
+      throw new ApiError(404, 'PATIENT_NOT_FOUND', 'Patient not found');
+    }
+    const idx = found.visits.findIndex((v) => v.visit_id === req.visit_id);
+    if (idx < 0 || !found.visits[idx]) {
+      throw new ApiError(404, 'ENTITY_NOT_FOUND', 'Visit entry not found');
+    }
+    const updated: VisitItem = {
+      ...found.visits[idx],
+      reason: req.reason.trim(),
+      summary_text: req.summary_text?.trim() || null,
+    };
+    found.visits[idx] = updated;
+    return updated;
+  },
+
+  async deleteVisit(req: DeleteVisitRequest): Promise<void> {
+    const found = patientsStore.find((p) => p.patient_id === req.patient_id);
+    if (!found) {
+      throw new ApiError(404, 'PATIENT_NOT_FOUND', 'Patient not found');
+    }
+    const next = found.visits.filter((v) => v.visit_id !== req.visit_id);
+    if (next.length === found.visits.length) {
+      throw new ApiError(404, 'ENTITY_NOT_FOUND', 'Visit entry not found');
+    }
+    found.visits = next;
   },
 
   async summarizePatient(req: SummarizePatientRequest): Promise<PatientSummary> {

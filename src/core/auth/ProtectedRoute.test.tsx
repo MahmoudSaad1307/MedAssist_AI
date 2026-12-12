@@ -1,8 +1,9 @@
-import { describe, it, expect, afterEach } from 'vitest';
-import { render, screen, waitFor } from '@testing-library/react';
+import { describe, it, expect, afterEach, vi } from 'vitest';
+import { act, cleanup, render, screen, waitFor } from '@testing-library/react';
 import { MemoryRouter, Routes, Route, useLocation } from 'react-router-dom';
 import { ProtectedRoute } from './ProtectedRoute';
 import { useAuthStore } from './auth.store';
+import { apiClient } from '@/core/api/api-client';
 import type { UserRole } from './types';
 import LoginPage from '@/features/auth/pages/LoginPage';
 import { featureRegistry } from '@/features/_registry';
@@ -50,8 +51,11 @@ function renderAt(path: string, login: React.ReactElement = <Where />) {
 }
 
 afterEach(() => {
-  void useAuthStore.getState().logout();
-  useAuthStore.getState().clearSignedOut();
+  cleanup();
+  act(() => {
+    void useAuthStore.getState().logout();
+    useAuthStore.getState().clearSignedOut();
+  });
 });
 
 describe('Who may open a page', () => {
@@ -83,5 +87,40 @@ describe('Who may open a page', () => {
     signInAs('doctor');
     renderAt('/appointments');
     expect(screen.getByTestId('where')).toHaveTextContent('/portal/doctor');
+  });
+
+  it('waits while session hydration is in progress instead of redirecting to login on refresh', async () => {
+    act(() => {
+      useAuthStore.setState({ user: null, isAuthenticated: false, isInitialized: false, isInitializing: true });
+    });
+    renderAt('/appointments');
+    expect(screen.getByRole('status', { name: 'Loading session' })).toBeInTheDocument();
+    expect(screen.queryByTestId('where')).not.toBeInTheDocument();
+
+    await act(async () => {
+      signInAs('patient');
+    });
+    expect(screen.getByText('My appointments')).toBeInTheDocument();
+  });
+
+  it('initializeAuth falls back to /api/auth/refresh when /api/auth/me returns 401', async () => {
+    const mockUser = {
+      user_id: 'usr_doc',
+      email: 'dr@example.com',
+      full_name: 'Dr. Test',
+      role: 'doctor' as const,
+      patient_id: null,
+      doctor_id: 'doc_003',
+      preferred_language: 'ar' as const,
+    };
+    const getSpy = vi.spyOn(apiClient, 'get').mockRejectedValueOnce(new Error('HTTP 401'));
+    const postSpy = vi.spyOn(apiClient, 'post').mockResolvedValueOnce({ user: mockUser });
+
+    await useAuthStore.getState().initializeAuth();
+
+    expect(useAuthStore.getState().isAuthenticated).toBe(true);
+    expect(useAuthStore.getState().user?.email).toBe('dr@example.com');
+    getSpy.mockRestore();
+    postSpy.mockRestore();
   });
 });
