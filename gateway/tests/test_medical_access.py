@@ -92,11 +92,11 @@ def test_a_logged_out_request_without_any_credential_is_refused(docs):
 
 def test_a_patient_lists_only_their_own_documents_whatever_filter_they_send(docs):
     doc_1, doc_2 = docs
-    own = client.get("/api/documents", headers=PATIENT_1).json()["documents"]
+    own = client.get("/api/documents", headers=PATIENT_1).json()["items"]
     assert [d["document_id"] for d in own] == [doc_1]
     sneaky = client.get("/api/documents", params={"patient_id": "pat_002"}, headers=PATIENT_1)
     assert sneaky.status_code == 403
-    both = client.get("/api/documents", headers=DOCTOR).json()["documents"]
+    both = client.get("/api/documents", headers=DOCTOR).json()["items"]
     assert {d["document_id"] for d in both} == {doc_1, doc_2}
 
 
@@ -104,7 +104,7 @@ def test_a_patient_cannot_read_or_download_another_patients_document(docs):
     doc_1, doc_2 = docs
     assert client.get(f"/api/documents/{doc_1}", headers=PATIENT_1).status_code == 200
     foreign = client.get(f"/api/documents/{doc_2}", headers=PATIENT_1)
-    assert foreign.status_code == 404
+    assert foreign.status_code == 404 and foreign.json()["code"] == "DOCUMENT_NOT_FOUND"
     assert client.get(f"/api/files/{doc_1}", headers=PATIENT_1).status_code == 200
     stolen = client.get(f"/api/files/{doc_2}", headers=PATIENT_1)
     assert stolen.status_code == 404 and stolen.content != FAKE_PDF
@@ -139,8 +139,97 @@ def test_storage_details_never_leave_the_gateway(docs):
     responses = [
         uploaded,
         client.get(f"/api/documents/{doc_1}", headers=DOCTOR).json(),
-        client.get("/api/documents", headers=DOCTOR).json()["documents"][0],
+        client.get("/api/documents", headers=DOCTOR).json()["items"][0],
     ]
     for body in responses:
         assert "storage_url" not in body and "object_path" not in body
         assert body["file_url"].endswith(f"/api/files/{body['document_id']}")
+
+
+def test_the_document_list_uses_the_contract_shape(docs):
+    body = client.get("/api/documents", headers=DOCTOR).json()
+    assert set(body) == {"items", "total"} and body["total"] == len(body["items"]) == 2
+
+
+def test_an_unknown_document_is_document_not_found_for_get_and_files(docs):
+    res = client.get("/api/documents/docm_missing", headers=DOCTOR)
+    assert res.status_code == 404 and res.json()["code"] == "DOCUMENT_NOT_FOUND"
+
+
+def test_an_oversized_multipart_upload_is_refused(monkeypatch):
+    from routes import documents as documents_routes
+
+    monkeypatch.setattr(documents_routes, "MAX_UPLOAD_BYTES", 10)
+    res = upload(DOCTOR, "pat_001")  # FAKE_PDF is longer than 10 bytes
+    assert res.status_code == 400 and res.json()["code"] == "INVALID_INPUT"
+    assert lab_repo.DOC_MEM_STORE == {}
+
+
+def init_upload(headers, patient_id="pat_001"):
+    res = client.post(
+        "/api/uploads/init",
+        headers=headers,
+        json={
+            "patient_id": patient_id,
+            "file_name": "a.pdf",
+            "content_type": "application/pdf",
+            "file_size_bytes": len(FAKE_PDF),
+            "category": "laboratory",
+        },
+    )
+    assert res.status_code == 201, res.text
+    body = res.json()
+    return body["document_id"], f"/api/uploads/direct/{body['object_path']}"
+
+
+PDF_HEADERS = {"Content-Type": "application/pdf"}
+
+
+def test_an_oversized_direct_put_is_refused_by_declared_length_and_while_streaming(monkeypatch):
+    from routes import uploads as uploads_routes
+
+    _, path = init_upload(DOCTOR)
+    monkeypatch.setattr(uploads_routes, "MAX_UPLOAD_BYTES", 10)
+    declared = client.put(path, headers={**DOCTOR, **PDF_HEADERS}, content=FAKE_PDF)
+    assert declared.status_code == 400 and declared.json()["code"] == "INVALID_INPUT"
+
+    def body():
+        # No Content-Length: the limit must still hold while the body is read.
+        yield FAKE_PDF[:8]
+        yield FAKE_PDF[8:]
+
+    streamed = client.put(path, headers={**DOCTOR, **PDF_HEADERS}, content=body())
+    assert streamed.status_code == 400 and streamed.json()["code"] == "INVALID_INPUT"
+
+
+def test_a_direct_put_to_the_issued_path_by_the_same_user_works():
+    _, path = init_upload(PATIENT_1)
+    res = client.put(path, headers={**PATIENT_1, **PDF_HEADERS}, content=FAKE_PDF)
+    assert res.status_code == 200 and res.json()["status"] == "uploaded"
+
+
+def test_a_direct_put_to_a_path_that_was_never_issued_is_refused():
+    path = "/api/uploads/direct/documents/pat_001/docm_made_up/a.pdf"
+    res = client.put(path, headers={**DOCTOR, **PDF_HEADERS}, content=FAKE_PDF)
+    assert res.status_code == 404 and res.json()["code"] == "DOCUMENT_NOT_FOUND"
+
+
+def test_a_direct_put_cannot_target_another_users_upload():
+    _, path = init_upload(PATIENT_1)
+    other_patient = client.put(path, headers={**PATIENT_2, **PDF_HEADERS}, content=FAKE_PDF)
+    other_doctor = client.put(path, headers={**as_user("doctor", "doc_004"), **PDF_HEADERS}, content=FAKE_PDF)
+    for res in (other_patient, other_doctor):
+        assert res.status_code == 404 and res.json()["code"] == "DOCUMENT_NOT_FOUND"
+
+
+def test_a_finalized_file_cannot_be_overwritten_through_the_direct_put():
+    doc_id, path = init_upload(DOCTOR)
+    lab_repo.update_document(doc_id, status="uploaded")
+    res = client.put(path, headers={**DOCTOR, **PDF_HEADERS}, content=b"%PDF-1.4 replaced")
+    assert res.status_code == 404
+
+
+def test_the_service_key_alone_cannot_use_the_direct_put():
+    _, path = init_upload(DOCTOR)
+    res = client.put(path, headers={**KEY, **PDF_HEADERS}, content=FAKE_PDF)
+    assert res.status_code in (401, 403)

@@ -326,7 +326,8 @@ export class MedicalRecordsMockApi implements MedicalRecordsApi {
     if (request.decision === 'reject' && !request.reason?.trim()) {
       throw new ApiError(400, 'INVALID_INPUT', 'A reason is required when rejecting an explanation.');
     }
-    explanation.review_status = request.decision === 'approve' ? 'approved' : 'rejected';
+    if (request.edited_text !== undefined) explanation.text = request.edited_text;
+    explanation.review_status = request.decision === 'reject' ? 'rejected' : 'approved';
     explanation.reviewed_by = DEMO_REVIEWER_ID;
     explanation.reviewed_at = now();
     return parseResponse(ExplanationDecisionResponseSchema, { explanation: clone(explanation) });

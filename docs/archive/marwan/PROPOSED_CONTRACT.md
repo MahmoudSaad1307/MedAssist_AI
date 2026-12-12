@@ -1,6 +1,6 @@
 # Marwan — Proposed Files & Lab Results Contract
 
-> **STATUS: PROPOSED — NOT APPROVED.** This document describes frontend capabilities only. It does not assign endpoint IDs, HTTP paths, webhook names, credentials, or a live integration. Do not register anything in `src/core/api/endpoints.config.ts` or build n8n workflows from this proposal until Mahmoud and the relevant owners approve it.
+> **STATUS: PROPOSED — NOT APPROVED (updated 2026-12-08, Stage G).** The C1–C12 capabilities below were written first as a frontend-only proposal. The Python gateway now implements them as endpoints F1–F9 (see "Gateway implementation F1–F9" at the end of this file). F1–F9 are registered in `src/core/api/endpoints.config.ts` and default to `mock`, but **none of them is approved by Mahmoud, Karim or Nourhan and none has been run end to end against a live database.** Do not describe any of them as integrated until the owners sign off and Stage A (live run) has passed.
 
 ## Contract-wide rules
 
@@ -172,11 +172,46 @@ Request Mahmoud's approval before introducing any new code. Candidate requests:
 3. Confirm retrieval relevance cutoffs and `NO_SOURCES_FOUND` behavior.
 4. Confirm no PHI or lab values are included in retrieval queries.
 
-## Current implementation boundary
+## Current implementation boundary (superseded)
 
-The current frontend implementation is mock-only. `executeApiCall` is used with an unregistered empty endpoint key so it defaults to mock and still applies shared Dev Panel latency/forced errors. The HTTP adapter intentionally rejects as unavailable until the contract is approved. This workaround should be replaced by a shared explicit mock-only runner helper; see `SHARED_CHANGES_REQUEST.md`.
+> This section describes the first, mock-only version. It is kept for history. The real state is in "Gateway implementation F1–F9" below: n8n was replaced by the Python gateway, and the HTTP adapter now calls it. Everything still defaults to `mock` until the endpoints are switched to `real` together.
+
+The original frontend implementation was mock-only. `executeApiCall` is used with an unregistered empty endpoint key so it defaults to mock and still applies shared Dev Panel latency/forced errors. The HTTP adapter intentionally rejects as unavailable until the contract is approved. This workaround should be replaced by a shared explicit mock-only runner helper; see `SHARED_CHANGES_REQUEST.md`.
 
 
 ### Proposed report date field (not approved)
 
 Add `report_date: YYYY-MM-DD | null` to each lab extraction. This is the collection/report date printed on the source report, not the upload timestamp or doctor review timestamp. Validated observations use this date as `observed_on`; records without it remain reviewable but are excluded from historical trend charts until a date is supplied by an approved workflow. This field is a proposal only and requires contract-owner approval before any endpoint is registered.
+
+---
+
+## Gateway implementation F1–F9 (implemented, proposed, not yet signed off)
+
+Source: `gateway/routes/documents.py`, `uploads.py`, `lab_explanations.py`. All routes need a signed-in user (the shared service key alone is refused with 401/403). Patients can only reach their own data; for another patient's document they get the same 404 as for a missing one.
+
+| ID | Method and path | Who | Request | Response |
+|---|---|---|---|---|
+| F1 | `POST /api/uploads/init` → `PUT /api/uploads/direct/{object_path}` (local mode) or signed URL → `POST /api/uploads/complete` | patient (own record), doctor, admin | init: `{patient_id, file_name, content_type, file_size_bytes<=20 MB, category}`; complete: `{document_id}` | init: `{document_id, object_path, upload_url, method, headers, expires_in}`; complete: document record. The older multipart `POST /api/documents/upload` also exists. |
+| F2 | `GET /api/documents?patient_id&category&status` | patient (own), doctor, admin | query | `{items: [Document], total}` (changed from `{documents}` in Stage G) |
+| F3 | `GET /api/documents/{document_id}` | patient (own), doctor, admin | — | Document, or 404 `DOCUMENT_NOT_FOUND` (was `NOT_FOUND`) |
+| F4 | `POST /api/documents/{document_id}/analyze` | doctor, admin | — | Document in `processing`; allowed only from `uploaded` or `failed` |
+| F8 | `GET /api/documents/{document_id}/extractions` | doctor, admin | — | `{items: [LabExtraction], total}` |
+| F5 | `POST /api/labs/{document_id}/review` | doctor, admin | one decision: `{patient_id, result_id, expected_version, decision: verify\|correct\|flag, edit, flag_reason, acknowledge_uncertain}` | updated LabExtraction. Reviewer comes from the token only. |
+| F9 | `GET /api/patients/{patient_id}/lab-observations` | patient (own), doctor, admin | — | `{items: [ValidatedObservation], total}` (verified values only) |
+| F7 | `GET /api/patients/{patient_id}/lab-trends?test=KEY` | patient (own), doctor, admin | — | `{canonical_test_key, items, total}`; 409 `UNIT_MISMATCH` for mixed units |
+| F6a | `POST /api/labs/{document_id}/explain` | doctor, admin | `{patient_id, language}` | draft Explanation (`pending`); reused when the verified values did not change |
+| F6b | `GET /api/labs/{document_id}/explanation?patient_id&language` | patient (approved only), doctor, admin | — | Explanation or `null`; patients get 403 `CONTENT_NOT_APPROVED` until approved |
+| F6c | `POST /api/lab-explanations/{explanation_id}/decision` | doctor, admin | `{decision: approve\|edit\|reject, reason, edited_text}` | `{explanation}`. `edit` replaces the text and approves in one step. |
+| — | `GET /api/files/{document_id}` | patient (own), doctor, admin | — | the original file; opened by the UI with `fetch` and a blob URL |
+
+Document records never include `object_path` or `storage_url`.
+
+### New error codes to approve (Mahmoud)
+
+`VERSION_CONFLICT`, `RESULT_NOT_FOUND`, `UNIT_MISMATCH`, `NO_VALIDATED_RESULTS`, `KNOWLEDGE_UNAVAILABLE`, `NO_SOURCES_FOUND` (existing code, new use), `CONTENT_NOT_APPROVED` (shared wording needs a decision), `EXPLANATION_STALE`, `EXPLANATION_NOT_FOUND`. Also used by the document routes: `PROCESSING_IN_PROGRESS`, `ALREADY_ANALYZED`, `INVALID_STATE`, `SERVICE_DISABLED`. The earlier candidate names `EXTRACTION_NOT_FOUND`, `RESULT_NOT_VALIDATED`, `PROCESSING_FAILED` and `UPLOAD_TOO_LARGE` were not used: `RESULT_NOT_FOUND` and `NO_VALIDATED_RESULTS` replace the first two, a failed document is a status with a fixed non-PHI message, and an oversized file returns `INVALID_INPUT`.
+
+### Decisions for the owners
+
+- **Mahmoud:** approve F1–F9 and the codes above; confirm whether doctors only (not admins) may verify lab values; confirm private `MEDASSIST_WEBHOOK_KEY` / `MEDASSIST_JWT_SECRET` on Render; shared TTS endpoint for the patient audio.
+- **Karim:** lab-explanation approvals use their own table (`lab_explanation_drafts`) and write an `approvals` row with `entity_type=lab_explanation`. Confirm this, the `edit` = approve semantics, and the audit action names (`lab_result_verified|corrected|flagged`, `lab_explanation_drafted|approved|edited|rejected`, `medical_document_uploaded`, `medical_document_classified_by_ai`, `medical_document_ai_extraction`).
+- **Nourhan:** real retrieval. Today retrieval is behind `gateway/clients/knowledge_client.py` and off by default; without it F6a answers 503 `KNOWLEDGE_UNAVAILABLE` or 422 `NO_SOURCES_FOUND`, and no explanation is ever written from model knowledge.

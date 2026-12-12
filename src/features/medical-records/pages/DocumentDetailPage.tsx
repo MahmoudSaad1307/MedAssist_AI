@@ -8,6 +8,9 @@ import { Button } from '@/shared/ui/Button';
 import { useDocument, useRetryDocument } from '../api/medical-records.queries';
 import { useOpenOriginalDocument } from '../api/use-open-original-document';
 import { DocumentCategoryBadge } from '../components/DocumentCategoryBadge';
+import { CategorySuggestion } from '../components/CategorySuggestion';
+import { canOpenLabReview } from '../models/document-suggestion';
+import { buildLabPageLink } from '../models/lab-links';
 import { DocumentStatusBadge } from '../components/DocumentStatusBadge';
 import { DocumentStatusTimeline } from '../components/DocumentStatusTimeline';
 
@@ -15,6 +18,7 @@ export default function DocumentDetailPage() {
   const { documentId = '' } = useParams<{ documentId: string }>();
   const { t, i18n } = useTranslation('medicalRecordsDocs');
   const { t: tShared } = useTranslation('medicalRecords');
+  const { t: tLab } = useTranslation('medicalRecordsLab');
   const query = useDocument(documentId);
   const headingRef = useRef<HTMLHeadingElement>(null);
   const retry = useRetryDocument();
@@ -71,15 +75,16 @@ export default function DocumentDetailPage() {
               <h2 id="document-classification-heading" className="font-bold text-[var(--text-primary)]">{t('detail.classification')}</h2>
               <p className="mt-2 text-sm text-[var(--text-secondary)]">{t('detail.classificationDescription')}</p>
               <div className="mt-3"><DocumentCategoryBadge category={document.category} /></div>
+              <CategorySuggestion document={document} />
             </section>
 
             <div className="flex flex-wrap gap-3">
-              {document.category === 'laboratory' && (
-                <Link to={`/medical-records/lab-review?documentId=${encodeURIComponent(document.document_id)}`} className="inline-flex min-h-[44px] items-center justify-center rounded-lg bg-teal-700 px-4 py-2.5 text-sm font-semibold text-white hover:bg-teal-800 focus-ring">{t('detail.reviewLink')}</Link>
+              {canOpenLabReview(document) && (
+                <Link to={buildLabPageLink('lab-review', { documentId: document.document_id, patientId: document.patient_id })} className="inline-flex min-h-[44px] items-center justify-center rounded-lg bg-teal-700 px-4 py-2.5 text-sm font-semibold text-white hover:bg-teal-800 focus-ring">{t('detail.reviewLink')}</Link>
               )}
               <Button type="button" variant="outline" leftIcon={<ExternalLink className="h-4 w-4" />} onClick={() => openOriginal.mutate({ document_id: document.document_id, page_number: 1 })}>{t('detail.openOriginal')}</Button>
             </div>
-            {(openOriginal.isSuccess || openOriginal.isError) && <p role="status" aria-live="polite" className="text-sm text-[var(--text-secondary)]">{t('detail.originalUnavailable')}</p>}
+            {(openOriginal.isSuccess || openOriginal.isError) && <p role="status" aria-live="polite" className="text-sm text-[var(--text-secondary)]">{openOriginal.data?.available ? tLab('source.opened') : t('detail.originalUnavailable')}</p>}
             {retry.isSuccess && <p role="status" aria-live="polite" className="text-sm text-[var(--text-secondary)]">{tShared('documentStatus.uploaded')}</p>}
           </div>
         )}

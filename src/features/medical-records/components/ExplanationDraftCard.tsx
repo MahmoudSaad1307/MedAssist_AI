@@ -3,6 +3,7 @@ import { useTranslation } from 'react-i18next';
 import { Button } from '@/shared/ui/Button';
 import type { Explanation } from '../models/medical-records';
 import { isPatientVisible } from '../models/lab-logic';
+import { MAX_EXPLANATION_TEXT_LENGTH } from '../models/medical-records.schemas';
 import { ApprovalStatusBadge } from './ApprovalStatusBadge';
 import { SourceCitations } from './SourceCitations';
 
@@ -12,7 +13,7 @@ interface ExplanationDraftCardProps {
   deciding: boolean;
   noSources: boolean;
   onGenerate: () => void;
-  onDecide: (decision: 'approve' | 'reject', reason: string | null) => Promise<void>;
+  onDecide: (decision: 'approve' | 'reject' | 'edit', reason: string | null, editedText?: string) => Promise<void>;
   audience: 'doctor' | 'patient';
 }
 
@@ -25,6 +26,17 @@ export const ExplanationDraftCard: React.FC<ExplanationDraftCardProps> = ({ expl
   const [editing, setEditing] = useState(false);
   const [announcement, setAnnouncement] = useState('');
   const awaitingDraft = useRef(false);
+  // An open editor or reason must never carry over to another document's or language's draft.
+  const explanationId = explanation?.explanation_id;
+  const explanationLanguage = explanation?.language;
+  useEffect(() => {
+    setEditing(false);
+    setRejectReason('');
+  }, [explanationId, explanationLanguage]);
+  const trimmedEdit = editedText.trim();
+  const editTooLong = trimmedEdit.length > MAX_EXPLANATION_TEXT_LENGTH;
+  const editChanged = trimmedEdit !== (explanation?.text ?? '').trim();
+  const canSaveEdit = trimmedEdit.length > 0 && !editTooLong && editChanged;
   useEffect(() => {
     if (!awaitingDraft.current) return;
     if (noSources) {
@@ -36,10 +48,15 @@ export const ExplanationDraftCard: React.FC<ExplanationDraftCardProps> = ({ expl
     }
   }, [explanation, noSources, t]);
   if (audience === 'patient' && (!explanation || !isPatientVisible(explanation))) return null;
-  const handleDecision = async (decision: 'approve' | 'reject', reason: string | null) => {
+  const handleDecision = async (decision: 'approve' | 'reject' | 'edit', reason: string | null) => {
     try {
-      await onDecide(decision, reason);
-      setAnnouncement(t(decision === 'approve' ? 'announcements.approved' : 'announcements.rejected'));
+      if (decision === 'edit') {
+        await onDecide(decision, reason, trimmedEdit);
+        setEditing(false);
+      } else {
+        await onDecide(decision, reason);
+      }
+      setAnnouncement(t(decision === 'approve' ? 'announcements.approved' : decision === 'edit' ? 'announcements.edited' : 'announcements.rejected'));
     } catch {
       setAnnouncement(t('explainer.decisionFailed'));
     }
@@ -63,16 +80,16 @@ export const ExplanationDraftCard: React.FC<ExplanationDraftCardProps> = ({ expl
     </> : <>
       {explanation.review_status !== 'approved' && <p className="rounded-lg border border-amber-500/40 p-3 text-sm font-semibold">{t('explainer.pendingApproval')}</p>}
       <p className="whitespace-pre-wrap text-sm leading-7">{explanation.text}</p>
-      {editing && <div className="space-y-2">
+      {editing && explanation.review_status === 'pending' && <div className="space-y-2">
         <label htmlFor="explanation-edit" className="block text-sm font-semibold">{t('explainer.editLabel')}</label>
-        <textarea id="explanation-edit" rows={5} value={editedText} onChange={(event) => setEditedText(event.target.value)} className="w-full rounded-lg border border-[var(--border-default)] bg-[var(--surface-card)] p-3 text-sm" />
-        <p className="text-xs text-[var(--text-secondary)]">{t('explainer.editContractUnavailable')}</p>
-        <Button size="sm" variant="outline" disabled>{t('explainer.saveEdit')}</Button>
+        <textarea id="explanation-edit" rows={8} lang={explanation.language} dir={explanation.language === 'ar' ? 'rtl' : 'ltr'} value={editedText} onChange={(event) => setEditedText(event.target.value)} aria-describedby="explanation-edit-help" aria-invalid={editTooLong || trimmedEdit.length === 0} className="w-full rounded-lg border border-[var(--border-default)] bg-[var(--surface-card)] p-3 text-sm" />
+        <p id="explanation-edit-help" className="text-xs text-[var(--text-secondary)]">{t('explainer.editHelp', { used: trimmedEdit.length, max: MAX_EXPLANATION_TEXT_LENGTH })}</p>
+        <Button size="sm" onClick={() => void handleDecision('edit', null)} isLoading={deciding} disabled={!canSaveEdit}>{t('explainer.saveEdit')}</Button>
       </div>}
       <SourceCitations sources={explanation.sources} />
       {explanation.review_status === 'pending' && <div className="space-y-3 border-t border-[var(--border-default)] pt-4">
         <div className="flex flex-wrap gap-2">
-          <Button size="sm" onClick={() => void handleDecision('approve', null)} isLoading={deciding}>{t('explainer.approve')}</Button>
+          <Button size="sm" onClick={() => void handleDecision('approve', null)} isLoading={deciding} disabled={editing && editChanged}>{t('explainer.approve')}</Button>
           <Button size="sm" variant="outline" onClick={() => { setEditedText(explanation.text); setEditing((current) => !current); }}>{t('explainer.edit')}</Button>
           <Button size="sm" variant="danger" onClick={() => void handleDecision('reject', rejectReason)} isLoading={deciding} disabled={!rejectReason.trim()}>{t('explainer.reject')}</Button>
         </div>

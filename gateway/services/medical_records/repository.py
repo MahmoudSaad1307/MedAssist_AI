@@ -19,7 +19,10 @@ _PAGES_MEM: Dict[str, List[Dict[str, Any]]] = {}
 _RESULTS_MEM: Dict[str, List[Dict[str, Any]]] = {}
 _REVIEW_MEM: Dict[str, Dict[str, Any]] = {}  # result_id -> review row (written by the review step)
 
-_UPDATABLE_DOCUMENT_COLUMNS = {"status", "processing_step", "error_message", "page_count", "report_date", "file_size_bytes"}
+_UPDATABLE_DOCUMENT_COLUMNS = {
+    "status", "processing_step", "error_message", "page_count", "report_date", "file_size_bytes",
+    "suggested_category", "suggestion_source", "suggestion_confidence",
+}
 
 
 def reset_lab_memory_store() -> None:

@@ -163,6 +163,7 @@ export class MedicalRecordsHttpApi implements MedicalRecordsApi {
       apiClient.post<unknown>(`/api/lab-explanations/${encodeURIComponent(valid.data.explanation_id)}/decision`, {
         decision: valid.data.decision,
         reason: valid.data.reason,
+        ...(valid.data.edited_text === undefined ? {} : { edited_text: valid.data.edited_text }),
       })
     );
     return mapGatewayExplanationDecision(body);

@@ -63,11 +63,12 @@ describe('gateway document mapping', () => {
 
   it('sorts newest first and pages on the client', () => {
     const body = {
-      documents: [
+      items: [
         { ...gatewayRecord, document_id: 'docm_old', uploaded_at: '2026-01-01T00:00:00+00:00' },
         { ...gatewayRecord, document_id: 'docm_new', uploaded_at: '2026-03-01T00:00:00+00:00' },
         { ...gatewayRecord, document_id: 'docm_mid', uploaded_at: '2026-02-01T00:00:00+00:00' },
       ],
+      total: 3,
     };
     const first = mapGatewayDocumentList(body, { page: 1, page_size: 2 });
     expect(first.total).toBe(3);
@@ -77,7 +78,7 @@ describe('gateway document mapping', () => {
   });
 
   it('rejects a list that is not in the gateway shape', () => {
-    expect(() => mapGatewayDocumentList({ items: [] }, {})).toThrow(
+    expect(() => mapGatewayDocumentList({ documents: [] }, {})).toThrow(
       'The server returned an unexpected document list.'
     );
   });
@@ -85,7 +86,7 @@ describe('gateway document mapping', () => {
 
 describe('medical records HTTP adapter (F2, F3)', () => {
   it('lists documents, converts filters to the gateway spelling and exposes no storage fields', async () => {
-    const fetchMock = vi.fn().mockResolvedValue(jsonResponse({ documents: [gatewayRecord] }));
+    const fetchMock = vi.fn().mockResolvedValue(jsonResponse({ items: [gatewayRecord], total: 1 }));
     vi.stubGlobal('fetch', fetchMock);
 
     const result = await medicalRecordsHttpApi.listDocuments({
@@ -109,11 +110,11 @@ describe('medical records HTTP adapter (F2, F3)', () => {
 
     vi.stubGlobal(
       'fetch',
-      vi.fn().mockResolvedValue(jsonResponse({ error: "Document 'x' not found", code: 'NOT_FOUND' }, 404))
+      vi.fn().mockResolvedValue(jsonResponse({ error: "Document 'x' not found", code: 'DOCUMENT_NOT_FOUND' }, 404))
     );
     await expect(medicalRecordsHttpApi.getDocument('x')).rejects.toMatchObject({
       status: 404,
-      code: 'NOT_FOUND',
+      code: 'DOCUMENT_NOT_FOUND',
     });
   });
 
@@ -127,7 +128,7 @@ describe('medical records HTTP adapter (F2, F3)', () => {
   it('rejects a document record that does not match the contract', async () => {
     vi.stubGlobal(
       'fetch',
-      vi.fn().mockResolvedValue(jsonResponse({ documents: [{ ...gatewayRecord, category: 'weird' }] }))
+      vi.fn().mockResolvedValue(jsonResponse({ items: [{ ...gatewayRecord, category: 'weird' }], total: 1 }))
     );
     await expect(medicalRecordsHttpApi.listDocuments({})).rejects.toMatchObject({ status: 502 });
   });

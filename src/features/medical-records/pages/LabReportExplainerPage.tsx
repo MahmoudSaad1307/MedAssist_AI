@@ -8,8 +8,10 @@ import { ErrorState } from '@/shared/ui/ErrorState';
 import { useDecideExplanation, useDocument, useExplanation, useGenerateExplanation, useTrend, useValidatedObservations } from '../api/medical-records.queries';
 import { useActivePatientId } from '../api/use-active-patient-id';
 import { canChartAsOneSeries } from '../models/lab-logic';
+import { buildLabPageLink, resolveLabPatientId } from '../models/lab-links';
 import type { ValidatedObservation } from '../models/medical-records';
 import { LabTrendChart } from '../components/LabTrendChart';
+import { PatientPicker } from '../components/PatientPicker';
 import { ReferenceRangeBar } from '../components/ReferenceRangeBar';
 import { ExplanationDraftCard } from '../components/ExplanationDraftCard';
 
@@ -31,9 +33,13 @@ const LabReportExplainerPage: React.FC = () => {
   const { t: shared } = useTranslation('medicalRecords');
   const [searchParams, setSearchParams] = useSearchParams();
   const [decisionError, setDecisionError] = useState('');
-  const patientId = useActivePatientId();
+  const activePatientId = useActivePatientId();
   const language = i18n.language === 'ar' ? 'ar' : 'en';
   const documentId = searchParams.get('documentId') ?? '';
+  // The document named in the link decides the patient, so `?patient=` is not needed by hand.
+  const linkedDocumentQuery = useDocument(documentId, Boolean(documentId));
+  const resolvingPatient = Boolean(documentId) && linkedDocumentQuery.isLoading;
+  const patientId = resolveLabPatientId({ documentPatientId: linkedDocumentQuery.data?.patient_id, resolving: resolvingPatient, activePatientId });
   const observationsQuery = useValidatedObservations(patientId);
   const observations = useMemo(() => observationsQuery.data?.items ?? [], [observationsQuery.data?.items]);
   const grouped = useMemo(() => {
@@ -53,11 +59,17 @@ const LabReportExplainerPage: React.FC = () => {
   const explanation = explanationQuery.data ?? null;
   const noSources = generateMutation.error instanceof ApiError && generateMutation.error.code === 'NO_SOURCES_FOUND';
 
-  const decide = async (decision: 'approve' | 'reject', reason: string | null) => {
+  const selectDocument = (value: string) => {
+    const next = new URLSearchParams(searchParams);
+    if (value) next.set('documentId', value); else next.delete('documentId');
+    setSearchParams(next);
+  };
+
+  const decide = async (decision: 'approve' | 'reject' | 'edit', reason: string | null, editedText?: string) => {
     if (!explanation) return;
     setDecisionError('');
     try {
-      await decideMutation.mutateAsync({ explanation_id: explanation.explanation_id, decision, reason });
+      await decideMutation.mutateAsync({ explanation_id: explanation.explanation_id, decision, reason, ...(editedText === undefined ? {} : { edited_text: editedText }) });
       await explanationQuery.refetch();
     } catch (error) {
       setDecisionError(error instanceof ApiError && error.code === 'EXPLANATION_STALE' ? getErrorMessage(error) : t('explainer.decisionFailed'));
@@ -65,16 +77,17 @@ const LabReportExplainerPage: React.FC = () => {
     }
   };
 
-  if (observationsQuery.isLoading) return <div role="status" aria-live="polite" className="p-6">{t('states.loadingObservations')}</div>;
+  if (resolvingPatient || observationsQuery.isLoading) return <div role="status" aria-live="polite" className="p-6">{t('states.loadingObservations')}</div>;
   if (observationsQuery.isError) return <ErrorState error={observationsQuery.error} title={t('states.errorTitle')} onRetry={() => void observationsQuery.refetch()} />;
 
   return <div className="mx-auto max-w-7xl space-y-6 p-4 sm:p-6 lg:p-8">
     <header className="flex flex-col gap-3 sm:flex-row sm:items-end sm:justify-between">
       <div><h1 className="text-2xl font-bold text-[var(--text-primary)]">{t('explainer.title')}</h1><p className="mt-1 max-w-2xl text-sm text-[var(--text-secondary)]">{t('explainer.intro')}</p></div>
-      <Link to={`/medical-records/lab-review${selectedDocumentId ? `?documentId=${encodeURIComponent(selectedDocumentId)}` : ''}`} className="inline-flex min-h-11 items-center justify-center rounded-xl border border-[var(--border-default)] px-4 py-2.5 text-sm font-semibold">{t('explainer.backToReview')}</Link>
+      <Link to={buildLabPageLink('lab-review', { documentId: selectedDocumentId, patientId })} className="inline-flex min-h-11 items-center justify-center rounded-xl border border-[var(--border-default)] px-4 py-2.5 text-sm font-semibold">{t('explainer.backToReview')}</Link>
     </header>
     <section className="rounded-xl border border-amber-500/40 p-4 text-sm"><p className="font-semibold">{shared('messages.decisionSupportOnly')}</p></section>
-    {observations.length === 0 ? <EmptyState title={t('states.noValidatedTitle')} description={shared('messages.noValidatedObservations')} /> : <>
+    {(!documentId || !patientId) && <PatientPicker />}
+    {!patientId ? null : observations.length === 0 ? <EmptyState title={t('states.noValidatedTitle')} description={shared('messages.noValidatedObservations')} /> : <>
       <section className="space-y-4" aria-labelledby="validated-observations-heading">
         <h2 id="validated-observations-heading" className="font-bold">{t('explainer.validatedHeading')}</h2>
         <div className="grid gap-4 lg:grid-cols-2">
@@ -93,7 +106,7 @@ const LabReportExplainerPage: React.FC = () => {
       <section className="space-y-3" aria-labelledby="explanation-heading">
         <h2 id="explanation-heading" className="font-bold">{t('explainer.explanationHeading')}</h2>
         <label htmlFor="explanation-document" className="block text-sm font-semibold">{t('explainer.documentSelector')}</label>
-        <select id="explanation-document" value={selectedDocumentId} onChange={(event) => setSearchParams(event.target.value ? { documentId: event.target.value } : {})} className="min-h-11 w-full max-w-xl rounded-lg border border-[var(--border-default)] bg-[var(--surface-card)] px-3 text-sm">
+        <select id="explanation-document" value={selectedDocumentId} onChange={(event) => selectDocument(event.target.value)} className="min-h-11 w-full max-w-xl rounded-lg border border-[var(--border-default)] bg-[var(--surface-card)] px-3 text-sm">
           {availableDocuments.map((item) => <option key={item.document_id} value={item.document_id}>{item.document_id}</option>)}
         </select>
         {selectedDocumentQuery.data && <p className="text-xs text-[var(--text-secondary)]">{selectedDocumentQuery.data.file_name}</p>}

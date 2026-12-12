@@ -22,7 +22,10 @@ export default defineConfig({
     },
   ],
   webServer: {
-    command: 'npm run dev',
+    // `--mode test` makes the lab and document endpoints (F1-F9) use their mock data; in the default dev mode they
+    // call the real gateway, which has no demo documents. Stop any `npm run dev` that is already running first:
+    // reuseExistingServer would reuse it and ignore this mode.
+    command: 'npm run dev -- --mode test',
     url: 'http://localhost:3000',
     reuseExistingServer: !process.env.CI,
     // The app defaults to Arabic when VITE_DEFAULT_LANGUAGE is unset; the smoke tests assert English text.

@@ -1,5 +1,35 @@
 # Marwan handoff: Files & Lab Results (Python gateway)
 
+## STATUS 2026-12-08 (read first)
+
+**Stage G is complete and verified green (pytest, tsc, vitest, accuracy script re-run, 2026-12-08).** Next stage per `IMPLEMENTATION_PLAN_NEXT.md`: H (accessibility checks). Stage A (live run) and the owner approvals are still open. Stages A to F: see the table in `IMPLEMENTATION_PLAN_NEXT.md`. Docs updated in Stage G: `PROPOSED_CONTRACT.md` (F1-F9, codes, owner decisions), `MARWAN_CONTRIBUTION.md`, `src/features/medical-records/INTEGRATION.md`.
+
+Sodium and TSH are fixed (accuracy 8 of 9; the remaining miss, `7,500`, is flagged on purpose). The two "fix written, NOT yet run" notes below are now verified. Everything under them is kept as the record of what changed.
+
+Stage G code changes (written, NOT yet run):
+- `gateway/routes/documents.py`: F2 returns `{items, total}`; F3 returns 404 `DOCUMENT_NOT_FOUND`; multipart upload reads at most limit+1 bytes.
+- `gateway/routes/uploads.py`: direct PUT checks `Content-Length`, then streams with a hard 20 MB cap.
+- `gateway/tests/test_medical_access.py`: `documents` -> `items`; new tests for list shape, `DOCUMENT_NOT_FOUND`, oversized multipart and direct PUT.
+- `src/features/medical-records/api/medical-records.gateway.ts` and `medical-records.http.test.ts`: adapter reads `items`.
+Run first: `py -m pytest gateway/tests -q`, `npx tsc -b`, `npx vitest run`. Nothing else was searched for callers of the old `{documents}` shape: check any other code or e2e spec that calls `GET /api/documents`.
+
+### REMINDER: do this next (the user asked for it at the end of Stage G)
+
+### Sodium and TSH missed rows: fix written, NOT yet verified
+
+Cause: two silent parser failures in `gateway/services/medical_records/extraction.py`. `Sodium 140 mmol/L 135 - 145` has a range with no `;`, `(` or `,` before it. `TSH 6.2 H mIU/L; reference 0.4 - 4.0` has an `H` marker where the unit is expected, so `H` was read as the unit and the rest failed.
+Fix: a bare range after the unit is accepted, and an `H/HH/LL/high/low/critical/*` marker between value and unit is skipped (never interpreted; range status still comes from the numbers). A lone `L` stays a unit because it is ambiguous. A trailing `13.8 H` is unchanged.
+Tests added in `gateway/tests/test_medical_records_pipeline.py` (5 new). To finish:
+1. `py -m pytest gateway/tests -q`
+2. `py scripts/accuracy_pipeline.py` (rewrites `docs/ACCURACY_REPORT.md`). Expect Sodium and TSH to appear. Do not edit the report by hand.
+3. Still open after that: `White cell count 7,500` is read as ambiguous and flagged on purpose (7,500 could mean 7.5 in a decimal-comma report); the three PNG cases need Tesseract installed to run.
+
+### Direct-upload path hole: fix written, NOT yet run
+
+`PUT /api/uploads/direct/{object_path}` used to let any signed-in user write to any path. `_authorize_direct_put` in `gateway/routes/uploads.py` now allows only the exact `object_path` issued by `/api/uploads/init`, by the same user (`uploaded_by`), while the document is `uploading`. Everything else gets the same 404 `DOCUMENT_NOT_FOUND`. Tests: 6 in `test_medical_access.py` (issued path works, made-up path, another patient or doctor, finalized file, service key alone, oversize). Supabase storage is unaffected (signed URLs bypass this route).
+
+---
+
 Written 2026-12-04 at the end of a long session. Read this first, then continue at "Next steps".
 Synthetic data only. Decision support only. Doctor review before anything patient-facing.
 

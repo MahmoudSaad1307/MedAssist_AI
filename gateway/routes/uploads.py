@@ -155,17 +155,43 @@ async def init_signed_upload(req: InitUploadRequest, request: Request):
     }
 
 
+def _authorize_direct_put(object_path: str, claims: Dict[str, Any]) -> None:
+    """Allow a direct PUT only to the exact path issued by /init, by the user who started that upload, while
+    the document is still 'uploading'. Anything else looks the same as a missing target, so a caller cannot
+    probe other patients' paths or overwrite a file that was already finalized."""
+    not_found = AppError(404, "DOCUMENT_NOT_FOUND", "Upload target not found")
+    parts = object_path.split("/")
+    if len(parts) != 4 or parts[0] != "documents" or any(p in ("", ".", "..") for p in parts):
+        raise not_found
+    doc = lab_repo.get_document(parts[2])
+    if doc is None or doc.get("object_path") != object_path or doc.get("status") != "uploading":
+        raise not_found
+    if doc.get("uploaded_by") != (claims.get("doctor_id") or claims["sub"]):
+        raise not_found
+
+
 @router.put("/direct/{object_path:path}")
 async def direct_local_upload(object_path: str, request: Request):
     """Local / memory-mode PUT receiver matching signed upload contract when Supabase isn't configured."""
     claims = require_roles(request, "patient", "doctor", "admin")
     if claims is None:
         raise AppError(401, "UNAUTHORIZED", "Authentication required")
-    body = await request.body()
+    _authorize_direct_put(object_path, claims)
+    # Refuse an oversized upload before it is loaded: first by the declared length, then while streaming,
+    # because the header can be missing or wrong.
+    declared = (request.headers.get("content-length") or "").strip()
+    if declared.isdigit() and int(declared) > MAX_UPLOAD_BYTES:
+        raise AppError(400, "INVALID_INPUT", "File exceeds maximum 20 MB limit")
+    chunks: list[bytes] = []
+    received = 0
+    async for chunk in request.stream():
+        received += len(chunk)
+        if received > MAX_UPLOAD_BYTES:
+            raise AppError(400, "INVALID_INPUT", "File exceeds maximum 20 MB limit")
+        chunks.append(chunk)
+    body = b"".join(chunks)
     if not body:
         raise AppError(400, "INVALID_INPUT", "Uploaded file is empty")
-    if len(body) > MAX_UPLOAD_BYTES:
-        raise AppError(400, "INVALID_INPUT", "File exceeds maximum 20 MB limit")
     ctype = (request.headers.get("content-type") or "application/octet-stream").strip()
     uploaded = await upload_object(object_path, body, ctype)
     return {"status": "uploaded", "object_path": uploaded["object_path"]}

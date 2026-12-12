@@ -291,6 +291,46 @@ def test_parser_accepts_colon_and_parenthesised_range():
     assert candidate["reference_range_text"] == "70-99"
 
 
+def test_parser_reads_a_range_printed_after_the_unit_without_a_separator():
+    line = "Sodium 140 mmol/L 135 - 145"
+    (candidate,) = parse_lab_lines(PageText(1, line, "pdf_text"))
+    assert candidate["test_name"] == "Sodium" and candidate["value_text"] == "140"
+    assert candidate["unit"] == "mmol/L" and candidate["reference_range_text"] == "135 - 145"
+    assert candidate["source_excerpt"] == line
+
+
+def test_parser_skips_an_abnormal_marker_between_value_and_unit_without_using_it():
+    line = "TSH 6.2 H mIU/L; reference 0.4 - 4.0"
+    (candidate,) = parse_lab_lines(PageText(1, line, "pdf_text"))
+    assert candidate["test_name"] == "TSH" and candidate["value_text"] == "6.2"
+    assert candidate["unit"] == "mIU/L"  # the marker is not mistaken for the unit
+    assert candidate["reference_range_text"] == "0.4 - 4.0"
+    assert candidate["source_excerpt"] == line  # the original line is kept exactly
+
+
+def test_the_missed_rows_become_reviewable_rows_with_numbers_from_the_text_only():
+    pages = [PageText(1, "Sodium 140 mmol/L 135 - 145\nTSH 6.2 H mIU/L; reference 0.4 - 4.0", "pdf_text")]
+    rows, *_ = asyncio.run(build_lab_rows(pages, "2026-11-06"))
+    by_name = {row["test_name"]: row for row in rows}
+    assert set(by_name) == {"Sodium", "TSH"}
+    assert by_name["Sodium"]["value_number"] == 140
+    assert (by_name["Sodium"]["range_low"], by_name["Sodium"]["range_high"]) == (135, 145)
+    assert by_name["TSH"]["value_number"] == 6.2
+    assert (by_name["TSH"]["range_low"], by_name["TSH"]["range_high"]) == (0.4, 4.0)
+
+
+def test_a_lone_L_stays_a_unit_and_a_trailing_H_is_left_as_it_was():
+    (volume,) = parse_lab_lines(PageText(1, "Urine volume 2 L; reference 1 - 3", "pdf_text"))
+    assert volume["unit"] == "L" and volume["reference_range_text"] == "1 - 3"
+    (trailing,) = parse_lab_lines(PageText(1, "Hemoglobin 13.8 H", "pdf_text"))
+    assert trailing["unit"] == "H"  # unchanged behaviour: nothing is guessed, the row stays visible
+
+
+def test_page_labels_and_phone_like_lines_are_still_not_results():
+    text = "\n".join(["Page 2 of 5", "Phone 555 - 1234", "Report date: 2026-11-06"])
+    assert parse_lab_lines(PageText(1, text, "pdf_text")) == []
+
+
 def test_ocr_text_always_needs_acknowledgement():
     pages = [PageText(1, "Hemoglobin 13.8 g/dL; reference 12.0 - 16.0", "ocr")]
     rows, *_ = asyncio.run(build_lab_rows(pages, "2026-11-06"))

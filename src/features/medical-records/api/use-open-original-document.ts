@@ -31,6 +31,7 @@ async function openFromGateway(request: OpenOriginalRequest): Promise<OpenOrigin
     try {
       response = await fetch(gatewayUrl(`/api/files/${encodeURIComponent(request.document_id)}`), {
         headers: gatewayHeaders(),
+        credentials: 'include',
       });
     } catch {
       throw new ApiError(503, 'INTERNAL_ERROR', 'The original file could not be reached.');

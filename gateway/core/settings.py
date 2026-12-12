@@ -3,10 +3,10 @@ from __future__ import annotations
 
 import json
 import os
-from typing import List, Literal, Mapping, Optional
+from typing import Annotated, List, Literal, Mapping, Optional
 
 from pydantic import Field, SecretStr, field_validator
-from pydantic_settings import BaseSettings, SettingsConfigDict
+from pydantic_settings import BaseSettings, NoDecode, SettingsConfigDict
 
 PUBLIC_DEFAULT_KEY = "dev_local_gateway_key_secret_123"
 MIN_WEBHOOK_KEY_LENGTH = 24
@@ -54,7 +54,7 @@ class GatewaySettings(BaseSettings):
 
     # Networking & CORS
     gateway_base_url: str = "http://localhost:8000"
-    cors_origins: List[str] = Field(
+    cors_origins: Annotated[List[str], NoDecode] = Field(
         default_factory=lambda: ["http://localhost:3000", "http://127.0.0.1:3000"]
     )
 
