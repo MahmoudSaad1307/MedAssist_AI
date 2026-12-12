@@ -214,16 +214,16 @@ OPENAI_TTS_INSTRUCTIONS = (
 )
 
 
-def _pcm_resample(raw_pcm: bytes, source_rate: int, speed: float) -> bytes:
-    """Convert raw s16le mono PCM at source_rate to 22,050 Hz, applying optional tempo."""
-    if source_rate == SAMPLE_RATE and abs(speed - 1.0) <= 0.01:
+def _pcm_resample(raw_pcm: bytes, source_rate: int, speed: float, channels: int = 1) -> bytes:
+    """Convert raw s16le PCM at source_rate/channels to 22,050 Hz mono, applying optional tempo."""
+    if channels == 1 and source_rate == SAMPLE_RATE and abs(speed - 1.0) <= 0.01:
         return raw_pcm
     ffmpeg_bin = shutil.which("ffmpeg")
     if not ffmpeg_bin:
         raise RuntimeError("ffmpeg is not installed")
     cmd = [
         ffmpeg_bin, "-hide_banner", "-loglevel", "error",
-        "-f", "s16le", "-ar", str(source_rate), "-ac", "1", "-i", "pipe:0",
+        "-f", "s16le", "-ar", str(source_rate), "-ac", str(max(1, channels)), "-i", "pipe:0",
     ]
     if abs(speed - 1.0) > 0.01:
         cmd.extend(["-filter:a", f"atempo={max(0.75, min(2.0, speed)):.2f}"])
@@ -232,8 +232,24 @@ def _pcm_resample(raw_pcm: bytes, source_rate: int, speed: float) -> bytes:
     return proc.stdout
 
 
+def _extract_gemini_pcm(raw_audio: bytes, mime_type: str) -> Tuple[bytes, int, int]:
+    """Extract (pcm_s16le_bytes, sample_rate, channels) from Gemini inlineData payload."""
+    lower_mime = (mime_type or "").lower()
+    if "wav" in lower_mime or raw_audio[:4] == b"RIFF":
+        import io
+
+        with wave.open(io.BytesIO(raw_audio), "rb") as wf:
+            return wf.readframes(wf.getnframes()), wf.getframerate(), wf.getnchannels()
+    rate_match = re.search(r"rate=(\d+)", mime_type or "")
+    source_rate = int(rate_match.group(1)) if rate_match else 24000
+    ch_match = re.search(r"channels=(\d+)", mime_type or "")
+    channels = int(ch_match.group(1)) if ch_match else 1
+    return raw_audio, source_rate, channels
+
+
 GEMINI_API_BASE = "https://generativelanguage.googleapis.com/v1beta"
 _GEMINI_TTS_CANDIDATES_CACHE: Dict[str, List[str]] = {}
+_GEMINI_STYLE_UNSUPPORTED_MODELS: set[str] = set()
 
 GEMINI_TTS_DIRECTOR_NOTES = {
     "ar": (
@@ -360,12 +376,12 @@ def _synthesize_gemini_tts(
     import base64
     import httpx
 
-    for model in candidates[:3]:
+    for model in candidates[:5]:
         cache_path, cached = _cache_lookup(f"gemini:v2:{model}:{voice}:{speed:.2f}:{director}:{text}")
         if cached:
             return cached
 
-        include_style = True
+        include_style = model not in _GEMINI_STYLE_UNSUPPORTED_MODELS
         transient_retried = False
         while True:
             try:
@@ -382,22 +398,23 @@ def _synthesize_gemini_tts(
                     json=payload,
                     timeout=90.0,
                 )
-                if resp.status_code == 400 and include_style:
+                if resp.status_code in (400, 500) and include_style:
+                    _GEMINI_STYLE_UNSUPPORTED_MODELS.add(model)
                     include_style = False
                     continue
                 if resp.status_code == 429:
                     lower_err = (resp.text or "").lower()
-                    if any(tok in lower_err for tok in ("quota", "billing", "limit exceeded", "resource_exhausted")) and transient_retried:
+                    is_quota = any(
+                        tok in lower_err
+                        for tok in ("quota", "billing", "limit exceeded", "resource_exhausted")
+                    )
+                    if is_quota or transient_retried:
                         if errors is not None:
                             errors.append(f"Gemini TTS ({model}): rate limit or quota exceeded (HTTP 429)")
-                        return None
-                    if not transient_retried:
-                        transient_retried = True
-                        time.sleep(1.5)
-                        continue
-                    if errors is not None:
-                        errors.append(f"Gemini TTS ({model}): rate limit or quota exceeded (HTTP 429)")
-                    return None
+                        break
+                    transient_retried = True
+                    time.sleep(1.5)
+                    continue
                 if resp.status_code in (500, 503) and not transient_retried:
                     transient_retried = True
                     time.sleep(1.5)
@@ -409,13 +426,10 @@ def _synthesize_gemini_tts(
                     for p in parts
                     if p.get("inlineData") or p.get("inline_data")
                 )
-                raw_pcm = base64.b64decode(inline["data"])
-                rate_match = re.search(
-                    r"rate=(\d+)",
-                    inline.get("mimeType", "") or inline.get("mime_type", ""),
-                )
-                source_rate = int(rate_match.group(1)) if rate_match else 24000
-                pcm = _pcm_resample(raw_pcm, source_rate, speed)
+                raw_audio = base64.b64decode(inline["data"])
+                mime_type = inline.get("mimeType", "") or inline.get("mime_type", "")
+                raw_pcm, source_rate, channels = _extract_gemini_pcm(raw_audio, mime_type)
+                pcm = _pcm_resample(raw_pcm, source_rate, speed, channels=channels)
                 if pcm:
                     _cache_store(cache_path, pcm)
                     return pcm

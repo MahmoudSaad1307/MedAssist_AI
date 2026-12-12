@@ -294,6 +294,7 @@ def test_gemini_tts_keeps_director_notes_out_of_spoken_transcript(monkeypatch, t
     monkeypatch.setattr(tts_engine, "AUDIO_CACHE_DIR", str(tmp_path))
     monkeypatch.setenv("GEMINI_API_KEY", "test-key")
     monkeypatch.setattr(tts_engine, "_GEMINI_TTS_CANDIDATES_CACHE", {})
+    monkeypatch.setattr(tts_engine, "_GEMINI_STYLE_UNSUPPORTED_MODELS", set())
 
     # 3.x models use speechMetadata.style; 2.5 models use systemInstruction; neither alters parts[0].text
     p3 = tts_engine._build_gemini_tts_payload("gemini-3.8-flash-tts", "مرحباً بكم", "Sulafat", "Warm tone")
@@ -868,6 +869,79 @@ def test_storage_client_falls_back_to_default_bucket_on_phi_404(monkeypatch):
     assert ctype == "audio/wav"
     assert any("/object/medassist-phi/audio/tts/test.wav" in u for u in seen_urls)
     assert any("/object/medassist-files/audio/tts/test.wav" in u for u in seen_urls)
+
+
+def test_gemini_tts_recovers_from_429_quota_500_style_and_wav(monkeypatch, tmp_path):
+    import base64
+    import io
+    import wave
+    import httpx
+    from clients import tts_engine
+
+    monkeypatch.setattr(tts_engine, "AUDIO_CACHE_DIR", str(tmp_path))
+    monkeypatch.setenv("GEMINI_API_KEY", "test-key")
+    monkeypatch.setattr(tts_engine, "_GEMINI_TTS_CANDIDATES_CACHE", {})
+    monkeypatch.setattr(tts_engine, "_GEMINI_STYLE_UNSUPPORTED_MODELS", set())
+
+    # Build a valid 22050 Hz mono WAV payload to verify audio/wav extraction
+    fake_pcm = b"\x02\x00" * 120
+    wav_buf = io.BytesIO()
+    with wave.open(wav_buf, "wb") as wf:
+        wf.setnchannels(1)
+        wf.setsampwidth(2)
+        wf.setframerate(22050)
+        wf.writeframes(fake_pcm)
+    wav_bytes = wav_buf.getvalue()
+
+    calls = []
+
+    def fake_post(url, headers=None, json=None, timeout=None):  # noqa: A002
+        calls.append((url, "systemInstruction" in json or "speechMetadata" in (json["contents"][0]["parts"][0])))
+        req = httpx.Request("POST", url)
+        # Candidate 0-2 fail or hit quota; candidate 3 (index 3, beyond old [:3] slice) rejects style with 500 then returns WAV
+        if "gemini-3.8-flash-tts" in url or "gemini-3.1-flash-tts-preview" in url or "gemini-3.8-flash-lite-tts" in url:
+            return httpx.Response(429, json={"error": {"message": "Quota exceeded"}}, request=req)
+        if "gemini-2.5-flash-preview-tts" in url and "systemInstruction" in json:
+            return httpx.Response(500, json={"error": {"message": "Internal error"}}, request=req)
+        return httpx.Response(
+            200,
+            request=req,
+            json={
+                "candidates": [
+                    {
+                        "content": {
+                            "parts": [
+                                {
+                                    "inlineData": {
+                                        "mimeType": "audio/wav",
+                                        "data": base64.b64encode(wav_bytes).decode("ascii"),
+                                    }
+                                }
+                            ]
+                        }
+                    }
+                ]
+            },
+        )
+
+    monkeypatch.setattr(
+        tts_engine,
+        "_resolve_gemini_tts_candidates",
+        lambda _k: [
+            "gemini-3.8-flash-tts",
+            "gemini-3.8-flash-lite-tts",
+            "gemini-3.1-flash-tts-preview",
+            "gemini-2.5-flash-preview-tts",
+        ],
+    )
+    monkeypatch.setattr(httpx, "post", fake_post)
+
+    errs = []
+    out = tts_engine._synthesize_gemini_tts("صباح الخير د. طارق.", "ar", 1.0, errors=errs)
+    assert out == fake_pcm
+    assert any("gemini-2.5-flash-preview-tts" in u for u, _ in calls)
+    assert "gemini-2.5-flash-preview-tts" in tts_engine._GEMINI_STYLE_UNSUPPORTED_MODELS
+
 
 
 
