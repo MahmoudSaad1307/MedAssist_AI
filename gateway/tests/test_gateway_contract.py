@@ -662,6 +662,58 @@ def test_p5_briefing_uses_llm_output_when_available(monkeypatch):
     assert "Metformin HCl (ميتفورمين هيدروكلوريد)" in body["audio_transcript"]
 
 
+def test_p2_doctor_adds_history_medication_visit_feeding_summary():
+    # Register a fresh patient with zero records
+    reg = client.post(
+        "/api/patients",
+        headers=AUTH_HEADERS,
+        json={"full_name": "Fresh Clinical Patient", "date_of_birth": "1991-02-14", "gender": "male", "language": "ar"},
+    )
+    assert reg.status_code == 201
+    pid = reg.json()["patient_id"]
+
+    # Add condition, medication, and visit as doctor
+    h_res = client.post(
+        f"/api/patients/{pid}/history",
+        headers=AUTH_HEADERS,
+        json={"condition": "Type 2 Diabetes", "diagnosed_on": "2024-01-10", "status": "active", "notes": "Diet + oral therapy"},
+    )
+    assert h_res.status_code == 201
+    m_res = client.post(
+        f"/api/patients/{pid}/medications",
+        headers=AUTH_HEADERS,
+        json={"name": "Metformin HCl", "dose": "500 mg", "frequency": "twice daily", "instructions": "With meals"},
+    )
+    assert m_res.status_code == 201
+    v_res = client.post(
+        f"/api/patients/{pid}/visits",
+        headers=AUTH_HEADERS,
+        json={"reason": "Quarterly diabetes check", "summary_text": "Fasting glucose improved", "doctor_id": "doc_003"},
+    )
+    assert v_res.status_code == 201
+    assert v_res.json()["visit_id"].startswith("vis_")
+
+    # Retrieve updated chart
+    detail = client.get(f"/api/patients/{pid}", headers=AUTH_HEADERS).json()
+    assert detail["medical_history"][0]["condition"] == "Type 2 Diabetes"
+    assert detail["medications"][0]["name"] == "Metformin HCl"
+    assert detail["visits"][0]["reason"] == "Quarterly diabetes check"
+
+    # Summary now reflects the added clinical data
+    sum_res = client.post(f"/api/patients/{pid}/summary", headers=AUTH_HEADERS, json={"language": "ar"})
+    assert sum_res.status_code == 201
+    assert "Type 2 Diabetes" in sum_res.json()["summary"]
+
+    # Validation check: invalid date on history -> 400 INVALID_INPUT
+    bad = client.post(
+        f"/api/patients/{pid}/history",
+        headers=AUTH_HEADERS,
+        json={"condition": "Asthma", "diagnosed_on": "not-a-date", "status": "active"},
+    )
+    assert bad.status_code == 400
+    assert bad.json()["code"] == "INVALID_INPUT"
+
+
 
 
 

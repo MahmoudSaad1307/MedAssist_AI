@@ -640,7 +640,13 @@ class StoreRepository:
                         "SELECT visit_id, doctor_id, visited_at, reason, summary_text, approval_status FROM visits WHERE patient_id = %s ORDER BY visited_at DESC",
                         (patient_id,),
                     )
-                    res["visits"] = [dict(r) for r in cur.fetchall()]
+                    visits_out = []
+                    for vr in cur.fetchall():
+                        v = dict(vr)
+                        if hasattr(v.get("visited_at"), "isoformat"):
+                            v["visited_at"] = v["visited_at"].isoformat()
+                        visits_out.append(v)
+                    res["visits"] = visits_out
                     return res
             except AppError:
                 raise
@@ -657,6 +663,129 @@ class StoreRepository:
         result["medications"] = copy.deepcopy(_MEM_STORE["medications"].get(patient_id, []))
         result["visits"] = copy.deepcopy(_MEM_STORE["visits"].get(patient_id, []))
         return result
+
+    @staticmethod
+    def add_medical_history(patient_id: str, data: Dict[str, Any]) -> Dict[str, Any]:
+        record = {
+            "condition": data["condition"],
+            "diagnosed_on": data.get("diagnosed_on") or None,
+            "status": data.get("status") or "active",
+            "notes": data.get("notes") or None,
+        }
+        if _use_postgres():
+            try:
+                with get_db_cursor() as cur:
+                    cur.execute("SELECT 1 FROM patients WHERE patient_id = %s", (patient_id,))
+                    if not cur.fetchone():
+                        raise AppError(404, "PATIENT_NOT_FOUND", f"Patient '{patient_id}' not found")
+                    cur.execute(
+                        """
+                        INSERT INTO medical_history (patient_id, condition, diagnosed_on, status, notes)
+                        VALUES (%s, %s, %s, %s, %s)
+                        """,
+                        (patient_id, record["condition"], record["diagnosed_on"], record["status"], record["notes"]),
+                    )
+                return record
+            except AppError:
+                raise
+            except Exception as exc:
+                raise AppError(503, "INTERNAL_ERROR", "Database service unavailable") from exc
+
+        if patient_id not in _MEM_STORE["patients"]:
+            raise AppError(404, "PATIENT_NOT_FOUND", f"Patient '{patient_id}' not found")
+        _MEM_STORE["medical_history"].setdefault(patient_id, []).append(copy.deepcopy(record))
+        return record
+
+    @staticmethod
+    def add_medication(patient_id: str, data: Dict[str, Any]) -> Dict[str, Any]:
+        record = {
+            "name": data["name"],
+            "dose": data["dose"],
+            "frequency": data["frequency"],
+            "since": data.get("since") or None,
+            "instructions": data.get("instructions") or None,
+        }
+        if _use_postgres():
+            try:
+                with get_db_cursor() as cur:
+                    cur.execute("SELECT 1 FROM patients WHERE patient_id = %s", (patient_id,))
+                    if not cur.fetchone():
+                        raise AppError(404, "PATIENT_NOT_FOUND", f"Patient '{patient_id}' not found")
+                    cur.execute(
+                        """
+                        INSERT INTO medications (patient_id, name, dose, frequency, since, instructions)
+                        VALUES (%s, %s, %s, %s, %s, %s)
+                        """,
+                        (
+                            patient_id,
+                            record["name"],
+                            record["dose"],
+                            record["frequency"],
+                            record["since"],
+                            record["instructions"],
+                        ),
+                    )
+                return record
+            except AppError:
+                raise
+            except Exception as exc:
+                raise AppError(503, "INTERNAL_ERROR", "Database service unavailable") from exc
+
+        if patient_id not in _MEM_STORE["patients"]:
+            raise AppError(404, "PATIENT_NOT_FOUND", f"Patient '{patient_id}' not found")
+        _MEM_STORE["medications"].setdefault(patient_id, []).append(copy.deepcopy(record))
+        return record
+
+    @staticmethod
+    def add_visit(patient_id: str, doctor_id: str, data: Dict[str, Any]) -> Dict[str, Any]:
+        now_str = now_cairo_iso()
+        visit_id = f"vis_{uuid.uuid4().hex[:8]}"
+        record = {
+            "visit_id": visit_id,
+            "doctor_id": doctor_id,
+            "visited_at": now_str,
+            "reason": data["reason"],
+            "summary_text": data.get("summary_text") or None,
+            "approval_status": "approved",
+        }
+        if _use_postgres():
+            try:
+                with get_db_cursor() as cur:
+                    cur.execute("SELECT 1 FROM patients WHERE patient_id = %s", (patient_id,))
+                    if not cur.fetchone():
+                        raise AppError(404, "PATIENT_NOT_FOUND", f"Patient '{patient_id}' not found")
+                    cur.execute("SELECT 1 FROM doctors WHERE doctor_id = %s", (doctor_id,))
+                    if not cur.fetchone():
+                        raise AppError(404, "DOCTOR_NOT_FOUND", f"Doctor '{doctor_id}' not found")
+                    cur.execute(
+                        """
+                        INSERT INTO visits
+                        (visit_id, patient_id, doctor_id, visited_at, reason, summary_text, approval_status, approved_by, approved_at)
+                        VALUES (%s, %s, %s, %s, %s, %s, 'approved', %s, %s)
+                        """,
+                        (
+                            visit_id,
+                            patient_id,
+                            doctor_id,
+                            now_str,
+                            record["reason"],
+                            record["summary_text"],
+                            doctor_id,
+                            now_str,
+                        ),
+                    )
+                return record
+            except AppError:
+                raise
+            except Exception as exc:
+                raise AppError(503, "INTERNAL_ERROR", "Database service unavailable") from exc
+
+        if patient_id not in _MEM_STORE["patients"]:
+            raise AppError(404, "PATIENT_NOT_FOUND", f"Patient '{patient_id}' not found")
+        if doctor_id not in _MEM_STORE["doctors"]:
+            raise AppError(404, "DOCTOR_NOT_FOUND", f"Doctor '{doctor_id}' not found")
+        _MEM_STORE["visits"].setdefault(patient_id, []).insert(0, copy.deepcopy(record))
+        return record
 
     @staticmethod
     def get_clinical_context(patient_id: str) -> Dict[str, List[Dict[str, Any]]]:

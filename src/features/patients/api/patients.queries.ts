@@ -8,6 +8,9 @@ import type {
   SummarizePatientRequest,
   ReadAloudRequest,
   ApproveSummaryRequest,
+  AddHistoryRequest,
+  AddMedicationRequest,
+  AddVisitRequest,
   GetBriefingRequest,
 } from '../models/patient';
 
@@ -35,6 +38,38 @@ export function useRegisterPatient() {
     mutationFn: (req: RegisterPatientRequest) => patientsApi.registerPatient(req),
     onSuccess: () => {
       void queryClient.invalidateQueries({ queryKey: patientsKeys.lists() });
+    },
+  });
+}
+
+export function useAddMedicalHistory() {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: (req: AddHistoryRequest) => patientsApi.addMedicalHistory(req),
+    onSuccess: () => {
+      void queryClient.invalidateQueries({ queryKey: patientsKeys.details() });
+    },
+  });
+}
+
+export function useAddMedication() {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: (req: AddMedicationRequest) => patientsApi.addMedication(req),
+    onSuccess: () => {
+      void queryClient.invalidateQueries({ queryKey: patientsKeys.details() });
+      void queryClient.invalidateQueries({ queryKey: patientsKeys.briefings() });
+    },
+  });
+}
+
+export function useAddVisit() {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: (req: AddVisitRequest) => patientsApi.addVisit(req),
+    onSuccess: () => {
+      void queryClient.invalidateQueries({ queryKey: patientsKeys.details() });
+      void queryClient.invalidateQueries({ queryKey: patientsKeys.briefings() });
     },
   });
 }

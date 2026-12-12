@@ -59,6 +59,49 @@ class ReadAloudRequest(BaseModel):
     speed: Optional[float] = 1.0
 
 
+class AddHistoryRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    condition: str
+    diagnosed_on: Optional[str] = None
+    status: str = "active"
+    notes: Optional[str] = None
+
+
+class AddMedicationRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    name: str
+    dose: str
+    frequency: str
+    since: Optional[str] = None
+    instructions: Optional[str] = None
+
+
+class AddVisitRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    reason: str
+    summary_text: Optional[str] = None
+    doctor_id: Optional[str] = None
+
+
+def _require_non_empty(value: Optional[str], field: str) -> str:
+    cleaned = (value or "").strip()
+    if not cleaned:
+        raise AppError(400, "INVALID_INPUT", f"{field} is required")
+    return cleaned
+
+
+def _validate_optional_date(value: Optional[str], field: str) -> Optional[str]:
+    if value is None or not value.strip():
+        return None
+    cleaned = value.strip()
+    if not DATE_RE.match(cleaned):
+        raise AppError(400, "INVALID_INPUT", f"{field} must be in YYYY-MM-DD format")
+    return cleaned
+
+
 def build_deidentified_clinical_prompt(
     patient: Dict[str, Any],
     language: str,
@@ -247,3 +290,93 @@ def generate_readaloud(patient_id: str, request: Request, req: ReadAloudRequest)
         "reviewed_by": summary_doc["reviewed_by"],
         "reviewed_at": summary_doc["reviewed_at"],
     }
+
+
+@router.post("/{patient_id}/history", status_code=201)
+def add_patient_history(
+    patient_id: str,
+    req: AddHistoryRequest,
+    user: dict = Depends(roles("doctor", "admin")),
+):
+    condition = _require_non_empty(req.condition, "condition")
+    diagnosed_on = _validate_optional_date(req.diagnosed_on, "diagnosed_on")
+    if req.status not in ("active", "managed", "resolved"):
+        raise AppError(400, "INVALID_INPUT", "status must be 'active', 'managed', or 'resolved'")
+
+    created = StoreRepository.add_medical_history(
+        patient_id,
+        {
+            "condition": condition,
+            "diagnosed_on": diagnosed_on,
+            "status": req.status,
+            "notes": req.notes.strip() if req.notes and req.notes.strip() else None,
+        },
+    )
+    StoreRepository.write_audit(
+        actor=user.get("doctor_id") or user["sub"],
+        action="medical_history_added",
+        workflow_id="patient-record-update",
+        entity_type="patient",
+        entity_id=patient_id,
+    )
+    return created
+
+
+@router.post("/{patient_id}/medications", status_code=201)
+def add_patient_medication(
+    patient_id: str,
+    req: AddMedicationRequest,
+    user: dict = Depends(roles("doctor", "admin")),
+):
+    name = _require_non_empty(req.name, "name")
+    dose = _require_non_empty(req.dose, "dose")
+    frequency = _require_non_empty(req.frequency, "frequency")
+    since = _validate_optional_date(req.since, "since")
+
+    created = StoreRepository.add_medication(
+        patient_id,
+        {
+            "name": name,
+            "dose": dose,
+            "frequency": frequency,
+            "since": since,
+            "instructions": req.instructions.strip() if req.instructions and req.instructions.strip() else None,
+        },
+    )
+    StoreRepository.write_audit(
+        actor=user.get("doctor_id") or user["sub"],
+        action="medication_added",
+        workflow_id="patient-record-update",
+        entity_type="patient",
+        entity_id=patient_id,
+    )
+    return created
+
+
+@router.post("/{patient_id}/visits", status_code=201)
+def add_patient_visit(
+    patient_id: str,
+    req: AddVisitRequest,
+    user: dict = Depends(roles("doctor", "admin")),
+):
+    reason = _require_non_empty(req.reason, "reason")
+    doctor_id = user.get("doctor_id") or (req.doctor_id.strip() if req.doctor_id else "")
+    if not doctor_id:
+        raise AppError(400, "INVALID_INPUT", "doctor_id is required when recording a visit as admin")
+
+    created = StoreRepository.add_visit(
+        patient_id,
+        doctor_id,
+        {
+            "reason": reason,
+            "summary_text": req.summary_text.strip() if req.summary_text and req.summary_text.strip() else None,
+        },
+    )
+    StoreRepository.write_audit(
+        actor=user.get("doctor_id") or user["sub"],
+        action="visit_recorded",
+        workflow_id="patient-record-update",
+        entity_type="visit",
+        entity_id=created["visit_id"],
+    )
+    return created

@@ -145,5 +145,39 @@ describe('Patients & Briefing Mock API (P1–P5, S4)', () => {
     });
     getSpy.mockRestore();
   });
+
+  it('adds history, medication, and visit to a newly registered patient (P2 clinical entry)', async () => {
+    const created = await patientsMockApi.registerPatient({
+      full_name: 'New Patient With Entries',
+      date_of_birth: '1993-04-01',
+      gender: 'male',
+      phone: null,
+      email: null,
+      language: 'ar',
+      address: null,
+    });
+
+    await patientsMockApi.addMedicalHistory({
+      patient_id: created.patient_id,
+      condition: 'Hypertension',
+      status: 'managed',
+    });
+    await patientsMockApi.addMedication({
+      patient_id: created.patient_id,
+      name: 'Lisinopril',
+      dose: '10 mg',
+      frequency: 'Once daily',
+    });
+    await patientsMockApi.addVisit({
+      patient_id: created.patient_id,
+      reason: 'BP follow-up',
+      summary_text: 'BP 125/80',
+    });
+
+    const detail = await patientsMockApi.getPatient({ patient_id: created.patient_id });
+    expect(detail.medical_history[0]?.condition).toBe('Hypertension');
+    expect(detail.medications[0]?.name).toBe('Lisinopril');
+    expect(detail.visits[0]?.reason).toBe('BP follow-up');
+  });
 });
 

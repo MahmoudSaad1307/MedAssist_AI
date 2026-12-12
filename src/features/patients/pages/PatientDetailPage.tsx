@@ -10,18 +10,25 @@ import {
   Sparkles,
   CalendarClock,
   AlertCircle,
+  Plus,
 } from 'lucide-react';
+import { useQuery } from '@tanstack/react-query';
 import { QueryBoundary } from '@/shared/ui/QueryBoundary';
 import { useAuthStore } from '@/core/auth/auth.store';
 import { usePreferencesStore } from '@/core/preferences/preferences.store';
+import { clinicApi } from '@/features/clinic/api/clinic.api';
 import {
   usePatientDetail,
   useSummarizePatient,
   useApprovePatientSummary,
   useReadAloudRecord,
+  useAddMedicalHistory,
+  useAddMedication,
+  useAddVisit,
 } from '../api/patients.queries';
 import { PatientSummaryPanel } from '../components/PatientSummaryPanel';
 import { ReadAloudSectionPlayer } from '../components/ReadAloudSectionPlayer';
+import { AddClinicalEntryModal, type ClinicalEntryKind } from '../components/AddClinicalEntryModal';
 import type { RecordLanguage } from '../models/patient';
 
 const PatientDetailPage: React.FC = () => {
@@ -32,6 +39,15 @@ const PatientDetailPage: React.FC = () => {
   const [selectedLang, setSelectedLang] = useState<RecordLanguage>(appLang);
   const [activeTab, setActiveTab] = useState<'overview' | 'readaloud'>('overview');
   const [playbackSpeed, setPlaybackSpeed] = useState<number>(1.0);
+  const [entryModal, setEntryModal] = useState<ClinicalEntryKind | null>(null);
+  const canEditClinical = role === 'doctor' || role === 'admin';
+
+  const doctorsQuery = useQuery({
+    queryKey: ['clinic', 'doctors', 'patient-detail'] as const,
+    queryFn: () => clinicApi.getDoctors(),
+    enabled: canEditClinical && !user?.doctor_id,
+    staleTime: 5 * 60 * 1000,
+  });
 
   const detailQuery = usePatientDetail(
     { patient_id: patientId ?? '', language: selectedLang },
@@ -40,6 +56,9 @@ const PatientDetailPage: React.FC = () => {
 
   const summarizeMutation = useSummarizePatient();
   const approveMutation = useApprovePatientSummary();
+  const addHistoryMutation = useAddMedicalHistory();
+  const addMedicationMutation = useAddMedication();
+  const addVisitMutation = useAddVisit();
 
   const latestSummary = detailQuery.data?.latest_summary ?? null;
   const isSummaryApproved = latestSummary?.approval_status === 'approved';
@@ -204,9 +223,24 @@ const PatientDetailPage: React.FC = () => {
               <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
                 {/* Medical History */}
                 <div className="rounded-2xl border border-[var(--border-default)] bg-[var(--surface-card)] p-5 space-y-4">
-                  <div className="flex items-center gap-2 text-sm font-bold text-[var(--text-primary)] border-b border-[var(--border-subtle)] pb-3">
-                    <Activity className="h-4 w-4 text-teal-600 dark:text-teal-400" aria-hidden="true" />
-                    <h2>{isAr ? 'التاريخ المرضي والحالات المزمنة' : 'Medical History & Conditions'}</h2>
+                  <div className="flex items-center justify-between gap-2 text-sm font-bold text-[var(--text-primary)] border-b border-[var(--border-subtle)] pb-3">
+                    <div className="flex items-center gap-2">
+                      <Activity className="h-4 w-4 text-teal-600 dark:text-teal-400" aria-hidden="true" />
+                      <h2>{isAr ? 'التاريخ المرضي والحالات المزمنة' : 'Medical History & Conditions'}</h2>
+                    </div>
+                    {canEditClinical && (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          addHistoryMutation.reset();
+                          setEntryModal('history');
+                        }}
+                        className="inline-flex items-center gap-1 rounded-lg border border-[var(--border-default)] bg-[var(--surface-subtle)] px-2.5 py-1 text-xs font-semibold text-teal-700 dark:text-teal-300 hover:border-teal-500 focus-ring"
+                      >
+                        <Plus className="h-3.5 w-3.5" aria-hidden="true" />
+                        <span>{isAr ? 'إضافة حالة' : 'Add Condition'}</span>
+                      </button>
+                    )}
                   </div>
 
                   {patient.medical_history.length === 0 ? (
@@ -244,9 +278,24 @@ const PatientDetailPage: React.FC = () => {
 
                 {/* Medications */}
                 <div className="rounded-2xl border border-[var(--border-default)] bg-[var(--surface-card)] p-5 space-y-4">
-                  <div className="flex items-center gap-2 text-sm font-bold text-[var(--text-primary)] border-b border-[var(--border-subtle)] pb-3">
-                    <Pill className="h-4 w-4 text-teal-600 dark:text-teal-400" aria-hidden="true" />
-                    <h2>{isAr ? 'الأدوية الموصوفة حالياً' : 'Active Medications'}</h2>
+                  <div className="flex items-center justify-between gap-2 text-sm font-bold text-[var(--text-primary)] border-b border-[var(--border-subtle)] pb-3">
+                    <div className="flex items-center gap-2">
+                      <Pill className="h-4 w-4 text-teal-600 dark:text-teal-400" aria-hidden="true" />
+                      <h2>{isAr ? 'الأدوية الموصوفة حالياً' : 'Active Medications'}</h2>
+                    </div>
+                    {canEditClinical && (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          addMedicationMutation.reset();
+                          setEntryModal('medication');
+                        }}
+                        className="inline-flex items-center gap-1 rounded-lg border border-[var(--border-default)] bg-[var(--surface-subtle)] px-2.5 py-1 text-xs font-semibold text-teal-700 dark:text-teal-300 hover:border-teal-500 focus-ring"
+                      >
+                        <Plus className="h-3.5 w-3.5" aria-hidden="true" />
+                        <span>{isAr ? 'إضافة دواء' : 'Add Medication'}</span>
+                      </button>
+                    )}
                   </div>
 
                   {patient.medications.length === 0 ? (
@@ -282,9 +331,24 @@ const PatientDetailPage: React.FC = () => {
 
               {/* Recent Visits */}
               <div className="rounded-2xl border border-[var(--border-default)] bg-[var(--surface-card)] p-5 space-y-4">
-                <div className="flex items-center gap-2 text-sm font-bold text-[var(--text-primary)] border-b border-[var(--border-subtle)] pb-3">
-                  <CalendarClock className="h-4 w-4 text-teal-600 dark:text-teal-400" aria-hidden="true" />
-                  <h2>{isAr ? 'سجل الزيارات السابقة' : 'Recent Clinic Visits'}</h2>
+                <div className="flex items-center justify-between gap-2 text-sm font-bold text-[var(--text-primary)] border-b border-[var(--border-subtle)] pb-3">
+                  <div className="flex items-center gap-2">
+                    <CalendarClock className="h-4 w-4 text-teal-600 dark:text-teal-400" aria-hidden="true" />
+                    <h2>{isAr ? 'سجل الزيارات السابقة' : 'Recent Clinic Visits'}</h2>
+                  </div>
+                  {canEditClinical && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        addVisitMutation.reset();
+                        setEntryModal('visit');
+                      }}
+                      className="inline-flex items-center gap-1 rounded-lg border border-[var(--border-default)] bg-[var(--surface-subtle)] px-2.5 py-1 text-xs font-semibold text-teal-700 dark:text-teal-300 hover:border-teal-500 focus-ring"
+                    >
+                      <Plus className="h-3.5 w-3.5" aria-hidden="true" />
+                      <span>{isAr ? 'تسجيل زيارة' : 'Add Visit'}</span>
+                    </button>
+                  )}
                 </div>
 
                 {patient.visits.length === 0 ? (
@@ -353,6 +417,40 @@ const PatientDetailPage: React.FC = () => {
                 />
               )}
             </QueryBoundary>
+          )}
+
+          {canEditClinical && (
+            <AddClinicalEntryModal
+              kind={entryModal}
+              patientId={patient.patient_id}
+              language={selectedLang}
+              isDoctorMissingId={!user?.doctor_id}
+              doctors={doctorsQuery.data ?? []}
+              isSubmitting={
+                addHistoryMutation.isPending ||
+                addMedicationMutation.isPending ||
+                addVisitMutation.isPending
+              }
+              errorMessage={
+                (addHistoryMutation.error instanceof Error && addHistoryMutation.error.message) ||
+                (addMedicationMutation.error instanceof Error && addMedicationMutation.error.message) ||
+                (addVisitMutation.error instanceof Error && addVisitMutation.error.message) ||
+                null
+              }
+              onClose={() => setEntryModal(null)}
+              onAddHistory={async (req) => {
+                await addHistoryMutation.mutateAsync(req);
+                setEntryModal(null);
+              }}
+              onAddMedication={async (req) => {
+                await addMedicationMutation.mutateAsync(req);
+                setEntryModal(null);
+              }}
+              onAddVisit={async (req) => {
+                await addVisitMutation.mutateAsync(req);
+                setEntryModal(null);
+              }}
+            />
           )}
         </div>
       )}

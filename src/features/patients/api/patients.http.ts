@@ -13,6 +13,12 @@ import type {
   ReadAloudResponse,
   ApproveSummaryRequest,
   ApproveSummaryResponse,
+  AddHistoryRequest,
+  AddMedicationRequest,
+  AddVisitRequest,
+  MedicalHistoryItem,
+  MedicationItem,
+  VisitItem,
   GetBriefingRequest,
   DailyBriefing,
 } from '../models/patient';
@@ -37,6 +43,21 @@ export const patientsHttpApi: PatientsApi = {
         language: request.language ?? null,
       },
     });
+  },
+
+  addMedicalHistory(request: AddHistoryRequest): Promise<MedicalHistoryItem> {
+    const { patient_id, ...body } = request;
+    return apiClient.post<MedicalHistoryItem>(`/api/patients/${patient_id}/history`, body);
+  },
+
+  addMedication(request: AddMedicationRequest): Promise<MedicationItem> {
+    const { patient_id, ...body } = request;
+    return apiClient.post<MedicationItem>(`/api/patients/${patient_id}/medications`, body);
+  },
+
+  addVisit(request: AddVisitRequest): Promise<VisitItem> {
+    const { patient_id, ...body } = request;
+    return apiClient.post<VisitItem>(`/api/patients/${patient_id}/visits`, body);
   },
 
   summarizePatient(request: SummarizePatientRequest): Promise<PatientSummary> {

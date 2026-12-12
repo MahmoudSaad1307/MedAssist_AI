@@ -12,6 +12,12 @@ import type {
   ReadAloudResponse,
   ApproveSummaryRequest,
   ApproveSummaryResponse,
+  AddHistoryRequest,
+  AddMedicationRequest,
+  AddVisitRequest,
+  MedicalHistoryItem,
+  MedicationItem,
+  VisitItem,
   GetBriefingRequest,
   DailyBriefing,
 } from '../models/patient';
@@ -144,6 +150,63 @@ export const patientsMockApi: PatientsApi = {
       ...found,
       latest_summary: latestSummary ? { ...latestSummary } : null,
     };
+  },
+
+  async addMedicalHistory(req: AddHistoryRequest): Promise<MedicalHistoryItem> {
+    const found = patientsStore.find((p) => p.patient_id === req.patient_id);
+    if (!found) {
+      throw new ApiError(404, 'PATIENT_NOT_FOUND', 'Patient not found');
+    }
+    if (!req.condition || !req.condition.trim()) {
+      throw new ApiError(400, 'INVALID_INPUT', 'condition is required');
+    }
+    const item: MedicalHistoryItem = {
+      condition: req.condition.trim(),
+      diagnosed_on: req.diagnosed_on || null,
+      status: req.status ?? 'active',
+      notes: req.notes?.trim() || null,
+    };
+    found.medical_history = [item, ...found.medical_history];
+    return item;
+  },
+
+  async addMedication(req: AddMedicationRequest): Promise<MedicationItem> {
+    const found = patientsStore.find((p) => p.patient_id === req.patient_id);
+    if (!found) {
+      throw new ApiError(404, 'PATIENT_NOT_FOUND', 'Patient not found');
+    }
+    if (!req.name?.trim() || !req.dose?.trim() || !req.frequency?.trim()) {
+      throw new ApiError(400, 'INVALID_INPUT', 'name, dose, and frequency are required');
+    }
+    const item: MedicationItem = {
+      name: req.name.trim(),
+      dose: req.dose.trim(),
+      frequency: req.frequency.trim(),
+      since: req.since || null,
+      instructions: req.instructions?.trim() || null,
+    };
+    found.medications = [item, ...found.medications];
+    return item;
+  },
+
+  async addVisit(req: AddVisitRequest): Promise<VisitItem> {
+    const found = patientsStore.find((p) => p.patient_id === req.patient_id);
+    if (!found) {
+      throw new ApiError(404, 'PATIENT_NOT_FOUND', 'Patient not found');
+    }
+    if (!req.reason?.trim()) {
+      throw new ApiError(400, 'INVALID_INPUT', 'reason is required');
+    }
+    const item: VisitItem = {
+      visit_id: `vis_${Date.now().toString(36)}`,
+      doctor_id: req.doctor_id ?? 'doc_003',
+      visited_at: new Date().toISOString(),
+      reason: req.reason.trim(),
+      summary_text: req.summary_text?.trim() || null,
+      approval_status: 'approved',
+    };
+    found.visits = [item, ...found.visits];
+    return item;
   },
 
   async summarizePatient(req: SummarizePatientRequest): Promise<PatientSummary> {

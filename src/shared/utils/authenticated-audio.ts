@@ -1,26 +1,51 @@
 import { useEffect, useState } from 'react';
 import { env } from '@/core/config/env';
+import { getActiveSandboxHeaders, getCsrfTokenFromCookie } from '@/core/api/api-client';
+
+function getNormalizedApiBase(): string {
+  return env.apiBaseUrl.replace(/\/+$/, '');
+}
 
 /**
- * Rewrites legacy /audio/<file> paths into authenticated /api/audio/<file> endpoints.
+ * Rewrites legacy /audio/<file>, relative /api/audio/<file>, and cross-origin gateway
+ * https://<gateway>/api/audio/<file> URLs onto the active API base (e.g. Vercel's /api proxy).
  */
 export function resolveAudioEndpoint(src: string | null | undefined): string {
   if (!src) return '';
   const trimmed = src.trim();
   if (!trimmed) return '';
+  const base = getNormalizedApiBase();
   if (trimmed.startsWith('/audio/')) {
-    return `${env.apiBaseUrl}/api/audio/${trimmed.slice('/audio/'.length)}`;
+    return `${base}/api/audio/${trimmed.slice('/audio/'.length)}`;
   }
   if (trimmed.startsWith('/api/')) {
-    return `${env.apiBaseUrl}${trimmed}`;
+    return `${base}${trimmed}`;
+  }
+  if (/^https?:\/\//i.test(trimmed)) {
+    try {
+      const parsed = new URL(trimmed);
+      if (parsed.pathname.startsWith('/api/audio/')) {
+        return `${base}${parsed.pathname}${parsed.search}`;
+      }
+    } catch {
+      return trimmed;
+    }
   }
   return trimmed;
 }
 
 export function isApiAudioPath(url: string): boolean {
   if (!url) return false;
+  const base = getNormalizedApiBase();
   if (url.startsWith('/api/')) return true;
-  if (env.apiBaseUrl && url.startsWith(`${env.apiBaseUrl}/api/`)) return true;
+  if (base && url.startsWith(`${base}/api/`)) return true;
+  if (/^https?:\/\//i.test(url)) {
+    try {
+      return new URL(url).pathname.startsWith('/api/audio/');
+    } catch {
+      return false;
+    }
+  }
   return false;
 }
 
@@ -58,10 +83,31 @@ export function useAuthenticatedAudioSrc(src: string | null | undefined): {
     let objectUrl: string | null = null;
     setLoading(true);
 
-    fetch(endpoint, {
-      credentials: 'include',
-      signal: controller.signal,
-    })
+    const fetchAudio = () =>
+      fetch(endpoint, {
+        credentials: 'include',
+        headers: getActiveSandboxHeaders(),
+        signal: controller.signal,
+      });
+
+    fetchAudio()
+      .then(async (res) => {
+        if (res.status === 401) {
+          const csrf = getCsrfTokenFromCookie();
+          const refreshHeaders: Record<string, string> = { 'Content-Type': 'application/json' };
+          if (csrf) refreshHeaders['X-CSRF-Token'] = csrf;
+          const refreshed = await fetch(`${getNormalizedApiBase()}/api/auth/refresh`, {
+            method: 'POST',
+            headers: refreshHeaders,
+            credentials: 'include',
+            signal: controller.signal,
+          });
+          if (refreshed.ok) {
+            return fetchAudio();
+          }
+        }
+        return res;
+      })
       .then((res) => {
         if (!res.ok) {
           throw new Error(`HTTP ${res.status}`);

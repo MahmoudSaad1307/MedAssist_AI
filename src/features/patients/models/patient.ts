@@ -155,6 +155,30 @@ export interface DailyBriefingAlert {
   message: string;
 }
 
+export interface AddHistoryRequest {
+  patient_id: string;
+  condition: string;
+  diagnosed_on?: string | null;
+  status?: 'active' | 'managed' | 'resolved';
+  notes?: string | null;
+}
+
+export interface AddMedicationRequest {
+  patient_id: string;
+  name: string;
+  dose: string;
+  frequency: string;
+  since?: string | null;
+  instructions?: string | null;
+}
+
+export interface AddVisitRequest {
+  patient_id: string;
+  reason: string;
+  summary_text?: string | null;
+  doctor_id?: string | null;
+}
+
 export interface GetBriefingRequest {
   doctor_id: string;
   language: RecordLanguage;
