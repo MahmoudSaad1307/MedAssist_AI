@@ -10,6 +10,7 @@ import {
   ClipboardCheck,
   Search,
   BookOpen,
+  Library,
   FileText,
   Stethoscope,
   ShieldCheck,
@@ -68,6 +69,7 @@ export const Sidebar: React.FC<SidebarProps> = ({ onItemClick }) => {
     { to: '/knowledge', label: t('nav.knowledge'), icon: Search },
     { to: '/education/generate', label: t('nav.generateContent'), icon: BookOpen },
     { to: '/education/review', label: isAr ? 'مراجعة التثقيف الطبي' : 'Education Review', icon: ClipboardCheck },
+    { to: '/education', label: t('nav.education'), icon: Library, end: true },
     { to: '/profile', label: t('nav.profile'), icon: Settings },
   ];
 
@@ -76,6 +78,7 @@ export const Sidebar: React.FC<SidebarProps> = ({ onItemClick }) => {
     { to: '/admin/doctors', label: isAr ? 'إدارة الأطباء' : 'Manage Doctors', icon: Stethoscope },
     { to: '/admin/users', label: isAr ? 'إدارة المستخدمين' : 'Manage Users', icon: UserCheck },
     { to: '/knowledge/documents', label: t('nav.documentsAdmin'), icon: FileText },
+    { to: '/education', label: t('nav.education'), icon: Library, end: true },
     { to: '/admin/safety-rules', label: isAr ? 'قواعد السلامة السريرية' : 'Safety Rules', icon: Sliders },
     { to: '/patients', label: t('nav.patients'), icon: Users, end: true },
     { to: '/appointments', label: t('nav.appointments'), icon: Calendar },
