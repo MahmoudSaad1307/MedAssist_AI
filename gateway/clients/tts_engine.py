@@ -858,3 +858,24 @@ def synthesize_sections(
         "sections": timed_sections,
     }
 
+
+async def audio_file_exists(audio_url: str | None) -> bool:
+    """Return True when the WAV referenced by `audio_url` is reachable on disk or Supabase."""
+    if not audio_url:
+        return False
+    filename = os.path.basename(audio_url.split("?", 1)[0].strip())
+    if not filename or not filename.endswith(".wav"):
+        return False
+    disk_path = os.path.abspath(os.path.join(AUDIO_STORE_DIR, filename))
+    if disk_path.startswith(os.path.abspath(AUDIO_STORE_DIR)) and os.path.isfile(disk_path):
+        return True
+    try:
+        from clients.storage_client import download_object, is_supabase_storage_enabled
+
+        if is_supabase_storage_enabled():
+            await download_object(f"audio/tts/{filename}")
+            return True
+    except Exception:
+        return False
+    return False
+

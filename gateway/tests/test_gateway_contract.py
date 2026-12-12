@@ -754,6 +754,123 @@ def test_p2_doctor_adds_history_medication_visit_feeding_summary():
     assert after["visits"] == []
 
 
+def test_p5_briefing_strips_markdown_from_llm_output(monkeypatch):
+    from routes import briefing as briefing_route
+
+    async def fake_markdown_llm(**kwargs):
+        return {
+            "output": (
+                "***Morning Briefing — Dr. Tarek Mansour (doc_003)**\n\n"
+                "- **Specialty:** General Internal Medicine\n"
+                "- **Appointments today:** 1\n"
+                "### Priority note\n"
+                "- Review `Metformin` dose."
+            ),
+            "model": "openai/gpt-oss-120b",
+            "prompt_version": "briefing_v1",
+            "latency_ms": 21,
+        }
+
+    monkeypatch.setattr(briefing_route, "generate_llm_completion", fake_markdown_llm)
+    res = client.get("/api/doctor/briefing?doctor_id=doc_003&language=en&refresh=true", headers=AUTH_HEADERS)
+    assert res.status_code == 200
+    body = res.json()
+    for field in (body["summary"], body["audio_transcript"]):
+        assert "*" not in field
+        assert "#" not in field
+        assert "`" not in field
+    assert "Morning Briefing — Dr. Tarek Mansour (doc_003)" in body["summary"]
+    assert "Specialty: General Internal Medicine" in body["summary"]
+    assert "Review Metformin dose." in body["summary"]
+
+
+def test_p5_briefing_regenerates_missing_cached_audio(monkeypatch):
+    from routes import briefing as briefing_route
+
+    # Seed cache first with refresh=true
+    seeded = client.get("/api/doctor/briefing?doctor_id=doc_003&language=en&refresh=true", headers=AUTH_HEADERS)
+    assert seeded.status_code == 200
+    old_audio_url = seeded.json()["audio_url"]
+
+    calls = {"synth": 0}
+
+    async def fake_missing(_audio_url):
+        return False
+
+    def fake_synth(text: str, language: str = "ar", speed: float = 1.0):
+        calls["synth"] += 1
+        return {
+            "audio_url": "/api/audio/tts_regenerated_test.wav",
+            "duration_seconds": 19,
+            "voice": "en-US-JennyNeural",
+            "provider": "test-tts",
+            "cached": False,
+        }
+
+    monkeypatch.setattr(briefing_route, "audio_file_exists", fake_missing)
+    monkeypatch.setattr(briefing_route, "synthesize_speech", fake_synth)
+
+    # Cached GET without refresh=true should detect missing audio and regenerate it
+    res = client.get("/api/doctor/briefing?doctor_id=doc_003&language=en", headers=AUTH_HEADERS)
+    assert res.status_code == 200
+    body = res.json()
+    assert calls["synth"] == 1
+    assert body["audio_url"] == "/api/audio/tts_regenerated_test.wav"
+    assert body["audio_url"] != old_audio_url
+
+
+def test_storage_client_falls_back_to_default_bucket_on_phi_404(monkeypatch):
+    import asyncio
+    import httpx
+    from clients import storage_client
+
+    monkeypatch.setenv("MEDASSIST_STORAGE_MODE", "supabase")
+    monkeypatch.setenv("SUPABASE_URL", "https://example.supabase.co")
+    monkeypatch.setenv("SUPABASE_SERVICE_ROLE_KEY", "test-service-key")
+    monkeypatch.setenv("SUPABASE_PHI_BUCKET", "medassist-phi")
+    monkeypatch.setenv("SUPABASE_STORAGE_BUCKET", "medassist-files")
+
+    seen_urls: list[str] = []
+
+    class FakeAsyncClient:
+        def __init__(self, *args, **kwargs):
+            pass
+
+        async def __aenter__(self):
+            return self
+
+        async def __aexit__(self, exc_type, exc, tb):
+            return False
+
+        async def post(self, url, content=None, headers=None):
+            seen_urls.append(url)
+            if "/medassist-phi/" in url:
+                return httpx.Response(404, json={"error": "Bucket not found"})
+            return httpx.Response(200, json={"Key": "medassist-files/audio/tts/test.wav"})
+
+        async def get(self, url, headers=None):
+            seen_urls.append(url)
+            if "/medassist-phi/" in url:
+                return httpx.Response(404, json={"error": "Bucket not found"})
+            return httpx.Response(200, content=b"RIFFtest", headers={"content-type": "audio/wav"})
+
+    monkeypatch.setattr(storage_client.httpx, "AsyncClient", FakeAsyncClient)
+
+    async def _exercise():
+        up = await storage_client.upload_object("audio/tts/test.wav", b"RIFFtest", "audio/wav")
+        raw, ctype = await storage_client.download_object("audio/tts/test.wav")
+        return up, raw, ctype
+
+    up, raw, ctype = asyncio.run(_exercise())
+    assert up["storage_backend"] == "supabase"
+    assert up["bucket"] == "medassist-files"
+    assert raw == b"RIFFtest"
+    assert ctype == "audio/wav"
+    assert any("/object/medassist-phi/audio/tts/test.wav" in u for u in seen_urls)
+    assert any("/object/medassist-files/audio/tts/test.wav" in u for u in seen_urls)
+
+
+
 
 
 

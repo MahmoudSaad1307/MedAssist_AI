@@ -88,6 +88,13 @@ async def upload_object(object_path: str, data: bytes, content_type: str) -> Dic
         }
         async with httpx.AsyncClient(timeout=30.0) as client:
             resp = await client.post(upload_url, content=data, headers=headers)
+            if resp.status_code in (400, 404) and bucket != (load_settings().supabase_storage_bucket or "medassist-files"):
+                fallback_bucket = load_settings().supabase_storage_bucket or "medassist-files"
+                fallback_url = f"{supa_url}/storage/v1/object/{fallback_bucket}/{clean_path}"
+                resp_fb = await client.post(fallback_url, content=data, headers=headers)
+                if resp_fb.status_code < 400:
+                    resp = resp_fb
+                    bucket = fallback_bucket
         if resp.status_code >= 400:
             raise _supabase_error(resp, "STORAGE_UPLOAD_FAILED", "Supabase Storage upload failed")
         resolved_url = (
@@ -132,6 +139,12 @@ async def download_object(object_path: str) -> Tuple[bytes, str]:
         }
         async with httpx.AsyncClient(timeout=30.0) as client:
             resp = await client.get(fetch_url, headers=headers)
+            if resp.status_code in (400, 404) and bucket != (load_settings().supabase_storage_bucket or "medassist-files"):
+                fallback_bucket = load_settings().supabase_storage_bucket or "medassist-files"
+                fallback_url = f"{supa_url}/storage/v1/object/{fallback_bucket}/{clean_path}"
+                resp_fb = await client.get(fallback_url, headers=headers)
+                if resp_fb.status_code < 400:
+                    resp = resp_fb
         if resp.status_code == 404:
             raise AppError(404, "FILE_NOT_FOUND", "Stored file not found")
         if resp.status_code >= 400:

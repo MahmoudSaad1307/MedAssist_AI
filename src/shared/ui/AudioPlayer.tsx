@@ -19,7 +19,7 @@ export const AudioPlayer: React.FC<AudioPlayerProps> = ({
   const { i18n } = useTranslation('common');
   const isAr = i18n.language === 'ar';
   const audioRef = useRef<HTMLAudioElement | null>(null);
-  const { resolvedSrc, loading, error: fetchError } = useAuthenticatedAudioSrc(src);
+  const { resolvedSrc, loading, error: fetchError, retry } = useAuthenticatedAudioSrc(src);
   const [isPlaying, setIsPlaying] = useState(false);
   const [currentTime, setCurrentTime] = useState(0);
   const [duration, setDuration] = useState(0);
@@ -125,14 +125,28 @@ export const AudioPlayer: React.FC<AudioPlayerProps> = ({
       {hasError ? (
         <div
           role="alert"
-          className="flex items-center gap-2 rounded-lg border border-rose-500/30 bg-rose-500/10 px-3 py-2 text-xs text-rose-700 dark:text-rose-300"
+          className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-rose-500/30 bg-rose-500/10 px-3 py-2 text-xs text-rose-700 dark:text-rose-300"
         >
-          <AlertCircle className="h-4 w-4 shrink-0" />
-          <span>
-            {isAr
-              ? 'تعذر تحميل أو تشغيل الملف الصوتي. يرجى المحاولة مرة أخرى.'
-              : 'Unable to load or play this audio file. Please try again.'}
-          </span>
+          <div className="flex items-center gap-2">
+            <AlertCircle className="h-4 w-4 shrink-0" />
+            <span>
+              {isAr
+                ? 'تعذر تحميل أو تشغيل الملف الصوتي. يرجى المحاولة مرة أخرى.'
+                : 'Unable to load or play this audio file. Please try again.'}
+            </span>
+          </div>
+          {src && (
+            <button
+              type="button"
+              onClick={() => {
+                setPlayError(false);
+                retry();
+              }}
+              className="rounded-md border border-rose-500/40 bg-rose-500/10 px-2.5 py-1 text-[11px] font-semibold hover:bg-rose-500/20 focus-ring"
+            >
+              {isAr ? 'إعادة المحاولة' : 'Retry'}
+            </button>
+          )}
         </div>
       ) : (
         <div className="flex items-center gap-3">

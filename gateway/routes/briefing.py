@@ -1,9 +1,10 @@
+import re
 from typing import Any, Dict, List, Optional
 
 from fastapi import APIRouter, Depends, Request
 
 from clients.ollama_client import generate_llm_completion
-from clients.tts_engine import format_bilingual_medicine_transcript, synthesize_speech
+from clients.tts_engine import audio_file_exists, format_bilingual_medicine_transcript, synthesize_speech
 from core.deps import roles
 from core.errors import AppError
 from core.ownership import require_own_doctor
@@ -33,6 +34,15 @@ def _real_urgent_alerts(doctor_id: str) -> List[Dict[str, Any]]:
             }
         )
     return out
+
+
+def _clean_spoken_prose(text: str) -> str:
+    cleaned = re.sub(r"\*{1,3}", "", text)
+    cleaned = re.sub(r"`+", "", cleaned)
+    cleaned = re.sub(r"^\s{0,3}#{1,6}\s+", "", cleaned, flags=re.MULTILINE)
+    cleaned = re.sub(r"^\s*[-•]\s+", "", cleaned, flags=re.MULTILINE)
+    cleaned = re.sub(r"\n{2,}", " ", cleaned).replace("\n", " ")
+    return re.sub(r"\s{2,}", " ", cleaned).strip()
 
 
 async def generate_briefing_for_doctor(doctor_id: str, language: str = "ar") -> Dict[str, Any]:
@@ -88,6 +98,7 @@ async def generate_briefing_for_doctor(doctor_id: str, language: str = "ar") -> 
             prompt_version="briefing_v1",
             system_prompt=(
                 "You prepare a concise daily morning briefing for a doctor in the Target Language using ONLY the given structured counts and schedule facts. "
+                "Write 2 to 4 natural spoken sentences as plain prose only. Do NOT use Markdown, asterisks (**), bullet lists, or emojis. "
                 "Keep all medication names strictly in English. Never invent facts, diagnoses, or patient names."
             ),
             user_prompt="\n".join(prompt_lines),
@@ -97,7 +108,9 @@ async def generate_briefing_for_doctor(doctor_id: str, language: str = "ar") -> 
         model_used = llm_res.get("model") or model_used
         candidate = llm_res.get("output")
         if isinstance(candidate, str) and candidate.strip():
-            narrative = candidate.strip()
+            cleaned = _clean_spoken_prose(candidate)
+            if cleaned:
+                narrative = cleaned
     except AppError:
         narrative = fallback_narrative
 
@@ -156,6 +169,17 @@ async def get_daily_briefing(
     if not refresh:
         cached = StoreRepository.get_cached_briefing(target_doctor_id, today_cairo_str(), language)
         if cached is not None:
+            if not await audio_file_exists(cached.get("audio_url")):
+                try:
+                    clean_text = _clean_spoken_prose(cached["summary"]) or cached["summary"]
+                    tts_audio = synthesize_speech(text=clean_text, language=language, speed=1.0)
+                    cached["summary"] = clean_text
+                    cached["audio_url"] = tts_audio["audio_url"]
+                    cached["audio_duration_seconds"] = tts_audio["duration_seconds"]
+                    cached["audio_transcript"] = format_bilingual_medicine_transcript(clean_text)
+                    StoreRepository.save_briefing(cached)
+                except AppError:
+                    pass
             return cached
 
     return await generate_briefing_for_doctor(doctor_id=target_doctor_id, language=language)

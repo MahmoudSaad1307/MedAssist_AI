@@ -57,12 +57,16 @@ export function useAuthenticatedAudioSrc(src: string | null | undefined): {
   resolvedSrc: string;
   loading: boolean;
   error: boolean;
+  retry: () => void;
 } {
   const endpoint = resolveAudioEndpoint(src);
   const needsAuthFetch = isApiAudioPath(endpoint);
   const [blobUrl, setBlobUrl] = useState<string>('');
   const [loading, setLoading] = useState<boolean>(needsAuthFetch);
   const [error, setError] = useState<boolean>(false);
+  const [attempt, setAttempt] = useState<number>(0);
+
+  const retry = () => setAttempt((prev) => prev + 1);
 
   useEffect(() => {
     setError(false);
@@ -114,9 +118,13 @@ export function useAuthenticatedAudioSrc(src: string | null | undefined): {
         }
         return res.blob();
       })
-      .then((blob) => {
+      .then((rawBlob) => {
         if (controller.signal.aborted) return;
-        objectUrl = URL.createObjectURL(blob);
+        const normalizedBlob =
+          endpoint.toLowerCase().includes('.wav') && (!rawBlob.type || rawBlob.type === 'application/octet-stream')
+            ? new Blob([rawBlob], { type: 'audio/wav' })
+            : rawBlob;
+        objectUrl = URL.createObjectURL(normalizedBlob);
         setBlobUrl(objectUrl);
         setLoading(false);
       })
@@ -133,11 +141,12 @@ export function useAuthenticatedAudioSrc(src: string | null | undefined): {
         URL.revokeObjectURL(objectUrl);
       }
     };
-  }, [endpoint, needsAuthFetch]);
+  }, [endpoint, needsAuthFetch, attempt]);
 
   return {
     resolvedSrc: needsAuthFetch ? blobUrl : endpoint,
     loading,
     error,
+    retry,
   };
 }
