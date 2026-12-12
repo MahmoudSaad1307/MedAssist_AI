@@ -132,6 +132,35 @@ def _deterministic_clinical_fallback(
                 result[key] = {}
         return result
 
+    if workflow_id == "daily-doctor-briefing":
+        doc_name = _extract_prompt_field(user_prompt, "Doctor:") or "الطبيب"
+        apts_count = _extract_prompt_field(user_prompt, "Appointments:") or "0"
+        pending_count = _extract_prompt_field(user_prompt, "Pending Reviews:") or "0"
+        meds_raw = _extract_prompt_field(user_prompt, "Medications:")
+        if is_arabic:
+            med_sentence = (
+                f" يرجى مراجعة خطط الأدوية المجدولة ({meds_raw})."
+                if meds_raw and meds_raw.lower() != "none"
+                else ""
+            )
+            return (
+                f"صباح الخير {doc_name}. "
+                f"لديك اليوم {apts_count} مواعيد مجدولة في العيادة، "
+                f"وعدد {pending_count} مسودات ذكاء اصطناعي بانتظار المراجعة والاعتماد."
+                f"{med_sentence}"
+            )
+        med_sentence = (
+            f" Please review active medication plans ({meds_raw})."
+            if meds_raw and meds_raw.lower() != "none"
+            else ""
+        )
+        return (
+            f"Good morning {doc_name}. "
+            f"You have {apts_count} scheduled appointments today and "
+            f"{pending_count} AI summary drafts awaiting your clinical review."
+            f"{med_sentence}"
+        )
+
     if is_arabic:
         return "ملخص يومي للطبيب مبني على المواعيد والمتابعات المسجلة في قاعدة البيانات مع الإبقاء على أسماء الأدوية بالإنجليزية."
     return "Doctor daily briefing generated strictly from scheduled appointments and recorded follow-ups."

@@ -12,13 +12,15 @@ import type { RegisterPatientRequest } from '../models/patient';
 interface RegisterPatientModalProps {
   isOpen: boolean;
   isSubmitting: boolean;
+  errorMessage?: string | null;
   onClose: () => void;
-  onSubmit: (data: RegisterPatientRequest) => void;
+  onSubmit: (data: RegisterPatientRequest) => Promise<void> | void;
 }
 
 export const RegisterPatientModal: React.FC<RegisterPatientModalProps> = ({
   isOpen,
   isSubmitting,
+  errorMessage,
   onClose,
   onSubmit,
 }) => {
@@ -44,17 +46,21 @@ export const RegisterPatientModal: React.FC<RegisterPatientModalProps> = ({
 
   if (!isOpen) return null;
 
-  const submitHandler = (values: RegisterPatientFormValues) => {
-    onSubmit({
-      full_name: values.full_name,
-      date_of_birth: values.date_of_birth,
-      gender: values.gender,
-      phone: values.phone || null,
-      email: values.email || null,
-      language: values.language,
-      address: values.address || null,
-    });
-    reset();
+  const submitHandler = async (values: RegisterPatientFormValues) => {
+    try {
+      await onSubmit({
+        full_name: values.full_name,
+        date_of_birth: values.date_of_birth,
+        gender: values.gender,
+        phone: values.phone || null,
+        email: values.email || null,
+        language: values.language,
+        address: values.address || null,
+      });
+      reset();
+    } catch {
+      // Keep entered values intact so the user can fix validation/server errors.
+    }
   };
 
   return (
@@ -83,6 +89,14 @@ export const RegisterPatientModal: React.FC<RegisterPatientModalProps> = ({
         </div>
 
         <form onSubmit={handleSubmit(submitHandler)} className="space-y-4" noValidate>
+          {errorMessage && (
+            <div
+              role="alert"
+              className="rounded-xl border border-rose-500/40 bg-rose-500/10 px-3.5 py-2.5 text-xs font-medium text-rose-700 dark:text-rose-300"
+            >
+              {errorMessage}
+            </div>
+          )}
           <div>
             <label htmlFor="pat-full-name" className="block text-xs font-semibold text-[var(--text-primary)] mb-1">
               {isAr ? 'الاسم الكامل *' : 'Full Name *'}
@@ -161,17 +175,34 @@ export const RegisterPatientModal: React.FC<RegisterPatientModalProps> = ({
             </div>
 
             <div>
-              <label htmlFor="pat-address" className="block text-xs font-semibold text-[var(--text-primary)] mb-1">
-                {isAr ? 'المدينة / العنوان' : 'City / Address'}
+              <label htmlFor="pat-email" className="block text-xs font-semibold text-[var(--text-primary)] mb-1">
+                {isAr ? 'البريد الإلكتروني' : 'Email'}
               </label>
               <input
-                id="pat-address"
-                type="text"
-                placeholder={isAr ? 'القاهرة، مصر' : 'Cairo, Egypt'}
-                {...register('address')}
-                className="w-full rounded-xl border border-[var(--border-default)] bg-[var(--surface-subtle)] px-3.5 py-2 text-sm text-[var(--text-primary)] focus-ring"
+                id="pat-email"
+                type="email"
+                dir="ltr"
+                placeholder="patient@example.com"
+                {...register('email')}
+                className="w-full rounded-xl border border-[var(--border-default)] bg-[var(--surface-subtle)] px-3.5 py-2 text-sm text-[var(--text-primary)] text-start focus-ring"
               />
+              {errors.email && (
+                <p className="mt-1 text-xs text-rose-600">{errors.email.message}</p>
+              )}
             </div>
+          </div>
+
+          <div>
+            <label htmlFor="pat-address" className="block text-xs font-semibold text-[var(--text-primary)] mb-1">
+              {isAr ? 'المدينة / العنوان' : 'City / Address'}
+            </label>
+            <input
+              id="pat-address"
+              type="text"
+              placeholder={isAr ? 'القاهرة، مصر' : 'Cairo, Egypt'}
+              {...register('address')}
+              className="w-full rounded-xl border border-[var(--border-default)] bg-[var(--surface-subtle)] px-3.5 py-2 text-sm text-[var(--text-primary)] focus-ring"
+            />
           </div>
 
           <div className="flex items-center justify-end gap-2.5 pt-3 border-t border-[var(--border-subtle)]">

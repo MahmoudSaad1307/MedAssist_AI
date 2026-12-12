@@ -58,6 +58,35 @@ from routes import (
 import uuid
 
 
+async def _inline_daily_briefing_loop() -> None:
+    """Idempotent 07:00 Africa/Cairo briefing generator for single-container Free-tier deploys."""
+    from core.time import CAIRO_TZ, today_cairo_str
+    from repositories.clinic_store import ClinicRepository
+    from repositories.store import StoreRepository
+    from routes import briefing
+
+    log = logging.getLogger("medassist.scheduler")
+    while True:
+        try:
+            now_cairo = datetime.now(CAIRO_TZ)
+            if now_cairo.hour >= 7:
+                today_str = today_cairo_str()
+                doctors = [d for d in ClinicRepository.list_doctors() if d.get("is_accepting_bookings", True)]
+                for doc in doctors:
+                    doc_id = doc["doctor_id"]
+                    for lang in ("ar", "en"):
+                        if StoreRepository.get_cached_briefing(doc_id, today_str, lang) is None:
+                            try:
+                                await briefing.generate_briefing_for_doctor(doc_id, lang)
+                            except Exception as exc:
+                                log.warning("Inline daily briefing failed for %s (%s): %s", doc_id, lang, exc.__class__.__name__)
+        except asyncio.CancelledError:
+            raise
+        except Exception as exc:
+            log.warning("Inline daily briefing loop error: %s", exc.__class__.__name__)
+        await asyncio.sleep(1800)
+
+
 @asynccontextmanager
 async def lifespan(app: FastAPI):
     settings = load_settings()
@@ -72,9 +101,23 @@ async def lifespan(app: FastAPI):
             logging.getLogger("medassist.startup").exception("Database initialization/migration failed: %s", exc.__class__.__name__)
             if settings.is_production:
                 raise
+    scheduler_task: asyncio.Task | None = None
+    if (
+        settings.database_url
+        and settings.storage_mode != "memory"
+        and os.getenv("MEDASSIST_JOB_MODE", "inline").strip().lower() == "inline"
+        and "PYTEST_CURRENT_TEST" not in os.environ
+    ):
+        scheduler_task = asyncio.create_task(_inline_daily_briefing_loop())
     try:
         yield
     finally:
+        if scheduler_task is not None:
+            scheduler_task.cancel()
+            try:
+                await scheduler_task
+            except asyncio.CancelledError:
+                pass
         close_db_pool()
 
 

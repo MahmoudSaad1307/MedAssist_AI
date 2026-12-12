@@ -25,15 +25,17 @@ export const featureRegistry: FeatureConfig[] = [
       {
         path: '',
         index: true,
+        roles: ['doctor', 'admin'],
         lazy: () => import('@/features/patients/pages/PatientsListPage'),
       },
       {
         path: 'briefing',
-        roles: ['patient', 'doctor', 'admin'],
+        roles: ['doctor', 'admin'],
         lazy: () => import('@/features/patients/pages/DailyBriefingPage'),
       },
       {
         path: ':patientId',
+        roles: ['patient', 'doctor', 'admin'],
         lazy: () => import('@/features/patients/pages/PatientDetailPage'),
       },
     ],

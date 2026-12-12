@@ -67,6 +67,7 @@ export const patientsHttpApi: PatientsApi = {
       params: {
         doctor_id: request.doctor_id,
         language: request.language,
+        refresh: request.refresh ? true : null,
       },
       timeoutMs: 60000,
     });

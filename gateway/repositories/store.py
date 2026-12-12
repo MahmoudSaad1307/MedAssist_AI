@@ -1,11 +1,109 @@
 import copy
+from datetime import datetime
 import json
 import os
 import uuid
 from typing import Optional, List, Dict, Any
 from core.errors import AppError
-from core.time import now_cairo_iso, today_cairo_str
-from database import get_db_cursor
+from core.time import CAIRO_TZ, now_cairo_iso, today_cairo_str
+from database import get_active_schema, get_db_cursor
+
+
+def _format_cairo_hhmm(start_val: Any) -> str:
+    if start_val is None:
+        return "--:--"
+    if isinstance(start_val, datetime):
+        dt = start_val if start_val.tzinfo else start_val.replace(tzinfo=CAIRO_TZ)
+        return dt.astimezone(CAIRO_TZ).strftime("%H:%M")
+    raw = str(start_val).strip()
+    if not raw:
+        return "--:--"
+    try:
+        dt = datetime.fromisoformat(raw.replace("Z", "+00:00"))
+        if dt.tzinfo is None:
+            dt = dt.replace(tzinfo=CAIRO_TZ)
+        return dt.astimezone(CAIRO_TZ).strftime("%H:%M")
+    except ValueError:
+        return raw[:5] if len(raw) >= 5 else raw
+
+
+def _format_agenda_item(row: Dict[str, Any], doctor_id: str) -> Dict[str, Any]:
+    time_str = row.get("time") or _format_cairo_hhmm(row.get("start_at"))
+    reason = (row.get("reason") or row.get("reason_text") or "").strip() or "موعد عيادة"
+    return {
+        "appointment_id": row["appointment_id"],
+        "patient_id": row["patient_id"],
+        "patient_name": row.get("patient_name") or row["patient_id"],
+        "doctor_id": row.get("doctor_id") or doctor_id,
+        "time": time_str,
+        "reason": reason,
+        "status": row.get("status") or "booked",
+    }
+
+
+def _is_today_cairo(appt: Dict[str, Any], today_str: str) -> bool:
+    if appt.get("date"):
+        return str(appt["date"])[:10] == today_str
+    start_val = appt.get("start_at")
+    if not start_val:
+        return True
+    if isinstance(start_val, datetime):
+        dt = start_val if start_val.tzinfo else start_val.replace(tzinfo=CAIRO_TZ)
+        return dt.astimezone(CAIRO_TZ).strftime("%Y-%m-%d") == today_str
+    try:
+        dt = datetime.fromisoformat(str(start_val).replace("Z", "+00:00"))
+        if dt.tzinfo is None:
+            dt = dt.replace(tzinfo=CAIRO_TZ)
+        return dt.astimezone(CAIRO_TZ).strftime("%Y-%m-%d") == today_str
+    except ValueError:
+        return str(start_val)[:10] == today_str
+
+
+def _doctor_patient_ids_mem(doctor_id: str) -> set[str]:
+    pids: set[str] = set()
+    for a in _MEM_STORE["appointments"]:
+        if a.get("doctor_id") == doctor_id and a.get("patient_id"):
+            pids.add(a["patient_id"])
+    for pat_id, visit_list in _MEM_STORE["visits"].items():
+        if any(v.get("doctor_id") == doctor_id for v in visit_list):
+            pids.add(pat_id)
+    return pids
+
+
+def _doctor_patient_ids_pg(cur: Any, doctor_id: str, use_mazen: bool) -> List[str]:
+    appt_table = "mazen.appointments" if use_mazen else "appointments"
+    cur.execute(
+        f"""
+        SELECT DISTINCT patient_id FROM (
+            SELECT patient_id FROM {appt_table} WHERE doctor_id = %s
+            UNION
+            SELECT patient_id FROM visits WHERE doctor_id = %s
+            UNION
+            SELECT patient_id FROM alerts WHERE doctor_id = %s
+        ) AS doc_pats
+        WHERE patient_id IS NOT NULL
+        """,
+        (doctor_id, doctor_id, doctor_id),
+    )
+    return [r["patient_id"] for r in cur.fetchall() if r.get("patient_id")]
+
+
+def _count_pending_drafts_pg(cur: Any, doctor_id: str, extra_patient_ids: Optional[List[str]] = None) -> int:
+    use_mazen = False
+    if get_active_schema() != "sandbox":
+        cur.execute("SELECT to_regclass('mazen.appointments') AS appts")
+        reg = cur.fetchone() or {}
+        use_mazen = bool(reg.get("appts"))
+    pids = set(_doctor_patient_ids_pg(cur, doctor_id, use_mazen))
+    if extra_patient_ids:
+        pids.update(extra_patient_ids)
+    if not pids:
+        return 0
+    cur.execute(
+        "SELECT COUNT(*) AS cnt FROM patient_summaries WHERE approval_status = 'draft' AND patient_id = ANY(%s)",
+        (list(pids),),
+    )
+    return int(cur.fetchone()["cnt"])
 
 
 def _INITIAL_STATE() -> Dict[str, Any]:
@@ -561,6 +659,43 @@ class StoreRepository:
         return result
 
     @staticmethod
+    def get_clinical_context(patient_id: str) -> Dict[str, List[Dict[str, Any]]]:
+        """Fetch de-identified validated labs and symptom reports for P3 summarization."""
+        observations: List[Dict[str, Any]] = []
+        symptoms: List[Dict[str, Any]] = []
+        try:
+            from repositories.clinic_store import ClinicRepository
+
+            observations = ClinicRepository.list_observations(patient_id)
+        except Exception:
+            observations = []
+
+        if _use_postgres():
+            try:
+                with get_db_cursor() as cur:
+                    cur.execute(
+                        """
+                        SELECT analysis_id, raw_text, result, review_status, created_at
+                        FROM ai_analysis
+                        WHERE patient_id = %s
+                          AND kind = 'symptom_report'
+                          AND review_status <> 'rejected'
+                        ORDER BY created_at DESC
+                        LIMIT 5
+                        """,
+                        (patient_id,),
+                    )
+                    for row in cur.fetchall():
+                        item = dict(row)
+                        if hasattr(item.get("created_at"), "isoformat"):
+                            item["created_at"] = item["created_at"].isoformat()
+                        symptoms.append(item)
+            except Exception:
+                symptoms = []
+
+        return {"observations": observations, "symptoms": symptoms}
+
+    @staticmethod
     def save_patient_summary(
         patient_id: str,
         language: str,
@@ -762,24 +897,43 @@ class StoreRepository:
                             ),
                         )
                     elif entity_type == "patient_summary":
-                        if edited_fields and "summary" in edited_fields:
-                            cur.execute(
-                                """
-                                UPDATE patient_summaries
-                                SET summary = %s, approval_status = %s, reviewed_by = %s, reviewed_at = %s
-                                WHERE summary_id = %s
-                                """,
-                                (edited_fields["summary"], review_status, reviewer_id, now_str, entity_id),
-                            )
-                        else:
-                            cur.execute(
-                                """
-                                UPDATE patient_summaries
-                                SET approval_status = %s, reviewed_by = %s, reviewed_at = %s
-                                WHERE summary_id = %s
-                                """,
-                                (review_status, reviewer_id, now_str, entity_id),
-                            )
+                        cur.execute(
+                            "SELECT approval_status FROM patient_summaries WHERE summary_id = %s FOR UPDATE",
+                            (entity_id,),
+                        )
+                        sum_row = cur.fetchone()
+                        if not sum_row:
+                            raise AppError(404, "ENTITY_NOT_FOUND", f"Summary '{entity_id}' not found")
+                        if sum_row["approval_status"] != "draft":
+                            raise AppError(409, "ALREADY_REVIEWED", f"Summary '{entity_id}' has already been reviewed")
+                        ef = edited_fields or {}
+                        new_summary = ef.get("summary") if isinstance(ef.get("summary"), str) else None
+                        new_sections = (
+                            json.dumps(ef["sections"], ensure_ascii=False)
+                            if isinstance(ef.get("sections"), list)
+                            else None
+                        )
+                        cur.execute(
+                            """
+                            UPDATE patient_summaries
+                               SET summary = COALESCE(%s, summary),
+                                   sections = COALESCE(%s::jsonb, sections),
+                                   approval_status = %s,
+                                   reviewed_by = %s,
+                                   reviewed_at = %s,
+                                   reject_reason = %s
+                             WHERE summary_id = %s
+                            """,
+                            (
+                                new_summary,
+                                new_sections,
+                                review_status,
+                                reviewer_id,
+                                now_str,
+                                reason if review_status == "rejected" else None,
+                                entity_id,
+                            ),
+                        )
             except AppError:
                 raise
             except Exception as exc:
@@ -858,6 +1012,7 @@ class StoreRepository:
 
     @staticmethod
     def get_doctor_briefing_facts(doctor_id: str) -> Dict[str, Any]:
+        today_str = today_cairo_str()
         if _use_postgres():
             with get_db_cursor() as cur:
                 cur.execute("SELECT * FROM doctors WHERE doctor_id = %s", (doctor_id,))
@@ -867,35 +1022,62 @@ class StoreRepository:
                 doctor = dict(doc_row)
                 if doctor.get("rating_avg") is not None:
                     doctor["rating_avg"] = float(doctor["rating_avg"])
-                cur.execute(
-                    """
-                    SELECT a.appointment_id, a.patient_id, a.doctor_id, a.slot_id,
-                           a.start_at, a.end_at, a.status, a.reason_text,
-                           p.full_name AS patient_name
-                    FROM appointments a
-                    LEFT JOIN patients p ON p.patient_id = a.patient_id
-                    WHERE a.doctor_id = %s AND a.status = 'booked'
-                    ORDER BY a.start_at ASC
-                    """,
-                    (doctor_id,),
-                )
-                apts = []
-                patient_ids = []
+
+                use_mazen = False
+                if get_active_schema() != "sandbox":
+                    cur.execute(
+                        "SELECT to_regclass('mazen.appointments') AS appts, to_regclass('mazen.doctor_slots') AS slots"
+                    )
+                    reg = cur.fetchone() or {}
+                    use_mazen = bool(reg.get("appts") and reg.get("slots"))
+
+                if use_mazen:
+                    cur.execute(
+                        """
+                        SELECT a.appointment_id, a.patient_id, a.doctor_id, a.slot_id,
+                               s.start_at, s.end_at, a.status, a.reason_text,
+                               p.full_name AS patient_name
+                        FROM mazen.appointments a
+                        JOIN mazen.doctor_slots s ON s.slot_id = a.slot_id
+                        LEFT JOIN public.patients p ON p.patient_id = a.patient_id
+                        WHERE a.doctor_id = %s
+                          AND a.status = 'booked'
+                          AND (s.start_at AT TIME ZONE 'Africa/Cairo')::date = (NOW() AT TIME ZONE 'Africa/Cairo')::date
+                        ORDER BY s.start_at ASC
+                        """,
+                        (doctor_id,),
+                    )
+                else:
+                    cur.execute(
+                        """
+                        SELECT a.appointment_id, a.patient_id, a.doctor_id, a.slot_id,
+                               a.start_at, a.end_at, a.status, a.reason_text,
+                               p.full_name AS patient_name
+                        FROM appointments a
+                        LEFT JOIN patients p ON p.patient_id = a.patient_id
+                        WHERE a.doctor_id = %s
+                          AND a.status = 'booked'
+                          AND (a.start_at AT TIME ZONE 'Africa/Cairo')::date = (NOW() AT TIME ZONE 'Africa/Cairo')::date
+                        ORDER BY a.start_at ASC
+                        """,
+                        (doctor_id,),
+                    )
+
+                apts: List[Dict[str, Any]] = []
+                today_patient_ids: List[str] = []
                 for row in cur.fetchall():
-                    item = dict(row)
-                    for tf in ("start_at", "end_at"):
-                        if item.get(tf) is not None and hasattr(item[tf], "isoformat"):
-                            item[tf] = item[tf].isoformat()
+                    item = _format_agenda_item(dict(row), doctor_id)
                     apts.append(item)
                     if item.get("patient_id"):
-                        patient_ids.append(item["patient_id"])
-                cur.execute("SELECT COUNT(*) AS cnt FROM patient_summaries WHERE approval_status = 'draft'")
-                pending_count = int(cur.fetchone()["cnt"])
+                        today_patient_ids.append(item["patient_id"])
+
+                pending_count = _count_pending_drafts_pg(cur, doctor_id, today_patient_ids)
                 meds: List[str] = []
-                if patient_ids:
+                med_patient_ids = today_patient_ids or _doctor_patient_ids_pg(cur, doctor_id, use_mazen)
+                if med_patient_ids:
                     cur.execute(
                         "SELECT DISTINCT name FROM medications WHERE patient_id = ANY(%s) ORDER BY name ASC LIMIT 5",
-                        (list(set(patient_ids)),),
+                        (list(set(med_patient_ids)),),
                     )
                     meds = [r["name"] for r in cur.fetchall() if r.get("name")]
                 return {
@@ -910,14 +1092,17 @@ class StoreRepository:
             raise AppError(404, "DOCTOR_NOT_FOUND", f"Doctor '{doctor_id}' not found")
 
         apts = [
-            copy.deepcopy(a)
+            _format_agenda_item(a, doctor_id)
             for a in _MEM_STORE["appointments"]
-            if a["doctor_id"] == doctor_id and a["status"] == "booked"
+            if a["doctor_id"] == doctor_id
+            and a["status"] == "booked"
+            and _is_today_cairo(a, today_str)
         ]
+        doc_pids = _doctor_patient_ids_mem(doctor_id)
         pending_drafts = [
             s["summary_id"]
             for s in _MEM_STORE["summaries"].values()
-            if s["approval_status"] == "draft"
+            if s["approval_status"] == "draft" and (not doc_pids or s["patient_id"] in doc_pids)
         ]
         meds_seen: List[str] = []
         for a in apts:
@@ -938,13 +1123,16 @@ class StoreRepository:
                 cur.execute(
                     """
                     INSERT INTO daily_briefings
-                    (briefing_id, doctor_id, briefing_date, summary_text, audio_url, audio_transcript, agenda_items, urgent_alerts)
-                    VALUES (%s, %s, %s, %s, %s, %s, %s::jsonb, %s::jsonb)
-                    ON CONFLICT (doctor_id, briefing_date) DO UPDATE SET
+                    (briefing_id, doctor_id, briefing_date, language, summary_text, audio_url,
+                     audio_duration_seconds, audio_transcript, pending_approvals_count, agenda_items, urgent_alerts)
+                    VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s::jsonb, %s::jsonb)
+                    ON CONFLICT (doctor_id, briefing_date, language) DO UPDATE SET
                         briefing_id = EXCLUDED.briefing_id,
                         summary_text = EXCLUDED.summary_text,
                         audio_url = EXCLUDED.audio_url,
+                        audio_duration_seconds = EXCLUDED.audio_duration_seconds,
                         audio_transcript = EXCLUDED.audio_transcript,
+                        pending_approvals_count = EXCLUDED.pending_approvals_count,
                         agenda_items = EXCLUDED.agenda_items,
                         urgent_alerts = EXCLUDED.urgent_alerts
                     """,
@@ -952,9 +1140,12 @@ class StoreRepository:
                         briefing["briefing_id"],
                         briefing["doctor_id"],
                         briefing["date"],
+                        briefing.get("language", "ar"),
                         briefing["summary"],
                         briefing.get("audio_url"),
+                        float(briefing.get("audio_duration_seconds") or 0.0),
                         briefing.get("audio_transcript"),
+                        int(briefing.get("pending_approvals_count") or 0),
                         json.dumps(briefing.get("agenda_items", []), ensure_ascii=False),
                         json.dumps(briefing.get("urgent_alerts", []), ensure_ascii=False),
                     ),
@@ -973,33 +1164,46 @@ class StoreRepository:
                     SELECT db.*, d.full_name AS doctor_name, d.specialty
                     FROM daily_briefings db
                     JOIN doctors d ON d.doctor_id = db.doctor_id
-                    WHERE db.doctor_id = %s AND db.briefing_date = %s
-                      AND db.briefing_id LIKE %s
+                    WHERE db.doctor_id = %s
+                      AND db.briefing_date = %s
+                      AND db.language = %s
                     LIMIT 1
                     """,
-                    (doctor_id, date_str, f"%_{language}"),
+                    (doctor_id, date_str, language),
                 )
                 row = cur.fetchone()
                 if not row:
                     return None
+                agenda_items = row.get("agenda_items") or []
+                agenda_pids = [a["patient_id"] for a in agenda_items if isinstance(a, dict) and a.get("patient_id")]
+                live_pending = _count_pending_drafts_pg(cur, doctor_id, agenda_pids)
                 return {
                     "briefing_id": row["briefing_id"],
                     "doctor_id": row["doctor_id"],
                     "doctor_name": row["doctor_name"],
                     "specialty": row["specialty"],
                     "date": str(row["briefing_date"]),
-                    "language": language,
+                    "language": row.get("language") or language,
                     "summary": row["summary_text"],
                     "audio_url": row.get("audio_url"),
-                    "audio_duration_seconds": 0.0,
+                    "audio_duration_seconds": float(row.get("audio_duration_seconds") or 0.0),
                     "audio_transcript": row.get("audio_transcript") or "",
-                    "appointments_count": len(row.get("agenda_items") or []),
-                    "pending_approvals_count": 0,
-                    "agenda_items": row.get("agenda_items") or [],
+                    "appointments_count": len(agenda_items),
+                    "pending_approvals_count": live_pending,
+                    "agenda_items": agenda_items,
                     "urgent_alerts": row.get("urgent_alerts") or [],
                     "generated_at": row["created_at"].isoformat() if hasattr(row.get("created_at"), "isoformat") else str(row.get("created_at") or ""),
                 }
         key = f"{doctor_id}:{date_str}:{language}"
         found = _MEM_STORE["briefings"].get(key)
-        return copy.deepcopy(found) if found else None
+        if not found:
+            return None
+        cached_copy = copy.deepcopy(found)
+        doc_pids = _doctor_patient_ids_mem(doctor_id)
+        cached_copy["pending_approvals_count"] = len([
+            s["summary_id"]
+            for s in _MEM_STORE["summaries"].values()
+            if s["approval_status"] == "draft" and (not doc_pids or s["patient_id"] in doc_pids)
+        ])
+        return cached_copy
 

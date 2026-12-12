@@ -11,10 +11,11 @@ import type {
   GetBriefingRequest,
 } from '../models/patient';
 
-export function usePatientsList(req?: ListPatientsRequest) {
+export function usePatientsList(req?: ListPatientsRequest, enabled = true) {
   return useQuery({
     queryKey: patientsKeys.list(req),
     queryFn: () => patientsApi.listPatients(req),
+    enabled,
     staleTime: 1000 * 60,
   });
 }
@@ -75,6 +76,23 @@ export function useDailyBriefing(req: GetBriefingRequest, enabled = true) {
     queryFn: () => patientsApi.getDailyBriefing(req),
     enabled: enabled && Boolean(req.doctor_id),
     staleTime: 1000 * 60,
+  });
+}
+
+export function useRefreshDailyBriefing() {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: (req: GetBriefingRequest) =>
+      patientsApi.getDailyBriefing({ ...req, refresh: true }),
+    onSuccess: (data, variables) => {
+      queryClient.setQueryData(
+        patientsKeys.briefing({
+          doctor_id: variables.doctor_id,
+          language: variables.language,
+        }),
+        data
+      );
+    },
   });
 }
 

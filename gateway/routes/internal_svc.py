@@ -108,3 +108,12 @@ def internal_create_alert(req: InternalAlertRequest):
 @router.get("/patients/{patient_id}")
 def internal_get_patient(patient_id: str):
     return StoreRepository.get_patient(patient_id)
+
+
+@router.post("/run-daily-briefings")
+async def internal_run_daily_briefings():
+    """Cron/webhook entrypoint to generate missing today's briefings for active doctors."""
+    from worker import run_daily_briefings
+
+    generated = await run_daily_briefings()
+    return {"generated": generated}

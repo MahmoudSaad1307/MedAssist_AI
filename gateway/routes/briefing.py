@@ -45,11 +45,12 @@ async def generate_briefing_for_doctor(doctor_id: str, language: str = "ar") -> 
     pending_count = facts["pending_approvals_count"]
     meds = facts.get("medication_names") or []
     med_phrase = ", ".join(meds[:3]) if meds else ""
+    urgent_alerts = _real_urgent_alerts(doctor_id)
 
     is_arabic = language == "ar"
     if is_arabic:
         med_sentence = f" يرجى مراجعة خطط الأدوية المجدولة ({med_phrase})." if med_phrase else ""
-        narrative = (
+        fallback_narrative = (
             f"صباح الخير {facts['doctor']['full_name']}. "
             f"لديك اليوم {len(apts)} مواعيد مجدولة في العيادة، "
             f"وعدد {pending_count} مسودات ذكاء اصطناعي بانتظار المراجعة والاعتماد."
@@ -57,25 +58,51 @@ async def generate_briefing_for_doctor(doctor_id: str, language: str = "ar") -> 
         )
     else:
         med_sentence = f" Please review active medication plans ({med_phrase})." if med_phrase else ""
-        narrative = (
+        fallback_narrative = (
             f"Good morning {facts['doctor']['full_name']}. "
             f"You have {len(apts)} scheduled appointments today and "
             f"{pending_count} AI summary drafts awaiting your clinical review."
             f"{med_sentence}"
         )
 
-    llm_res = await generate_llm_completion(
-        workflow_id="daily-doctor-briefing",
-        prompt_version="briefing_v1",
-        system_prompt="You prepare a concise daily briefing for a doctor in the requested language while keeping medicine names in English from structured schedule counts only.",
-        user_prompt=f"Doctor ID: {doctor_id}, Appointments: {len(apts)}, Pending Reviews: {pending_count}, Language: {language}",
-        response_schema=None,
-        temperature=0.1,
-    )
+    agenda_summary = "; ".join(
+        f"{a.get('time', '--:--')} - {a.get('reason', '')}" for a in apts[:6]
+    ) or "None"
+    prompt_lines = [
+        f"Doctor: {facts['doctor']['full_name']}",
+        f"Doctor ID: {doctor_id}",
+        f"Specialty: {facts['doctor'].get('specialty', '')}",
+        f"Target Language: {language}",
+        f"Appointments: {len(apts)}",
+        f"Pending Reviews: {pending_count}",
+        f"Urgent Alerts: {len(urgent_alerts)}",
+        f"Medications: {med_phrase or 'None'}",
+        f"Agenda: {agenda_summary}",
+    ]
+
+    model_used = "template_fallback"
+    narrative = fallback_narrative
+    try:
+        llm_res = await generate_llm_completion(
+            workflow_id="daily-doctor-briefing",
+            prompt_version="briefing_v1",
+            system_prompt=(
+                "You prepare a concise daily morning briefing for a doctor in the Target Language using ONLY the given structured counts and schedule facts. "
+                "Keep all medication names strictly in English. Never invent facts, diagnoses, or patient names."
+            ),
+            user_prompt="\n".join(prompt_lines),
+            response_schema=None,
+            temperature=0.1,
+        )
+        model_used = llm_res.get("model") or model_used
+        candidate = llm_res.get("output")
+        if isinstance(candidate, str) and candidate.strip():
+            narrative = candidate.strip()
+    except AppError:
+        narrative = fallback_narrative
 
     tts_audio = synthesize_speech(text=narrative, language=language, speed=1.0)
     bilingual_transcript = format_bilingual_medicine_transcript(narrative)
-    urgent_alerts = _real_urgent_alerts(doctor_id)
 
     briefing = {
         "briefing_id": f"brf_{today_str}_{doctor_id}_{language}",
@@ -102,7 +129,7 @@ async def generate_briefing_for_doctor(doctor_id: str, language: str = "ar") -> 
         workflow_id="daily-doctor-briefing",
         entity_type="daily_briefing",
         entity_id=briefing["briefing_id"],
-        model=llm_res["model"],
+        model=model_used,
         prompt_version="briefing_v1",
     )
     return briefing

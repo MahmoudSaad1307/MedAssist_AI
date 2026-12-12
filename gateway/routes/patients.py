@@ -1,7 +1,7 @@
 import re
 from fastapi import APIRouter, Depends, Request
 from pydantic import BaseModel, ConfigDict
-from typing import Optional, Dict, Any
+from typing import Optional, Dict, Any, List
 from core.deps import roles
 from core.errors import AppError
 from core.ownership import require_patient_access
@@ -59,7 +59,11 @@ class ReadAloudRequest(BaseModel):
     speed: Optional[float] = 1.0
 
 
-def build_deidentified_clinical_prompt(patient: Dict[str, Any], language: str) -> str:
+def build_deidentified_clinical_prompt(
+    patient: Dict[str, Any],
+    language: str,
+    clinical_context: Optional[Dict[str, List[Dict[str, Any]]]] = None,
+) -> str:
     """
     Contract 5.2 privacy rule: Send as little patient information as possible.
     Use IDs, NEVER full_name, phone, email, or address.
@@ -76,13 +80,28 @@ def build_deidentified_clinical_prompt(patient: Dict[str, Any], language: str) -
         f"{v.get('visited_at', '')}: {v.get('reason', '')} - {v.get('summary_text', '')}"
         for v in patient.get("visits", [])
     ]
-    return (
-        f"Patient ID: {patient['patient_id']}\n"
-        f"Target Language: {language}\n"
-        f"Conditions: {'; '.join(conditions) if conditions else 'None recorded'}\n"
-        f"Medications: {'; '.join(meds) if meds else 'None recorded'}\n"
-        f"Recent Visits: {'; '.join(visits) if visits else 'None recorded'}"
-    )
+    ctx = clinical_context or {}
+    labs = [
+        f"{o.get('test_name', 'Lab')}: {o.get('value', '')} {o.get('unit', '')} (flag: {o.get('flag', 'normal')})"
+        for o in ctx.get("observations", [])
+    ]
+    symptoms = [
+        s.get("raw_text", "").strip()
+        for s in ctx.get("symptoms", [])
+        if s.get("raw_text")
+    ]
+    lines = [
+        f"Patient ID: {patient['patient_id']}",
+        f"Target Language: {language}",
+        f"Conditions: {'; '.join(conditions) if conditions else 'None recorded'}",
+        f"Medications: {'; '.join(meds) if meds else 'None recorded'}",
+        f"Recent Visits: {'; '.join(visits) if visits else 'None recorded'}",
+    ]
+    if labs:
+        lines.append(f"Validated Labs: {'; '.join(labs[:10])}")
+    if symptoms:
+        lines.append(f"Reported Symptoms: {'; '.join(symptoms[:5])}")
+    return "\n".join(lines)
 
 
 @router.post("", status_code=201)
@@ -143,7 +162,8 @@ async def summarize_patient(patient_id: str, request: Request, req: SummarizePat
         raise AppError(400, "INVALID_INPUT", "language must be 'ar' or 'en'")
 
     pat = StoreRepository.get_patient(patient_id)
-    user_prompt = build_deidentified_clinical_prompt(pat, req.language)
+    clinical_context = StoreRepository.get_clinical_context(patient_id)
+    user_prompt = build_deidentified_clinical_prompt(pat, req.language, clinical_context)
     system_prompt = (
         "You summarize a patient medical record in clear Arabic plain language while keeping medicine names strictly in English (e.g., Metformin HCl, Lisinopril). "
         "Use ONLY the given clinical information. Never invent facts. "

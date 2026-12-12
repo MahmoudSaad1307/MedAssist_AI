@@ -545,6 +545,123 @@ def test_s1_auto_mode_raises_503_instead_of_silent_noise_when_providers_fail(mon
     assert "GEMINI_API_KEY" in res.json()["error"]
 
 
+def test_p3_prompt_includes_labs_and_symptoms_without_leaking_phi():
+    pat_res = client.get("/api/patients/pat_001", headers=AUTH_HEADERS).json()
+    prompt = build_deidentified_clinical_prompt(
+        pat_res,
+        "ar",
+        clinical_context={
+            "observations": [{"test_name": "HbA1c", "value": 7.1, "unit": "%", "flag": "high"}],
+            "symptoms": [{"raw_text": "Mild dizziness in the morning"}],
+        },
+    )
+    assert "HbA1c: 7.1 % (flag: high)" in prompt
+    assert "Mild dizziness in the morning" in prompt
+    assert pat_res["full_name"] not in prompt
+    assert pat_res["phone"] not in prompt
+    assert pat_res["email"] not in prompt
+
+
+def test_p5_briefing_filters_today_scopes_pending_and_keeps_ar_en_cache():
+    from core.time import now_cairo_iso
+    from repositories.store import _MEM_STORE
+
+    # Add a past-date booked appointment (must be excluded) and a today-date booked appointment (must be included)
+    _MEM_STORE["appointments"].append(
+        {
+            "appointment_id": "apt_past",
+            "patient_id": "pat_001",
+            "patient_name": "أحمد محمد التجريبي",
+            "doctor_id": "doc_003",
+            "start_at": "2025-01-01T09:00:00+02:00",
+            "reason_text": "Old visit",
+            "status": "booked",
+        }
+    )
+    _MEM_STORE["appointments"].append(
+        {
+            "appointment_id": "apt_today_live",
+            "patient_id": "pat_001",
+            "patient_name": "أحمد محمد التجريبي",
+            "doctor_id": "doc_003",
+            "start_at": now_cairo_iso(),
+            "reason_text": "Today follow-up check",
+            "status": "booked",
+        }
+    )
+    # Add an unrelated patient's draft (must NOT inflate doc_003's pending count)
+    _MEM_STORE["summaries"]["sum_other_doc_draft"] = {
+        "summary_id": "sum_other_doc_draft",
+        "patient_id": "pat_other_999",
+        "language": "ar",
+        "summary": "Other doctor draft",
+        "sections": [],
+        "model": "test",
+        "prompt_version": "summary_v1",
+        "approval_status": "draft",
+        "reviewed_by": None,
+        "reviewed_at": None,
+        "created_at": "2026-11-10T09:15:00+02:00",
+    }
+
+    ar_res = client.get("/api/doctor/briefing?doctor_id=doc_003&language=ar", headers=AUTH_HEADERS)
+    assert ar_res.status_code == 200
+    ar_body = ar_res.json()
+    ids = {a["appointment_id"] for a in ar_body["agenda_items"]}
+    assert "apt_past" not in ids
+    assert "apt_today_live" in ids
+    assert ar_body["appointments_count"] == 4
+    assert ar_body["pending_approvals_count"] == 2  # pat_002 ar + en drafts only
+    today_item = next(a for a in ar_body["agenda_items"] if a["appointment_id"] == "apt_today_live")
+    assert ":" in today_item["time"]
+    assert today_item["reason"] == "Today follow-up check"
+
+    # Generate EN briefing — must not clobber AR cache or zero counts on cached read
+    en_res = client.get("/api/doctor/briefing?doctor_id=doc_003&language=en", headers=AUTH_HEADERS)
+    assert en_res.status_code == 200
+    assert en_res.json()["language"] == "en"
+
+    # Approve one of doc_003's drafts -> cached AR briefing reflects live pending count = 1
+    app_res = client.post(
+        "/api/approvals",
+        headers=AUTH_HEADERS,
+        json={
+            "entity_type": "patient_summary",
+            "entity_id": "sum_pat_002_ar",
+            "decision": "approve",
+            "reviewer_id": "doc_003",
+            "edited_fields": None,
+            "reason": None,
+        },
+    )
+    assert app_res.status_code == 200
+
+    ar_cached = client.get("/api/doctor/briefing?doctor_id=doc_003&language=ar", headers=AUTH_HEADERS)
+    assert ar_cached.status_code == 200
+    assert ar_cached.json()["language"] == "ar"
+    assert ar_cached.json()["pending_approvals_count"] == 1
+    assert ar_cached.json()["audio_duration_seconds"] > 0
+
+
+def test_p5_briefing_uses_llm_output_when_available(monkeypatch):
+    from routes import briefing as briefing_route
+
+    async def fake_llm(**kwargs):
+        return {
+            "output": "صباح الخير د. طارق. ملخص اليوم جاهز مع خطة Metformin HCl.",
+            "model": "openai/gpt-oss-120b",
+            "prompt_version": "briefing_v1",
+            "latency_ms": 42,
+        }
+
+    monkeypatch.setattr(briefing_route, "generate_llm_completion", fake_llm)
+    res = client.get("/api/doctor/briefing?doctor_id=doc_003&language=ar&refresh=true", headers=AUTH_HEADERS)
+    assert res.status_code == 200
+    body = res.json()
+    assert body["summary"] == "صباح الخير د. طارق. ملخص اليوم جاهز مع خطة Metformin HCl."
+    assert "Metformin HCl (ميتفورمين هيدروكلوريد)" in body["audio_transcript"]
+
+
 
 
 

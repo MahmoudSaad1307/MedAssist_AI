@@ -8,6 +8,8 @@ import {
   Volume2,
   Lock,
   Sparkles,
+  CalendarClock,
+  AlertCircle,
 } from 'lucide-react';
 import { QueryBoundary } from '@/shared/ui/QueryBoundary';
 import { useAuthStore } from '@/core/auth/auth.store';
@@ -174,6 +176,19 @@ const PatientDetailPage: React.FC = () => {
 
           {activeTab === 'overview' ? (
             <div className="space-y-6">
+              {(summarizeMutation.error || approveMutation.error) && (
+                <div
+                  role="alert"
+                  className="flex items-center gap-2 rounded-xl border border-rose-500/40 bg-rose-500/10 px-4 py-3 text-xs font-medium text-rose-700 dark:text-rose-300"
+                >
+                  <AlertCircle className="h-4 w-4 shrink-0" aria-hidden="true" />
+                  <span>
+                    {(summarizeMutation.error instanceof Error && summarizeMutation.error.message) ||
+                      (approveMutation.error instanceof Error && approveMutation.error.message)}
+                  </span>
+                </div>
+              )}
+
               {/* AI Summary & Doctor Review Gate */}
               <PatientSummaryPanel
                 summary={patient.latest_summary}
@@ -263,6 +278,43 @@ const PatientDetailPage: React.FC = () => {
                     </div>
                   )}
                 </div>
+              </div>
+
+              {/* Recent Visits */}
+              <div className="rounded-2xl border border-[var(--border-default)] bg-[var(--surface-card)] p-5 space-y-4">
+                <div className="flex items-center gap-2 text-sm font-bold text-[var(--text-primary)] border-b border-[var(--border-subtle)] pb-3">
+                  <CalendarClock className="h-4 w-4 text-teal-600 dark:text-teal-400" aria-hidden="true" />
+                  <h2>{isAr ? 'سجل الزيارات السابقة' : 'Recent Clinic Visits'}</h2>
+                </div>
+
+                {patient.visits.length === 0 ? (
+                  <p className="text-xs text-[var(--text-muted)] py-4">
+                    {isAr ? 'لا توجد زيارات مسجلة حتى الآن.' : 'No recorded clinic visits yet.'}
+                  </p>
+                ) : (
+                  <div className="space-y-3">
+                    {patient.visits.map((visit) => (
+                      <div
+                        key={visit.visit_id}
+                        className="rounded-xl border border-[var(--border-subtle)] bg-[var(--surface-subtle)]/50 p-3.5 space-y-1.5"
+                      >
+                        <div className="flex flex-wrap items-center justify-between gap-2">
+                          <span className="text-sm font-bold text-[var(--text-primary)]">
+                            {visit.reason || (isAr ? 'زيارة متابعة' : 'Clinic visit')}
+                          </span>
+                          <span className="rounded-md bg-[var(--surface-card)] px-2 py-0.5 text-[11px] font-mono text-[var(--text-muted)] border border-[var(--border-subtle)]">
+                            {visit.visited_at.slice(0, 10)} • {visit.approval_status}
+                          </span>
+                        </div>
+                        {visit.summary_text && (
+                          <p className="text-xs text-[var(--text-secondary)] leading-relaxed">
+                            {visit.summary_text}
+                          </p>
+                        )}
+                      </div>
+                    ))}
+                  </div>
+                )}
               </div>
             </div>
           ) : !isSummaryApproved ? (

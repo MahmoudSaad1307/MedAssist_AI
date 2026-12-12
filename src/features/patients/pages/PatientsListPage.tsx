@@ -1,5 +1,5 @@
 import React, { useState } from 'react';
-import { Link } from 'react-router-dom';
+import { Link, Navigate } from 'react-router-dom';
 import {
   Users,
   UserPlus,
@@ -9,30 +9,41 @@ import {
   ArrowRight,
   Calendar,
   Phone,
-  Server,
+  CheckCircle2,
 } from 'lucide-react';
 import { QueryBoundary } from '@/shared/ui/QueryBoundary';
+import { useAuthStore } from '@/core/auth/auth.store';
 import { usePreferencesStore } from '@/core/preferences/preferences.store';
 import { usePatientsList, useRegisterPatient } from '../api/patients.queries';
 import { RegisterPatientModal } from '../components/RegisterPatientModal';
-import type { RegisterPatientRequest } from '../models/patient';
+import type { Patient, RegisterPatientRequest } from '../models/patient';
 
 const PatientsListPage: React.FC = () => {
+  const { user } = useAuthStore();
   const { language } = usePreferencesStore();
   const [search, setSearch] = useState('');
   const [isModalOpen, setIsModalOpen] = useState(false);
+  const [createdPatient, setCreatedPatient] = useState<Patient | null>(null);
 
-  const listQuery = usePatientsList({ search: search || null, limit: 50 });
+  const isPatient = user?.role === 'patient';
+  const listQuery = usePatientsList({ search: search || null, limit: 50 }, !isPatient);
   const registerMutation = useRegisterPatient();
 
   const isAr = language === 'ar';
 
-  const handleRegister = (payload: RegisterPatientRequest) => {
-    registerMutation.mutate(payload, {
-      onSuccess: () => {
-        setIsModalOpen(false);
-      },
-    });
+  if (isPatient) {
+    return (
+      <Navigate
+        to={user?.patient_id ? `/patients/${user.patient_id}` : '/portal/patient'}
+        replace
+      />
+    );
+  }
+
+  const handleRegister = async (payload: RegisterPatientRequest) => {
+    const created = await registerMutation.mutateAsync(payload);
+    setCreatedPatient(created);
+    setIsModalOpen(false);
   };
 
   return (
@@ -87,17 +98,12 @@ const PatientsListPage: React.FC = () => {
             <span>{isAr ? 'الإيجاز اليومي للطبيب (⑬)' : 'Daily Doctor Briefing (⑬)'}</span>
           </Link>
 
-          <Link
-            to="/patients/gateway"
-            className="inline-flex min-h-[44px] items-center gap-2 rounded-xl border border-[var(--border-default)] bg-[var(--surface-card)] px-4 py-2 text-xs font-semibold text-[var(--text-primary)] hover:bg-[var(--surface-subtle)] focus-ring transition"
-          >
-            <Server className="h-4 w-4 text-teal-600 dark:text-teal-400" aria-hidden="true" />
-            <span>{isAr ? 'بوابة الأتمتة (S1–S5)' : 'Gateway Console (S1–S5)'}</span>
-          </Link>
-
           <button
             type="button"
-            onClick={() => setIsModalOpen(true)}
+            onClick={() => {
+              registerMutation.reset();
+              setIsModalOpen(true);
+            }}
             className="inline-flex min-h-[44px] items-center gap-2 rounded-xl bg-teal-600 px-4 py-2 text-xs font-semibold text-white shadow-xs hover:bg-teal-500 focus-ring transition"
           >
             <UserPlus className="h-4 w-4" aria-hidden="true" />
@@ -105,6 +111,28 @@ const PatientsListPage: React.FC = () => {
           </button>
         </div>
       </div>
+
+      {createdPatient && (
+        <div
+          role="status"
+          className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-emerald-500/40 bg-emerald-500/10 px-4 py-3 text-xs text-emerald-800 dark:text-emerald-200"
+        >
+          <div className="flex items-center gap-2 font-semibold">
+            <CheckCircle2 className="h-4 w-4 shrink-0 text-emerald-600" aria-hidden="true" />
+            <span>
+              {isAr
+                ? `تم تسجيل المريض ${createdPatient.full_name} بنجاح (${createdPatient.patient_id}).`
+                : `Patient ${createdPatient.full_name} registered (${createdPatient.patient_id}).`}
+            </span>
+          </div>
+          <Link
+            to={`/patients/${createdPatient.patient_id}`}
+            className="font-bold underline hover:opacity-80"
+          >
+            {isAr ? 'فتح الملف الطبي' : 'Open Record'}
+          </Link>
+        </div>
+      )}
 
       {/* Search Bar */}
       <div className="relative max-w-md">
@@ -185,7 +213,13 @@ const PatientsListPage: React.FC = () => {
       <RegisterPatientModal
         isOpen={isModalOpen}
         isSubmitting={registerMutation.isPending}
-        onClose={() => setIsModalOpen(false)}
+        errorMessage={
+          registerMutation.error instanceof Error ? registerMutation.error.message : null
+        }
+        onClose={() => {
+          registerMutation.reset();
+          setIsModalOpen(false);
+        }}
         onSubmit={handleRegister}
       />
     </div>

@@ -158,6 +158,7 @@ export interface DailyBriefingAlert {
 export interface GetBriefingRequest {
   doctor_id: string;
   language: RecordLanguage;
+  refresh?: boolean;
 }
 
 export interface DailyBriefing {

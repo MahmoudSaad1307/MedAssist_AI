@@ -336,6 +336,7 @@ def _synthesize_gemini_tts(
     language: str,
     speed: float,
     errors: Optional[List[str]] = None,
+    voice_override: str | None = None,
 ) -> bytes | None:
     """Gemini native-audio TTS: human-like conversational voice with style control."""
     api_key = _gemini_api_key()
@@ -348,7 +349,9 @@ def _synthesize_gemini_tts(
         if errors is not None:
             errors.append("Gemini TTS skipped: no compatible TTS model available")
         return None
-    voice = os.getenv("GEMINI_TTS_VOICE", "Sulafat" if language == "ar" else "Achird")
+    voice = (voice_override or "").strip() or os.getenv(
+        "GEMINI_TTS_VOICE", "Sulafat" if language == "ar" else "Achird"
+    )
     director = (
         os.getenv("GEMINI_TTS_STYLE")
         or GEMINI_TTS_DIRECTOR_NOTES.get(language, GEMINI_TTS_DIRECTOR_NOTES["en"])
@@ -430,6 +433,7 @@ def _synthesize_openai_tts(
     language: str,
     speed: float,
     errors: Optional[List[str]] = None,
+    voice_override: str | None = None,
 ) -> bytes | None:
     """ChatGPT-quality neural voice. Used only when OPENAI_API_KEY is configured."""
     api_key = os.getenv("OPENAI_API_KEY", "").strip()
@@ -438,7 +442,7 @@ def _synthesize_openai_tts(
             errors.append("OpenAI TTS skipped: OPENAI_API_KEY is not set")
         return None
     model = os.getenv("OPENAI_TTS_MODEL", "gpt-4o-mini-tts")
-    voice = os.getenv("OPENAI_TTS_VOICE", "nova")
+    voice = (voice_override or "").strip() or os.getenv("OPENAI_TTS_VOICE", "nova")
     cache_path, cached = _cache_lookup(f"openai:{model}:{voice}:{speed:.2f}:{text}")
     if cached:
         return cached
@@ -488,6 +492,7 @@ def _synthesize_edge_neural_tts(
     language: str,
     speed: float,
     errors: Optional[List[str]] = None,
+    voice_override: str | None = None,
 ) -> bytes | None:
     """Natural human-like Microsoft neural voices (free, no API key) via edge-tts."""
     try:
@@ -499,7 +504,7 @@ def _synthesize_edge_neural_tts(
     import asyncio
     import concurrent.futures
 
-    voice = _edge_voice_for(language)
+    voice = (voice_override or "").strip() or _edge_voice_for(language)
     # Slightly relaxed default pace (-5%) sounds much closer to calm human conversation
     rate_pct = int(round((max(0.75, min(2.0, speed)) - 1.0) * 100))
     if abs(speed - 1.0) <= 0.01:
@@ -649,7 +654,12 @@ def _synthesize_bilingual_google_tts(
     return bytes(combined), len(combined) // 2
 
 
-def _synthesize_raw_frames(text: str, language: str, speed: float) -> Tuple[bytes, int]:
+def _synthesize_raw_frames(
+    text: str,
+    language: str,
+    speed: float,
+    voice: str | None = None,
+) -> Tuple[bytes, int]:
     from core.settings import load_settings
 
     is_prod = load_settings().env == "production"
@@ -700,19 +710,19 @@ def _synthesize_raw_frames(text: str, language: str, speed: float) -> Tuple[byte
 
     # 0) Gemini native-audio TTS (most human-like) when GEMINI_API_KEY is configured
     if tts_mode in ("auto", "gemini"):
-        pcm = _synthesize_gemini_tts(natural_text, language, speed, errors=errors)
+        pcm = _synthesize_gemini_tts(natural_text, language, speed, errors=errors, voice_override=voice)
         if pcm:
             return pcm, len(pcm) // 2
 
     # 1) ChatGPT voice (OpenAI gpt-4o-mini-tts) when an API key is configured
     if tts_mode in ("auto", "openai"):
-        pcm = _synthesize_openai_tts(natural_text, language, speed, errors=errors)
+        pcm = _synthesize_openai_tts(natural_text, language, speed, errors=errors, voice_override=voice)
         if pcm:
             return pcm, len(pcm) // 2
 
     # 2) Free human-like Microsoft neural voice (non-prod fallback unless explicitly enabled)
     if tts_mode in ("auto", "neural", "edge"):
-        pcm = _synthesize_edge_neural_tts(natural_text, language, speed, errors=errors)
+        pcm = _synthesize_edge_neural_tts(natural_text, language, speed, errors=errors, voice_override=voice)
         if pcm:
             return pcm, len(pcm) // 2
 
@@ -772,7 +782,7 @@ def synthesize_speech(
 ) -> Dict[str, Any]:
     """Contract S1: Synthesize text into an authenticated audio file and return metadata."""
     actual_speed = validate_tts_params(text, language, speed)
-    pcm_bytes, num_samples = _synthesize_raw_frames(text, language, actual_speed)
+    pcm_bytes, num_samples = _synthesize_raw_frames(text, language, actual_speed, voice=voice)
 
     filename = f"tts_{uuid.uuid4().hex[:12]}.wav"
     _write_wav_file(filename, pcm_bytes, persist_remote=persist_remote)

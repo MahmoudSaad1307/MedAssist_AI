@@ -1,5 +1,7 @@
-import { describe, it, expect, beforeEach } from 'vitest';
+import { describe, it, expect, beforeEach, vi } from 'vitest';
 import { patientsMockApi, resetPatientsMockStore } from './patients.mock';
+import { patientsHttpApi } from './patients.http';
+import { apiClient } from '@/core/api/api-client';
 import { ApiError } from '@/core/api/api-error';
 
 describe('Patients & Briefing Mock API (P1–P5, S4)', () => {
@@ -128,6 +130,20 @@ describe('Patients & Briefing Mock API (P1–P5, S4)', () => {
     expect(briefing.audio_url).toContain('.wav');
     expect(briefing.summary).toContain('Metformin HCl');
     expect(briefing.audio_transcript).toContain('Metformin HCl (ميتفورمين هيدروكلوريد)');
+  });
+
+  it('passes refresh=true only when explicitly refreshing the doctor briefing (P5 HTTP)', async () => {
+    const getSpy = vi.spyOn(apiClient, 'get').mockResolvedValueOnce({} as never);
+    await patientsHttpApi.getDailyBriefing({
+      doctor_id: 'doc_003',
+      language: 'ar',
+      refresh: true,
+    });
+    expect(getSpy).toHaveBeenCalledWith('/api/doctor/briefing', {
+      params: { doctor_id: 'doc_003', language: 'ar', refresh: true },
+      timeoutMs: 60000,
+    });
+    getSpy.mockRestore();
   });
 });
 
