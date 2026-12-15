@@ -25,6 +25,7 @@ All backend capabilities are designed as n8n / Python clinical workflows behind 
 - [Design System & Accessibility (WCAG 2.2 AA)](#-design-system--accessibility-wcag-22-aa)
 - [Developer Sandbox Panel](#-developer-sandbox-panel)
 - [Getting Started](#-getting-started)
+- [Test Accounts](#-test-accounts)
 - [Testing Suite](#-testing-suite)
 - [Project Directory Layout](#-project-directory-layout)
 
@@ -195,6 +196,18 @@ Open [http://localhost:3000](http://localhost:3000) in your browser.
 npm run build
 npm run preview
 ```
+
+---
+
+## 🔐 Test Accounts
+
+Use the following demo/test accounts to explore each role-based portal (**Patient**, **Doctor**, and **Admin**):
+
+| Role | Email | Password | Portal Scope |
+|---|---|---|---|
+| **Patient** | `patient1@clinic.medassist.local` | `Clinic@2026` | Appointments, symptoms, labs, reminders, record read-aloud |
+| **Doctor** | `dr.tarek@clinic.medassist.local` | `Clinic@2026` | Daily briefing, patient charts & AI summaries, clinical review queues |
+| **Admin** | `admin@yourclinic.com` | `MedAssist#2026` | Clinic users & doctors, safety rules, knowledge documents ingestion |
 
 ---
 
