@@ -1,9 +1,37 @@
 import React, { useEffect, useState } from 'react';
 import { Link, Navigate, useNavigate, useSearchParams } from 'react-router-dom';
-import { LogIn, Mail, Lock, AlertCircle, Eye, EyeOff, Loader2 } from 'lucide-react';
+import { LogIn, Mail, Lock, AlertCircle, Eye, EyeOff, Loader2, KeyRound } from 'lucide-react';
 import { useAuthStore, getPortalHomePath } from '@/core/auth/auth.store';
 import { getErrorMessage } from '@/core/api/error-messages';
 import { usePreferencesStore } from '@/core/preferences/preferences.store';
+
+interface DemoAccount {
+  roleLabelEn: string;
+  roleLabelAr: string;
+  email: string;
+  password: string;
+}
+
+const DEMO_ACCOUNTS: readonly DemoAccount[] = [
+  {
+    roleLabelEn: 'Patient',
+    roleLabelAr: 'مريض',
+    email: 'patient1@clinic.medassist.local',
+    password: 'Clinic@2026',
+  },
+  {
+    roleLabelEn: 'Doctor',
+    roleLabelAr: 'طبيب',
+    email: 'dr.tarek@clinic.medassist.local',
+    password: 'Clinic@2026',
+  },
+  {
+    roleLabelEn: 'Admin',
+    roleLabelAr: 'إدارة',
+    email: 'admin@yourclinic.com',
+    password: 'MedAssist#2026',
+  },
+];
 
 const LoginPage: React.FC = () => {
   const { language } = usePreferencesStore();
@@ -43,6 +71,12 @@ const LoginPage: React.FC = () => {
     } finally {
       setLoading(false);
     }
+  };
+
+  const fillDemoAccount = (account: DemoAccount) => {
+    setEmail(account.email);
+    setPassword(account.password);
+    setError(null);
   };
 
   return (
@@ -135,6 +169,46 @@ const LoginPage: React.FC = () => {
           {isAr ? 'إنشاء حساب مريض جديد' : 'Create Patient Account'}
         </Link>
       </div>
+
+      <section
+        aria-label={isAr ? 'حسابات العرض التجريبية' : 'Demo Test Accounts'}
+        className="rounded-xl border border-[var(--border-default)] bg-[var(--surface-subtle)]/70 p-3.5 space-y-2.5"
+      >
+        <div className="flex items-center gap-1.5 text-xs font-bold text-[var(--text-primary)]">
+          <KeyRound className="h-3.5 w-3.5 text-teal-600 dark:text-teal-400 shrink-0" />
+          <span>{isAr ? 'حسابات تجريبية للاختبار' : 'Demo Test Accounts'}</span>
+        </div>
+        <div className="space-y-2">
+          {DEMO_ACCOUNTS.map((account) => {
+            const roleLabel = isAr ? account.roleLabelAr : account.roleLabelEn;
+            return (
+              <div
+                key={account.email}
+                className="flex items-center justify-between gap-2 rounded-lg border border-[var(--border-default)] bg-[var(--surface-card)] px-2.5 py-2"
+              >
+                <div className="min-w-0 space-y-0.5 text-[11px]">
+                  <span className="inline-block rounded bg-teal-500/15 px-1.5 py-0.5 text-[10px] font-bold text-teal-700 dark:text-teal-300">
+                    {roleLabel}
+                  </span>
+                  <div dir="ltr" className="font-mono text-[var(--text-primary)] truncate">
+                    {account.email}
+                  </div>
+                  <div dir="ltr" className="font-mono text-[var(--text-muted)]">
+                    {isAr ? 'كلمة المرور:' : 'Password:'} {account.password}
+                  </div>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => fillDemoAccount(account)}
+                  className="shrink-0 rounded-lg border border-teal-600/30 bg-teal-500/10 px-2.5 py-1.5 text-[11px] font-bold text-teal-700 dark:text-teal-300 hover:bg-teal-500/20 transition focus-ring"
+                >
+                  {isAr ? 'تعبئة' : 'Use'}
+                </button>
+              </div>
+            );
+          })}
+        </div>
+      </section>
     </div>
   );
 };

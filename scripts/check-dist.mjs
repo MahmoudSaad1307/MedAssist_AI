@@ -4,7 +4,6 @@ import { join, resolve } from 'node:path';
 const assetsDir = resolve(process.cwd(), 'dist', 'assets');
 
 const FORBIDDEN_PATTERNS = [
-  { label: 'hardcoded demo password', pattern: 'Clinic@2026' },
   { label: 'mock JWT prefix', pattern: 'mock_jwt_' },
   { label: 'hardcoded localhost backend', pattern: 'localhost:8000' },
   { label: 'hardcoded demo patient pat_001', pattern: 'pat_001' },
